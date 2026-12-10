@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/model/seating.test.js src/model/lx.test.js src/model/sound.test.js src/model/led.test.js",
+    "test": "node --test src/model/seating.test.js src/model/lx.test.js src/model/sound.test.js src/model/led.test.js src/export/lists.test.js",
     "build:single": "vite build --config vite.single.config.js"
   },
   "dependencies": {
     "idb-keyval": "^6.2.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

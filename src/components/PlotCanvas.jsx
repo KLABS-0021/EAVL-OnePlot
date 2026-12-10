@@ -17,11 +17,13 @@ const FX = 0.6; // fixture symbol size in metres (same for all)
 export default function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
-  const { ledLib = [], editLed, dimLed } = props;
+  const { ledLib = [], editLed, dimLed, exportView } = props;
   const wrap = useRef(null);
   const svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
-  const [view, setView] = useState(null);
+  const [viewState, setView] = useState(null);
+  // exportView: a fixed {x, y, w, h} in metres for printing (no zoom buttons, no events).
+  const view = exportView || viewState;
   const pointers = useRef(new Map());
   const action = useRef(null);
   const v = project.venue;
@@ -54,7 +56,7 @@ export default function PlotCanvas(props) {
   });
 
   if (!view) return <div ref={wrap} className="canvas-wrap" />;
-  const vh = view.w * (size.h / size.w);
+  const vh = exportView ? exportView.h : view.w * (size.h / size.w);
 
   function toM(e) {
     const r = svg.current.getBoundingClientRect();
@@ -135,9 +137,8 @@ export default function PlotCanvas(props) {
   const isSel = (kind, id) => sel && sel.kind === kind && sel.id === id;
   const lineW = view.w / 600;
 
-  return (
-    <div ref={wrap} className={'canvas-wrap' + (placing ? ' placing' : '')}>
-      <svg ref={svg} className="plot" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} role="img" aria-label="Venue plot">
+  const svgEl = (
+      <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} role="img" aria-label="Venue plot">
         <defs>
           <pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#EEF0F3" strokeWidth="0.03" /></pattern>
           <pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="url(#g1)" /><path d="M5 0H0V5" fill="none" stroke="#DDE2E8" strokeWidth="0.05" /></pattern>
@@ -300,6 +301,12 @@ export default function PlotCanvas(props) {
 
         <Selection sel={sel} project={project} lineW={lineW} viewW={view.w} />
       </svg>
+  );
+  if (exportView) return svgEl;
+
+  return (
+    <div ref={wrap} className={'canvas-wrap' + (placing ? ' placing' : '')}>
+      {svgEl}
       <div className="zoom">
         <button aria-label="Zoom in" onClick={() => zoomAt({ x: view.x + view.w / 2, y: view.y + vh / 2 }, 1 / 1.25)}>+</button>
         <button aria-label="Zoom out" onClick={() => zoomAt({ x: view.x + view.w / 2, y: view.y + vh / 2 }, 1.25)}>−</button>

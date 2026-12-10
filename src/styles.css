@@ -196,3 +196,18 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .led-stage { flex: 1; overflow: auto; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; align-content: flex-start; padding: 20px; background: #0B0E12; border-radius: 8px; }
 .led-fig { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .led-fig figcaption { color: #E6EDF3; font-size: 12px; }
+
+/* Step 5: export */
+.export-dlg { width: min(640px, 96vw); max-height: 92vh; overflow: auto; }
+.ex-sec { border-top: 1px solid #E4E7EC; padding: 12px 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.ex-sec h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #3C4757; }
+.ex-logo { display: flex; gap: 14px; align-items: center; }
+.ex-logo-box { width: 160px; height: 60px; border: 1px dashed #C3CAD4; border-radius: 6px; display: grid; place-items: center; background: #fff; }
+.ex-logo-box img { max-width: 150px; max-height: 52px; }
+.ex-logo .btn { margin-right: 6px; }
+.ex-notes { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border: 1px solid #C3CAD4; border-radius: 6px; resize: vertical; }
+.ex-pages { margin: 0; padding-left: 20px; columns: 2; column-gap: 36px; font-size: 13px; }
+.ex-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-status { margin: 8px 0 0; font-weight: 600; }
+.ex-status.ok { color: #067647; }
+.small { font-size: 12px; }

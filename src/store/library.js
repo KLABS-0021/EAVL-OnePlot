@@ -71,3 +71,23 @@ export function shrinkPhoto(file, max = 600) {
     reader.readAsDataURL(file);
   });
 }
+
+// A single saved setting shared by every project (e.g. the company logo for exports).
+export function useSetting(key, fallback = null) {
+  const [value, setValue] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      let v = memory[key];
+      try { const got = await get(key); if (got !== undefined) v = got; } catch { /* ignore */ }
+      if (alive) setValue(v === undefined ? fallback : v);
+    })();
+    return () => { alive = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const update = useCallback((v) => {
+    memory[key] = v;
+    setValue(v);
+    set(key, v).catch(() => { /* storage blocked: kept in memory */ });
+  }, [key]);
+  return [value === undefined ? fallback : value, update, value !== undefined];
+}

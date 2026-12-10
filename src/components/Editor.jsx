@@ -12,6 +12,7 @@ import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
 import { LedPreviewDialog } from './LedViews.jsx';
 import PlotCanvas from './PlotCanvas.jsx';
+import ExportDialog from './ExportDialog.jsx';
 import VenuePanel from './VenuePanel.jsx';
 import PropsPanel from './PropsPanel.jsx';
 import LxPanel from './LxPanel.jsx';
@@ -317,6 +318,7 @@ export default function Editor({ initial, onClose }) {
         </div>
         <div className="grow" />
         <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
+        <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
         <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
         <button className="btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
       </header>
@@ -413,6 +415,7 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'library' && <LibraryDialog library={library} update={updateLibrary} onAddToShow={(l) => { groupsApi.add(l); setDialog(null); setDept('lx'); setTab('dept'); }} onClose={() => setDialog(null)} />}
       {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
+      {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
       {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} onClose={() => setDialog(null)} />}
       {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
     </div>
