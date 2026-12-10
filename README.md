@@ -1,1 +1,91 @@
-# EAVL-OnePlot
+# EAVL OnePlot — Steps 1–3 (shared base + LX + Sound basic)
+
+One venue plot for **lighting, sound and LED**. This is Step 1: the base the three
+departments will be built on.
+
+## What works in Step 1
+- **Start page:** recent projects, search, delete, **+ New project** (event, venue, date, pax, designer, revision).
+- **Venue panel (dropdowns):** room shape (rectangle or L-shape), room size, stage (none / 8×4 / 12×6 / 16×8 / custom), seating (banquet, theatre, classroom, cocktail, none), and **pax: any number you type**.
+- **Auto seating:** fills the room in front of the stage and tells you if it fits (e.g. "Room fits about 660. 4340 pax short").
+- **Building items:** pillar, door, 13A power, 3-phase power, smoke detector, console area, foyer, riser, text label. Choose one, tap the plan to place it, drag to move, rotate in 90° steps, resize, duplicate, delete.
+- **Plot:** drag empty space to pan; mouse wheel, pinch or the +/− buttons to zoom; **Fit** to see the whole room; 1 m grid and a 5 m scale bar.
+- **Department switch:** All · LX · Sound · LED / Video (their tools arrive in Steps 2, 3 and 4).
+- **Autosave** after every change, plus **Undo / Redo** (buttons, or Ctrl+Z / Ctrl+Shift+Z). The Delete key removes the selected item, and Esc stops placing.
+- **Works offline** and can be **installed** like an app (from Chrome/Edge/Safari) once hosted on a website.
+
+## What works in Step 2 (LX)
+Switch to **LX** at the top.
+- **Fixture library** (saved for every show): brand, model, type, description, photo (big photos shrink automatically), weight, power, size, and as many **DMX modes** (name + channels) as you need. Search, ★ favourites, recently used.
+- **Show groups** (LX tab): add a model, set mode, quantity, name prefix, FID start, universe and position. The same model can be added twice in different modes; names continue (MH BEAM 01–08, then 09–12). Totals: fixtures, channels, clashes.
+- **DMX patch**: table + 512-box universe map. Addresses fill automatically from 001 in each universe (U1, U2…). Type any universe/start to change it: everything else stays put, overlaps show in red. **Auto address all** resets.
+- **Trusses & booms** (+ Truss, + Boom): drag, rename, resize, rotate 90°. Select a truss, then **Place on …** spreads a group evenly along it.
+- **Fixtures on the plot**: drag them; drop near a truss and they snap on and take its name ("Floor" otherwise). Moving a truss moves its fixtures. Rotate 90°, remove from plot.
+- **Labels** "MH BEAM 01 / U1 / 001" under each fixture (show/hide), and **Symbol / Photo** view.
+- Other departments are dimmed and locked while you work in LX. The venue is edited in the **All** view.
+
+## What works in Step 3 (Sound)
+Switch to **Sound** at the top.
+- **Speaker library** (saved for every show): brand, model, type (line array, subwoofer, point source top, front fill, delay, wedge monitor, side fill, drum fill), photo, **coverage H × V**, **max SPL**, **throw**, weight, power.
+- **Add speaker** → tap the plan to place (repeat for more; Esc to stop). Set **mounting** (flown / ground / stand), **height**, and **aim angle** (0° = towards the audience, ±15° buttons).
+- **SHOW SOUND**: coverage cones with loudness colours (loud near the speaker → quieter far away, an estimate), clipped to the room.
+- **Delay times**: every Delay speaker shows its delay automatically: distance to the nearest main PA ÷ 343 m/s (about 2.9 ms per metre).
+- **Other gear**: mics (wired, handheld / headset / lapel wireless, IEM pack), console (your brand + model), stage box (channels), amp rack (power, weight).
+- **Draw cable run**: click points, then Finish (or Enter). The length in metres is shown on the plan.
+- Totals for speakers + amps (weight, power) in the Sound tab and the Project summary.
+
+## What works in Step 4 (LED / Video)
+Switch to **LED / Video** at the top.
+- **LED panel library** (saved for every show; starts with the company P2.9 1000 × 500 and 500 × 500 panels, weight and power still to fill in): brand, model, panel size in mm (e.g. 1000 × 500, 500 × 500), pixel pitch, photo, weight, power. The pixels per panel are worked out for you.
+- **+ LED wall**: pick the main panel and set **columns × rows**. Add **strips** of another panel on the left / right / top / bottom (e.g. 500 × 500 columns at the sides). Optional **curve** (degrees) and mounting (ground stack / flown).
+- Each wall shows its size in metres, resolution in pixels, panel count, weight and power. Warnings show when a strip doesn't line up exactly or the pitches differ.
+- Make as many walls as you want; duplicate, rotate and drag them on the plan.
+- **+ TV / monitor**: tap the plan to place. Set the size in inches, the use (DSM, confidence, prompter…) and the mounting (stand, wall, truss, **prompter stand**).
+- **SHOW LED**: upload a content image (or use the test pattern) to preview it on the walls; **Front view** shows every wall and screen from the front.
+
+## Run it on your computer (step by step)
+1. Install **Node.js LTS** from https://nodejs.org (one time only).
+2. Unzip this folder, then open a terminal inside it:
+   - Windows: open the folder, click the address bar, type `cmd`, press Enter.
+   - Mac: open Terminal, type `cd `, drag the folder in, press Enter.
+3. Type `npm install` and press Enter (one time only; takes a minute).
+4. Type `npm run dev` and press Enter, then open the `http://localhost:5173` link it shows.
+5. To stop it, press **Ctrl + C** in the terminal.
+
+## Put it online for free (later)
+`npm run build` makes a `dist` folder. Upload that folder to a free host such as
+Netlify (drag-and-drop at app.netlify.com/drop). Open the link once, then use your
+browser's **Install** button. After that it works offline. Claude can guide you through this.
+
+## Tests
+`npm test` checks the auto seating, DMX patch and sound (delay, cable, level) and LED wall (size, pixels, strips, TV size) logic (23 tests).
+
+## Where things are
+```
+src/
+  App.jsx                  Start page or Editor
+  components/
+    StartPage.jsx          Projects list + New project form
+    Editor.jsx             Header, department switch, panels, status bar, shortcuts
+    PlotCanvas.jsx         The zoomable plot (pan, zoom, place, drag)
+    VenuePanel.jsx         Venue dropdowns, pax, Add building item
+    PropsPanel.jsx         Selected item / truss / fixture settings, project info
+    LxPanel.jsx            LX tab: show groups, place on plot
+    LibraryDialog.jsx      Fixture library and speaker library
+    PatchDialog.jsx        DMX patch table + universe map
+    FixtureIcon.jsx        Fixture symbols
+    SoundPanel.jsx         Sound tab: add speakers and gear, delays, mics, cables
+    SoundIcon.jsx          Speaker and sound gear symbols
+    Dialog.jsx, Logo.jsx   Small helpers
+  model/
+    project.js             Project data, room shape, stage
+    items.js               Building item types and sizes
+    seating.js             Auto seating (+ seating.test.js)
+    lx.js                  Fixtures, naming, DMX patch (+ lx.test.js)
+    sound.js               Speakers, delay times, coverage, cables (+ sound.test.js)
+  store/
+    storage.js             Saving in the browser (IndexedDB)
+    useHistory.js          Undo / Redo
+    library.js             Fixture library + photo shrinking
+```
+
+Data is saved in the browser on this device only. Clearing browser data deletes it.
