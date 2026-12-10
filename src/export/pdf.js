@@ -17,6 +17,7 @@ const deptColor = (id) => rgb((DEPARTMENTS.find((d) => d.id === id) || { color: 
 const ALL_COLOR = [27, 36, 48];
 const fmtKg = (n) => (n ? `${n} kg` : '-');
 const fmtKw = (w) => (w ? `${(w / 1000).toFixed(1)} kW` : '-');
+const setTitle = (doc, t) => { (doc.__titles || (doc.__titles = []))[doc.getNumberOfPages() - 1] = t; };
 const today = () => new Date().toISOString().slice(0, 10);
 
 function drawLogo(doc, logo, x, y, w, h) {
@@ -32,6 +33,7 @@ function drawLogo(doc, logo, x, y, w, h) {
 
 // Plot page: big plot on the left, title block on the right.
 async function plotPage(doc, dept, title, data, opts) {
+  setTitle(doc, title);
   const color = dept === 'all' ? ALL_COLOR : deptColor(dept);
   const img = await plotPng(dept, data, PLOT.h / PLOT.w, Math.round(PLOT.w * 8));
   doc.addImage(img.url, 'PNG', PLOT.x, PLOT.y, PLOT.w, PLOT.h, undefined, 'FAST');
@@ -128,6 +130,7 @@ function legendRows(dept, data) {
 
 // List page header (repeated on every page of a long table).
 function listHeader(doc, title, color, data, logo) {
+  setTitle(doc, title);
   const info = data.project.info;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...color);
   doc.text(title.toUpperCase(), M + 4, 15);
@@ -260,7 +263,8 @@ export async function buildPdf(data, opts = {}) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
     doc.text(`EAVL OnePlot  ·  Page ${i} of ${n}`, PW - M - (i <= plan.filter((p) => p.startsWith('plot')).length ? 0 : 4), PH - M + (i <= plan.filter((p) => p.startsWith('plot')).length ? -2 : 2), { align: 'right' });
   }
-  return doc.output('blob');
+  const titles = Array.from({ length: n }, (_, i) => (doc.__titles || [])[i] || `Page ${i + 1}`);
+  return { blob: doc.output('blob'), titles };
 }
 
 // Single plot as a PNG (for a quick share on WhatsApp etc.).

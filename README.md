@@ -46,7 +46,8 @@ Switch to **LED / Video** at the top.
 Press **Export** (top right).
 - **Company logo**: upload the Echelon AVL logo once; it goes on every plot and list in every project.
 - **Notes on the plot**: printed in the title block.
-- **Download PDF** (A4 landscape, all pages in one file): combined plot, Lighting / Sound / LED plots (each with title block, logo, legend, notes and scale bar), DMX patch list (clashes in red), lighting and sound equipment lists with totals, cable runs, wireless list (blank frequency / battery columns to fill on site), LED wall spec sheet with panel totals and screens, and a weight & power summary. Departments with nothing in them are left out.
+- **Preview PDF** shows every page before you save: a page list to jump to (a dropdown on phones), zoom, then **Save PDF** or **Back** to fix something and preview again. **Download without preview** saves straight away.
+- The PDF (A4 landscape, all pages in one file): combined plot, Lighting / Sound / LED plots (each with title block, logo, legend, notes and scale bar), DMX patch list (clashes in red), lighting and sound equipment lists with totals, cable runs, wireless list (blank frequency / battery columns to fill on site), LED wall spec sheet with panel totals and screens, and a weight & power summary. Departments with nothing in them are left out.
 - **LED pixel maps**: a PNG at the wall's real pixel size (e.g. 3024 × 1176) with every panel numbered (column / row and pixel position), a centre cross and circle.
 - **Quick picture**: the current department's plot as a PNG.
 

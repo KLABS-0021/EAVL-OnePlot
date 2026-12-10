@@ -7,6 +7,7 @@ import { toPng } from '../export/plotImage.js';
 import { buildPdf, plotPngBlob } from '../export/pdf.js';
 import { pixelMapBlob } from '../export/pixelMap.js';
 import { saveFile, safeName } from '../export/download.js';
+import PdfPreview from './PdfPreview.jsx';
 
 const DEPT_NAMES = { all: 'Combined', lx: 'Lighting', sound: 'Sound', led: 'LED' };
 
@@ -16,6 +17,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [preview, setPreview] = useState(null); // { blob, titles }
   const fileRef = useRef(null);
   const plan = useMemo(() => exportPlan(data), [data]);
   const base = safeName(project.info.event) + (project.info.revision ? `_Rev${safeName(project.info.revision)}` : '');
@@ -35,10 +37,18 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
     r.readAsDataURL(f);
   };
 
+  const pdfName = `${base}_OnePlot.pdf`;
+  const make = () => buildPdf(data, { logo, onProgress: (t) => setBusy(`Drawing ${t.toLowerCase()}…`) });
   const pdf = () => run('Making the PDF…', async () => {
-    const blob = await buildPdf(data, { logo, onProgress: (t) => setBusy(`Drawing ${t.toLowerCase()}…`) });
-    await saveFile(blob, `${base}_OnePlot.pdf`);
+    const { blob } = await make();
+    await saveFile(blob, pdfName);
     setMsg(`PDF ready (${Math.round(blob.size / 1024)} KB).`);
+  });
+  const previewPdf = () => run('Making the preview…', async () => { setPreview(await make()); });
+  const savePreview = () => run('Saving…', async () => {
+    await saveFile(preview.blob, pdfName);
+    setPreview(null);
+    setMsg(`PDF saved (${Math.round(preview.blob.size / 1024)} KB).`);
   });
   const png = () => run('Making the picture…', async () => {
     const blob = await plotPngBlob(dept, data);
@@ -52,7 +62,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
   });
 
   return (
-    <div className="backdrop" onMouseDown={busy ? undefined : onClose}>
+    <div className="backdrop" onMouseDown={busy || preview ? undefined : onClose}>
       <div className="dialog export-dlg" role="dialog" aria-label="Export" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>Export</h2>
@@ -84,7 +94,10 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
           <h3>Full PDF</h3>
           <ol className="ex-pages">{plan.map((p) => <li key={p.id}>{p.label}</li>)}</ol>
           <p className="muted small">Departments with nothing in them are left out. Long lists run onto extra pages.</p>
-          <button className="btn primary" onClick={pdf} disabled={!!busy}>Download PDF</button>
+          <div className="ex-row">
+            <button className="btn primary" onClick={previewPdf} disabled={!!busy}>Preview PDF</button>
+            <button className="btn" onClick={pdf} disabled={!!busy}>Download without preview</button>
+          </div>
         </section>
 
         <section className="ex-sec">
@@ -108,6 +121,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
         {msg && !busy && <p className="ex-status ok">✓ {msg}</p>}
         {err && <p className="error">⚠ {err}</p>}
       </div>
+      {preview && <PdfPreview blob={preview.blob} titles={preview.titles} fileName={pdfName} onSave={savePreview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
