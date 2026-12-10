@@ -5,7 +5,7 @@ import { DEPARTMENTS } from '../model/project.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { SOUND_COLOR } from '../model/sound.js';
 import { LED_COLOR } from '../model/led.js';
-import { plotPng } from './plotImage.js';
+import { plotPng, toPng } from './plotImage.js';
 import { patchRows, lxEquipment, soundEquipment, wirelessRows, ledSheet, exportPlan } from './lists.js';
 
 const PW = 297, PH = 210, M = 8;
@@ -74,12 +74,30 @@ async function plotPage(doc, dept, title, data, opts) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GREY); doc.text('LEGEND', SIDE.x, y); y += 4.5;
   const legend = legendRows(dept, data).slice(0, 14);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+  const legendEnd = PH - M - 48;
+  let hidden = 0;
   legend.forEach((r) => {
+    if (y > legendEnd) { hidden += 1; return; }
+    if (r.img) {
+      // Drawing of the fixture, with a colour bar for its type
+      const box = 9, s = Math.min(box / r.img.w, box / r.img.h);
+      const iw = r.img.w * s, ih = r.img.h * s;
+      doc.setFillColor(...rgb(r.color)); doc.rect(SIDE.x, y - 3, 1.2, box, 'F');
+      doc.addImage(r.img.url, 'PNG', SIDE.x + 2.2 + (box - iw) / 2, y - 3 + (box - ih) / 2, iw, ih);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...INK);
+      doc.text(doc.splitTextToSize(r.text, SIDE.w - 14)[0], SIDE.x + 13, y + 0.6);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY);
+      doc.text(r.sub || '', SIDE.x + 13, y + 4);
+      doc.setFontSize(7.5);
+      y += 10.5;
+      return;
+    }
     doc.setFillColor(...rgb(r.color)); doc.rect(SIDE.x, y - 2.4, 3, 3, 'F');
     doc.setTextColor(...INK);
     doc.text(doc.splitTextToSize(r.text, SIDE.w - 5)[0], SIDE.x + 5, y);
     y += 4.3;
   });
+  if (hidden) { doc.setTextColor(...GREY); doc.text(`+ ${hidden} more (see equipment list)`, SIDE.x, y); y += 4.3; }
   if (!legend.length) { doc.setTextColor(...GREY); doc.text('Nothing placed yet.', SIDE.x, y); y += 4.3; }
 
   // Notes
@@ -112,7 +130,7 @@ function legendRows(dept, data) {
     return rows;
   }
   if (dept === 'lx') {
-    lxEquipment(fixtures.filter((f) => f.placed)).rows.forEach((r) => rows.push({ color: TYPE_COLOR[r.type] || '#1F5FD6', text: `${r.item} x ${r.qty}` }));
+    lxEquipment(fixtures.filter((f) => f.placed)).rows.forEach((r) => rows.push({ color: TYPE_COLOR[r.type] || '#1F5FD6', text: `${r.item} x ${r.qty}`, sub: r.type, img: (data.lxImgs || {})[r.libId] }));
     if (project.lx.trusses.length) rows.push({ color: '#8A94A3', text: `Trusses / booms: ${project.lx.trusses.length}` });
     return rows;
   }
@@ -160,9 +178,18 @@ function note(doc, y, lines, color = GREY) {
   lines.forEach((t, i) => doc.text(t, M + 4, y + 6 + i * 4.5));
 }
 
-export async function buildPdf(data, opts = {}) {
+export async function buildPdf(input, opts = {}) {
+  let data = input;
   const { project, fixtures, patch, soundLib, ledLib } = data;
   const plan = exportPlan(data).map((p) => p.id);
+  // Small PNGs of the fixture drawings / photos for the legend
+  const lxImgs = {};
+  for (const f of fixtures) {
+    if (lxImgs[f.libId] !== undefined) continue;
+    lxImgs[f.libId] = null;
+    if (f.lib.photo) { try { lxImgs[f.libId] = await toPng(f.lib.photo, 240); } catch { /* no picture */ } }
+  }
+  data = { ...data, lxImgs };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   doc.setProperties({ title: `${project.info.event} - EAVL OnePlot`, creator: 'EAVL OnePlot' });
 

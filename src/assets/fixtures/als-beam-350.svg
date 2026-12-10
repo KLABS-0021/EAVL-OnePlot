@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#121315"/><stop offset=".5" stop-color="#2b2d31"/><stop offset="1" stop-color="#121315"/></linearGradient>
+    <linearGradient id="h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0e0f11"/><stop offset=".45" stop-color="#2e3035"/><stop offset=".55" stop-color="#2e3035"/><stop offset="1" stop-color="#0e0f11"/></linearGradient>
+    <radialGradient id="l" cx=".42" cy=".38" r=".7"><stop offset="0" stop-color="#f2f6fa"/><stop offset=".35" stop-color="#b8c2cc"/><stop offset=".75" stop-color="#5b646e"/><stop offset="1" stop-color="#22262b"/></radialGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a9be0"/><stop offset="1" stop-color="#23457a"/></linearGradient>
+  </defs>
+  <!-- base -->
+  <path d="M34 420 q0-14 14-14 h26 v74 h-26 q-14 0-14-14z M366 420 q0-14-14-14 h-26 v74 h26 q14 0 14-14z" fill="#1a1b1e"/>
+  <path d="M44 418 h22 v50 h-22z M334 418 h22 v50 h-22z" fill="#0c0d0f"/>
+  <rect x="68" y="384" width="264" height="116" rx="8" fill="url(#b)"/>
+  <rect x="96" y="370" width="208" height="20" rx="4" fill="#202226"/>
+  <g stroke="#3a3d42" stroke-width="3"><path d="M82 400v90M90 400v90M310 400v90M318 400v90"/></g>
+  <rect x="150" y="420" width="100" height="70" rx="4" fill="#2a2c31" stroke="#45484e"/>
+  <rect x="158" y="430" width="40" height="40" rx="2" fill="url(#s)"/>
+  <g fill="#d5d8dc"><rect x="206" y="430" width="34" height="8" rx="2"/><rect x="206" y="442" width="34" height="8" rx="2"/><rect x="206" y="454" width="34" height="8" rx="2"/><rect x="206" y="466" width="34" height="8" rx="2"/></g>
+  <!-- yoke -->
+  <path d="M56 148 L56 300 L118 356 L282 356 L344 300 L344 148 L298 148 L298 284 L262 318 L138 318 L102 284 L102 148 Z" fill="#1d1e21"/>
+  <path d="M102 160 L102 284 L138 318 L262 318 L298 284 L298 160" fill="none" stroke="#e7e9ec" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M68 160 L68 294 L124 344 L276 344 L332 294 L332 160" fill="none" stroke="#34363b" stroke-width="2"/>
+  <rect x="150" y="326" width="100" height="22" rx="3" fill="#151618"/>
+  <!-- head -->
+  <path d="M118 100 A82 82 0 0 1 282 100 L270 292 Q267 322 238 322 L162 322 Q133 322 130 292 Z" fill="url(#h)"/>
+  <path d="M150 200 Q200 214 250 200 L244 300 Q200 310 156 300 Z" fill="#1a1b1e" opacity=".7"/>
+  <circle cx="110" cy="176" r="11" fill="#8b9097"/><circle cx="290" cy="176" r="11" fill="#8b9097"/>
+  <circle cx="200" cy="96" r="62" fill="#0b0c0e"/>
+  <circle cx="200" cy="96" r="56" fill="#1f2125"/>
+  <circle cx="200" cy="96" r="48" fill="url(#l)"/>
+  <circle cx="200" cy="96" r="48" fill="none" stroke="#3b4047" stroke-width="3"/>
+  <circle cx="200" cy="96" r="30" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="2"/>
+  <ellipse cx="184" cy="78" rx="14" ry="8" fill="#fff" opacity=".55" transform="rotate(-30 178 72)"/>
+  <ellipse cx="200" cy="196" rx="44" ry="17" fill="#0d0e10" stroke="#c9ccd1" stroke-width="2"/>
+  <text x="200" y="194" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">BEAM&amp;SPOT</text>
+  <text x="200" y="206" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">350</text>
+</svg>

@@ -1,13 +1,13 @@
 // Lighting (LX) logic: fixture types, show groups → individual fixtures, DMX patch.
 
 export const FIXTURE_TYPES = [
-  'Moving Head Beam', 'Moving Head Spot', 'Moving Head Wash', 'Moving Head Profile',
+  'Moving Head Beam', 'Moving Head Spot', 'Moving Head Wash', 'Moving Head Profile', 'Moving Head Hybrid',
   'PAR', 'Strobe', 'Blinder', 'LED Bar', 'Followspot', 'Haze / Smoke / Effect',
 ];
 
 export const TYPE_COLOR = {
   'Moving Head Beam': '#3B82F6', 'Moving Head Spot': '#8B5CF6', 'Moving Head Wash': '#10B981',
-  'Moving Head Profile': '#6366F1', PAR: '#EC4899', Strobe: '#94A3B8', Blinder: '#F59E0B',
+  'Moving Head Profile': '#6366F1', 'Moving Head Hybrid': '#D946EF', PAR: '#EC4899', Strobe: '#94A3B8', Blinder: '#F59E0B',
   'LED Bar': '#14B8A6', Followspot: '#EF4444', 'Haze / Smoke / Effect': '#A3A3A3',
 };
 
@@ -15,7 +15,7 @@ export const TYPE_COLOR = {
 export function defaultPrefix(type) {
   return ({
     'Moving Head Beam': 'MH BEAM', 'Moving Head Spot': 'MH SPOT', 'Moving Head Wash': 'MH WASH',
-    'Moving Head Profile': 'MH PROFILE', PAR: 'PAR', Strobe: 'STROBE', Blinder: 'BLINDER',
+    'Moving Head Profile': 'MH PROFILE', 'Moving Head Hybrid': 'MH HYBRID', PAR: 'PAR', Strobe: 'STROBE', Blinder: 'BLINDER',
     'LED Bar': 'LED BAR', Followspot: 'FOLLOWSPOT', 'Haze / Smoke / Effect': 'FX',
   })[type] || 'FX';
 }

@@ -15,6 +15,8 @@ export function SymbolShape({ type }) {
       return <rect x={-0.5} y={-0.5} width={1} height={1} rx={0.22} {...s} />;
     case 'Moving Head Profile':
       return <g><circle r={0.5} {...s} /><path d="M-0.35 0.35L0.35 -0.35" stroke="#1B2430" strokeWidth={0.08} /></g>;
+    case 'Moving Head Hybrid':
+      return <g><circle r={0.5} {...s} /><path d="M-0.5 0H-0.2M0.2 0H0.5M0 -0.5V-0.2M0 0.2V0.5" stroke="#1B2430" strokeWidth={0.08} /><circle r={0.13} fill="#1B2430" /></g>;
     case 'PAR':
       return <circle r={0.34} {...s} />;
     case 'Strobe':

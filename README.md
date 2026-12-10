@@ -42,6 +42,18 @@ Switch to **LED / Video** at the top.
 - **+ TV / monitor**: tap the plan to place. Set the size in inches, the use (DSM, confidence, prompter…) and the mounting (stand, wall, truss, **prompter stand**).
 - **SHOW LED**: upload a content image (or use the test pattern) to preview it on the walls; **Front view** shows every wall and screen from the front.
 
+## Company lights (pre-filled)
+The fixture library starts with Echelon AVL's lights, each with a clean traced drawing of the real unit
+(used in the library, on the plot in **Photo** view, and in the PDF legend):
+- ALS Beam 350 (Moving Head Hybrid, 16CH / 24CH)
+- Jun Pro Beam 230 7R (Moving Head Beam, 16CH generic)
+- ALS K10 Bee Eye (Moving Head Wash, 21CH)
+- ALS Dotline (LED Bar, pixel mode: type the channel count in the library)
+- ALS Pixel Line IP (LED Bar: type the mode channel count in the library)
+
+Weight and power are blank until filled in. Drawings live in `src/assets/fixtures/`, the list in
+`src/store/companyFixtures.js`. Lights added there later are added to everyone's library once.
+
 ## What works in Step 5 (Exports)
 Press **Export** (top right).
 - **Company logo**: upload the Echelon AVL logo once; it goes on every plot and list in every project.

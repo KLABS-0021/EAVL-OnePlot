@@ -1,6 +1,7 @@
 // The fixture library is shared by every project (saved once, reused in every show).
 import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useState } from 'react';
+import { COMPANY_LX } from './companyFixtures.js';
 
 const memory = {};
 
@@ -18,19 +19,29 @@ export const COMPANY_LED = [
   { id: 'eavl-p29-1000x500', brand: 'Echelon AVL', model: 'P2.9 1000×500', type: 'LED panel', desc: 'Company stock', weight: '', power: '', size: '1000 × 500 mm', photo: null, panelW: 1000, panelH: 500, pitch: 2.976 },
   { id: 'eavl-p29-500x500', brand: 'Echelon AVL', model: 'P2.9 500×500', type: 'LED panel', desc: 'Company stock', weight: '', power: '', size: '500 × 500 mm', photo: null, panelW: 500, panelH: 500, pitch: 2.976 },
 ];
-const SEEDS = { 'oneplot:led-library': COMPANY_LED };
+const SEEDS = { 'oneplot:led-library': COMPANY_LED, 'oneplot:lx-library': COMPANY_LX };
 
+// Adds company items to a library once each. If you delete one, it stays deleted.
+// New company items added in a later version are still added.
 async function loadSeeded(key) {
   const list = await load(key);
   const seeds = SEEDS[key];
   if (!seeds) return list;
-  const flag = key + ':seeded';
-  let done = memory[flag];
-  try { done = done || (await get(flag)); } catch { /* ignore */ }
-  if (done) return list;
-  const next = [...seeds.filter((d) => !list.some((l) => l.id === d.id)), ...list];
-  memory[flag] = true;
-  try { await set(flag, true); } catch { /* ignore */ }
+  const idsKey = key + ':seeded-ids';
+  let done = memory[idsKey];
+  try { done = done || (await get(idsKey)); } catch { /* ignore */ }
+  if (!done) {
+    // Older versions only kept a yes/no flag (LED panels).
+    let old = memory[key + ':seeded'];
+    try { old = old || (await get(key + ':seeded')); } catch { /* ignore */ }
+    done = old && key === 'oneplot:led-library' ? COMPANY_LED.map((d) => d.id) : [];
+  }
+  const add = seeds.filter((d) => !done.includes(d.id) && !list.some((l) => l.id === d.id));
+  const ids = [...new Set([...done, ...seeds.map((d) => d.id)])];
+  memory[idsKey] = ids;
+  try { await set(idsKey, ids); } catch { /* ignore */ }
+  if (!add.length) return list;
+  const next = [...add, ...list];
   await save(key, next);
   return next;
 }

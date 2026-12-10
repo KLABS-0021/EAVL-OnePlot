@@ -35,7 +35,7 @@ function tally(items, keyOf, info) {
 }
 
 export function lxEquipment(fixtures) {
-  const rows = tally(fixtures, (f) => f.libId, (f) => ({ item: f.model, type: f.type, weight: f.weight, power: f.power }))
+  const rows = tally(fixtures, (f) => f.libId, (f) => ({ item: f.model, type: f.type, libId: f.libId, weight: f.weight, power: f.power }))
     .sort((a, b) => a.type.localeCompare(b.type) || a.item.localeCompare(b.item));
   return { rows, weight: r1(sum(rows, (r) => r.totWeight)), power: sum(rows, (r) => r.totPower), missing: rows.filter((r) => !r.weight || !r.power).map((r) => r.item) };
 }
