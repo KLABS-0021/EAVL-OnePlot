@@ -1,3 +1,4 @@
+import { emptyShow } from './showlight.js';
 // Lighting (LX) logic: fixture types, show groups → individual fixtures, DMX patch.
 
 export const FIXTURE_TYPES = [
@@ -24,7 +25,7 @@ export const pad2 = (n) => String(n).padStart(2, '0');
 export const pad3 = (n) => String(n).padStart(3, '0');
 
 export function emptyLx() {
-  return { groups: [], addr: {}, trusses: [], placed: {}, showLabels: true, view: 'symbol' };
+  return { groups: [], addr: {}, trusses: [], placed: {}, showLabels: true, view: 'symbol', show: emptyShow() };
 }
 
 /**

@@ -8,6 +8,11 @@ import { autoSeating } from '../model/seating.js';
 import { itemType } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
+import ShowLightPanel from './ShowLightPanel.jsx';
+import { beamOf, emptyShow } from '../model/showlight.js';
+import { saveFile, safeName } from '../export/download.js';
+import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
+import { useSetting } from '../store/library.js';
 import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
 import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
@@ -33,6 +38,10 @@ export default function Editor({ initial, onClose }) {
   const [tab, setTab] = useState('venue');
   const [sel, setSelOne] = useState(null);
   const [multi, setMulti] = useState([]);
+  const [playing, setPlaying] = useState(false);
+  const [showTime, setShowTime] = useState(null);
+  const [slBusy, setSlBusy] = useState('');
+  const [logo] = useSetting('oneplot:logo', null);
   const [addrEdit, setAddrEdit] = useState(null); // { key, x, y } pop-up on the plot
   const groupStart = useRef(null);
   const setSel = (t) => { setMulti([]); setSelOne(t); };
@@ -225,8 +234,84 @@ export default function Editor({ initial, onClose }) {
     clearContent: () => setLed((l) => ({ ...l, content: null })),
   };
 
+  // ---------- SHOW LIGHT ----------
+  const show = { ...emptyShow(), ...(lx.show || {}) };
+  const slTargets = (() => {
+    const m = multi.filter((t) => t.kind === 'fixture').map((t) => t.id);
+    if (m.length) return { keys: m, label: 'selected' };
+    if (sel && sel.kind === 'fixture') return { keys: [sel.id], label: 'selected' };
+    return { keys: fixtures.filter((f) => f.placed).map((f) => f.key), label: 'all lights' };
+  })();
+  const slCurrent = (() => {
+    const f = fixtures.find((z) => z.key === slTargets.keys[0]);
+    return f ? beamOf(f, show.state, project.venue) : { color: '#FFFFFF', intensity: 100, width: 20, gobo: 'open' };
+  })();
+  const setShow = (fn, record = true) => setLx((l) => ({ ...l, show: fn({ ...emptyShow(), ...(l.show || {}) }) }), record);
+  const lookData = () => ({ project, seating, fixtures, patch, soundLib, delays, ledLib });
+  const slApi = {
+    busy: slBusy,
+    commit: () => commit(),
+    toggle: () => { setPlaying(false); setShow((sh) => ({ ...sh, on: !sh.on })); },
+    apply: (patch2, record = true) => setShow((sh) => {
+      const state = { ...sh.state };
+      slTargets.keys.forEach((k) => { state[k] = { ...state[k], ...patch2 }; });
+      return { ...sh, state, current: null };
+    }, record),
+    aimPreset: (kind) => setShow((sh) => {
+      const state = { ...sh.state };
+      const st = stageRect(project.venue);
+      const keys = slTargets.keys;
+      keys.forEach((k, i) => {
+        const cur = { ...state[k] };
+        if (kind === 'reset') { delete cur.ax; delete cur.ay; }
+        else if (kind === 'centre') { cur.ax = r1(project.venue.width / 2); cur.ay = r1(st ? st.h / 2 : 3); }
+        else {
+          const spread = Math.min(project.venue.width - 2, keys.length * 1.5);
+          cur.ax = r1(project.venue.width / 2 - spread / 2 + (keys.length > 1 ? (spread * i) / (keys.length - 1) : spread / 2));
+          cur.ay = r1(Math.min(project.venue.length - 1, (st ? st.h : 0) + (project.venue.length - (st ? st.h : 0)) * 0.55));
+        }
+        state[k] = cur;
+      });
+      return { ...sh, state, current: null };
+    }),
+    setMove: (patch2, record = true) => setShow((sh) => ({ ...sh, move: { ...sh.move, ...patch2 } }), record),
+    saveLook: (name) => setShow((sh) => {
+      const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } };
+      return { ...sh, looks: [...sh.looks, l], current: l.id };
+    }),
+    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; if (l.move && l.move.type !== 'none') setPlaying(true); else setPlaying(false); return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: id }; }),
+    updateLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.map((l) => (l.id === id ? { ...l, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } } : l)), current: id })),
+    deleteLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.filter((l) => l.id !== id), current: sh.current === id ? null : sh.current })),
+    lookPng: async (id) => {
+      const l = show.looks.find((z) => z.id === id); if (!l) return;
+      setSlBusy('Making the picture…');
+      try { await saveFile(await lookPngBlob(lookData(), l), `${safeName(project.info.event)}_${safeName(l.name)}.png`); } finally { setSlBusy(''); }
+    },
+    looksPdf: async () => {
+      setSlBusy('Making the looks PDF…');
+      try { await saveFile(await buildLooksPdf(lookData(), show.looks, { logo }), `${safeName(project.info.event)}_SHOW_LIGHT_looks.pdf`); } finally { setSlBusy(''); }
+    },
+  };
+  const showLightOn = dept === 'lx' && show.on;
+
   // ---------- Drag handling for every kind of object ----------
   function onMove(target, x, y) {
+    if (target.kind === 'aim') {
+      // Move this light's aim; if it is part of a selection of lights, move all their aims by the same amount.
+      setLx((l) => {
+        const show = { ...emptyShow(), ...(l.show || {}) };
+        const state = { ...show.state };
+        const fx = (k) => fixtures.find((f) => f.key === k);
+        const me = fx(target.id); if (!me) return l;
+        const b = beamOf(me, state, project.venue);
+        const dx = x - b.ax, dy = y - b.ay;
+        const sel2 = multi.filter((m) => m.kind === 'fixture').map((m) => m.id);
+        const keys = sel2.includes(target.id) ? sel2 : [target.id];
+        keys.forEach((k) => { const f = fx(k); if (!f) return; const bb = beamOf(f, state, project.venue); state[k] = { ...state[k], ax: r1(bb.ax + dx), ay: r1(bb.ay + dy) }; });
+        return { ...l, show: { ...show, state, current: null } };
+      }, false);
+      return;
+    }
     if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
     else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
     else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y } : t)) }), false);
@@ -362,6 +447,18 @@ export default function Editor({ initial, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  useEffect(() => {
+    if (!playing || !showLightOn || (show.move?.type || 'none') === 'none') { setShowTime(null); return undefined; }
+    let raf = 0, last = 0;
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (now - last > 33) { last = now; setShowTime((now - t0) / 1000); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, showLightOn, show.move?.type]);
+
   function switchDept(id) {
     setDept(id);
     setMulti([]);
@@ -414,6 +511,8 @@ export default function Editor({ initial, onClose }) {
             <span className="sep" />
             <button className="btn small" onClick={() => setDialog('library')}>Fixture library</button>
             <button className="btn small primary" onClick={() => setDialog('patch')}>DMX patch</button>
+            <span className="sep" />
+            <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle}>{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>
           </>
         )}
         {dept === 'sound' && (
@@ -449,7 +548,8 @@ export default function Editor({ initial, onClose }) {
             <button role="tab" aria-selected={!deptTab} className={!deptTab ? 'on' : ''} onClick={() => setTab('venue')}>Venue</button>
             {dept !== 'all' && <button role="tab" aria-selected={deptTab} className={deptTab ? 'on' : ''} style={deptTab ? { color: d.color, borderColor: d.color } : null} onClick={() => setTab('dept')}>{d.label}</button>}
           </div>
-          {deptTab && dept === 'lx' && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
+          {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {!deptTab && (dept === 'all'
@@ -465,6 +565,7 @@ export default function Editor({ initial, onClose }) {
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound'} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
+            showLight={showLightOn} showTime={showTime}
             selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
           {addrEdit && (() => {
@@ -505,14 +606,14 @@ export default function Editor({ initial, onClose }) {
   );
 }
 
-const KIND_NAMES = { item: 'venue items', truss: 'trusses', fixture: 'lights', sitem: 'sound items', cable: 'cable runs', wall: 'LED walls', screen: 'screens' };
+const KIND_NAMES = { item: ['venue item', 'venue items'], truss: ['truss', 'trusses'], fixture: ['light', 'lights'], sitem: ['sound item', 'sound items'], cable: ['cable run', 'cable runs'], wall: ['LED wall', 'LED walls'], screen: ['screen', 'screens'] };
 function MultiPanel({ multi, onDelete, onClear }) {
   const counts = {};
   multi.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
   return (
     <div className="panel-body">
       <p className="multi-count"><b>{multi.length}</b> selected</p>
-      <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {KIND_NAMES[k] || k}</li>)}</ul>
+      <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {(KIND_NAMES[k] || [k, k])[n === 1 ? 0 : 1]}</li>)}</ul>
       <p className="hint small">Drag any selected item to move them all together. Ctrl+A selects everything in this department.</p>
       <div className="row-actions">
         <button className="btn small" onClick={onClear}>Clear selection</button>

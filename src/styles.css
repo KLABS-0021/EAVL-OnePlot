@@ -261,3 +261,32 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .addr-pop-row input { padding: 6px 8px; border: 1px solid #C3CAD4; border-radius: 6px; font: inherit; }
 .addr-pop p { margin: 0; }
 .addr-pop-actions { display: flex; gap: 6px; align-items: center; }
+
+/* SHOW LIGHT */
+.showlight-btn.on { background: #0B1020; color: #FFD166; border-color: #0B1020; }
+.sl h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #3C4757; display: flex; justify-content: space-between; }
+.sl-target { background: #0B1020; color: #fff; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.sl-target .hint { color: #B8C2D0; }
+.sl-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.sl-sw { aspect-ratio: 1; border-radius: 6px; border: 2px solid #D0D5DD; cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+.sl-sw.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }
+.sl-any { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.sl-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.sl-range { width: 100%; }
+.sl-scale { display: flex; justify-content: space-between; margin-top: -2px; }
+.sl-seg { display: flex; width: 100%; }
+.sl-seg button { flex: 1; }
+.sl-aim { margin-top: 10px; }
+.sl-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.sl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.sl-grid label { font-size: 12px; color: #3C4757; display: flex; flex-direction: column; gap: 2px; }
+.sl-save { display: flex; gap: 6px; }
+.sl-save input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #C3CAD4; border-radius: 6px; font: inherit; }
+.sl-looks { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sl-looks li { border: 1px solid #E4E7EC; border-radius: 6px; padding: 4px; }
+.sl-looks li.on { border-color: #1F5FD6; background: #EEF4FF; }
+.sl-look-name { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; padding: 4px; }
+.sl-dots { display: inline-flex; gap: 2px; }
+.sl-dots i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #98A2B3; display: inline-block; }
+.sl-look-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.sl-seg button { padding: 6px 2px; font-size: 12px; min-width: 0; }

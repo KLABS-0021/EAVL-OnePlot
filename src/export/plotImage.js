@@ -27,8 +27,12 @@ export function fitView(venue, ratio) {
 }
 
 export function plotSvg(dept, data, view, px) {
-  const { p, fx } = forDept(dept, data);
+  const { p: base, fx } = forDept(dept, data);
+  // A saved SHOW LIGHT look: draw its beams.
+  const look = data.showLook;
+  const p = look ? { ...base, lx: { ...base.lx, show: { ...(base.lx.show || {}), on: true, state: look.state || {}, move: look.move } } } : base;
   const el = createElement(PlotCanvas, {
+    showLight: !!look, showTime: null,
     project: p, seating: data.seating, fixtures: fx, patch: data.patch, sel: null, placing: null,
     soundLib: data.soundLib, delays: data.delays, ledLib: data.ledLib, cableDraft: null,
     showCoverage: dept === 'sound' && p.sound.showCoverage,

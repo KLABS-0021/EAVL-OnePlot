@@ -42,6 +42,20 @@ Switch to **LED / Video** at the top.
 - **+ TV / monitor**: tap the plan to place. Set the size in inches, the use (DSM, confidence, prompter…) and the mounting (stand, wall, truss, **prompter stand**).
 - **SHOW LED**: upload a content image (or use the test pattern) to preview it on the walls; **Front view** shows every wall and screen from the front.
 
+## Working on the plot
+- **Select many:** drag a box on empty space; drag any selected item to move them all. Ctrl+A = all in this department, Delete = remove, Esc = clear.
+- **Scroll:** scroll = up/down, Shift+scroll = left/right, Ctrl+scroll = up/down, Shift+Ctrl+scroll (or pinch) = zoom. Touch: one finger draws the box, two fingers move/zoom.
+- **Number boxes:** type any value; ▾ shows common values.
+- **DMX on the plot:** double-click / double-tap a light to set its universe and address.
+- **New lights** park in rows above the room (one row per type, never overlapping); drag them into place or use "Place on plot".
+
+## SHOW LIGHT (lighting demo)
+LX → **SHOW LIGHT**: the room goes dark and every light throws a beam to an aim point on the floor.
+- Colour (swatches or any colour), intensity, beam width and gobo (open, dots, breakup, stripes), for the selected lights or all lights.
+- Drag the ✚ aim points (a selection of lights aims together), or use Aim at centre stage / audience / Reset.
+- Movement: sweep, circle, fan in/out, ballyhoo, with speed and size. Play / pause.
+- Looks: save, recall, update, delete; download a look as PNG or all looks as a PDF (one page each).
+
 ## Company lights (pre-filled)
 The fixture library starts with Echelon AVL's lights, each with a clean traced drawing of the real unit
 (used in the library, on the plot in **Photo** view, and in the PDF legend):

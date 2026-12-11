@@ -307,3 +307,33 @@ export function dataUrlToBlob(url) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: head.slice(5).split(';')[0] });
 }
+
+// SHOW LIGHT looks: one A4 page per look (plot with beams + title block).
+export async function buildLooksPdf(input, looks, opts = {}) {
+  const data = input;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  doc.setProperties({ title: `${data.project.info.event} - SHOW LIGHT looks`, creator: 'EAVL OnePlot' });
+  const lxImgs = {};
+  for (const f of data.fixtures) {
+    if (lxImgs[f.libId] !== undefined) continue;
+    lxImgs[f.libId] = null;
+    if (f.lib.photo) { try { lxImgs[f.libId] = await toPng(f.lib.photo, 240); } catch { /* no picture */ } }
+  }
+  for (let i = 0; i < looks.length; i++) {
+    if (i) doc.addPage();
+    const l = looks[i];
+    await plotPage(doc, 'lx', /^look \d+$/i.test(l.name.trim()) ? l.name : `Look ${i + 1}: ${l.name}`, { ...data, lxImgs, showLook: l }, opts);
+  }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
+    doc.text(`EAVL OnePlot  ·  SHOW LIGHT  ·  Page ${i} of ${n}`, PW - M, PH - M - 2, { align: 'right' });
+  }
+  return doc.output('blob');
+}
+
+export async function lookPngBlob(data, look) {
+  const img = await plotPng('lx', { ...data, showLook: look }, PLOT.h / PLOT.w, 3000);
+  return dataUrlToBlob(img.url);
+}

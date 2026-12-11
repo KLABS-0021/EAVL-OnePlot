@@ -12,6 +12,7 @@ import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
+import { beamOf, spotRadius, moveAim, emptyShow } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
@@ -20,7 +21,7 @@ export default function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
-  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll } = props;
+  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, showTime } = props;
   const [box, setBox] = useState(null);
   const keys = useRef({ shift: false, ctrl: false });
   const lastTap = useRef({ id: null, t: 0 });
@@ -98,6 +99,7 @@ export default function PlotCanvas(props) {
     });
   }
   function posOf(t) {
+    if (t.kind === 'aim') { const b = beams.find((z) => z.key === t.id); return b ? { x: b.ax, y: b.ay } : { x: 0, y: 0 }; }
     if (t.kind === 'item') return project.items.find((i) => i.id === t.id);
     if (t.kind === 'truss') return lx.trusses.find((i) => i.id === t.id);
     if (t.kind === 'sitem') return snd.items.find((i) => i.id === t.id);
@@ -124,6 +126,13 @@ export default function PlotCanvas(props) {
         return;
       }
       lastTap.current = { id: target.id, t: now };
+    }
+    // Aim point of a light (SHOW LIGHT): drag it; with many lights selected, all their aims move together.
+    if (target && target.kind === 'aim') {
+      const o = posOf(target);
+      if (!multi.some((m) => m.kind === 'fixture' && m.id === target.id)) onSelect({ kind: 'fixture', id: target.id });
+      action.current = { type: 'drag', target, dx: o.x - p.x, dy: o.y - p.y, moved: false };
+      return;
     }
     // Item inside a multi-selection: move the whole selection.
     if (target && multi.length > 1 && multi.some((m) => m.kind === target.kind && m.id === target.id)) {
@@ -217,6 +226,16 @@ export default function PlotCanvas(props) {
 
   const poly = roomPolygon(v);
   const st = stageRect(v);
+  const show = { ...emptyShow(), ...(lx.show || {}) };
+  const beams = !showLight ? [] : (() => {
+    const list = fixtures.filter((f) => f.placed).map((f) => ({ f, ...beamOf(f, show.state, v) }));
+    const n = list.length || 1;
+    const c = { x: list.reduce((t, b) => t + b.ax, 0) / n, y: list.reduce((t, b) => t + b.ay, 0) / n };
+    return list.map((b, i) => {
+      const m = showTime !== null && showTime !== undefined ? moveAim(show.move || {}, showTime, i, list.length, { x: b.ax, y: b.ay }, c) : { x: b.ax, y: b.ay };
+      return { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
+    });
+  })();
   const fs = Math.max(0.25, Math.min(0.6, view.w / 70));
   const multiSet = new Set(multi.map((m) => m.kind + ':' + m.id));
   const isSel = (kind, id) => (sel && sel.kind === kind && sel.id === id) || multiSet.has(kind + ':' + id);
@@ -264,6 +283,50 @@ export default function PlotCanvas(props) {
           </g>
         )}
 
+        {/* SHOW LIGHT: darken the room, then every beam and its spot */}
+        {showLight && (
+          <g pointerEvents="none">
+            <rect x={view.x - 1} y={view.y - 1} width={view.w + 2} height={vh + 2} fill="#04060C" opacity={0.86} />
+            <polygon points={poly.map((q) => q.join(',')).join(' ')} fill="none" stroke="#3A4558" strokeWidth={0.12} />
+            {st && <rect x={st.x} y={st.y} width={st.w} height={st.h} fill="none" stroke="#2C3546" strokeWidth={0.06} />}
+            <defs>
+              <mask id="gobo-dots" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{GOBO_DOTS.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.085} fill="#fff" />)}</mask>
+              <mask id="gobo-breakup" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={GOBO_BREAKUP} fill="#fff" fillRule="evenodd" /></mask>
+              <mask id="gobo-stripes" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{[0.08, 0.28, 0.48, 0.68, 0.88].map((x) => <rect key={x} x={x - 0.06} y={0} width={0.11} height={1} fill="#fff" />)}</mask>
+              {beams.map((b) => {
+                const id = b.key.replace(/[^\w-]/g, '_');
+                const a = Math.max(0, Math.min(1, b.intensity / 100));
+                return (
+                  <g key={id}>
+                    <linearGradient id={'bm-' + id} gradientUnits="userSpaceOnUse" x1={b.fx} y1={b.fy} x2={b.mx} y2={b.my}>
+                      <stop offset="0" stopColor={b.color} stopOpacity={0.85 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0.18 * a} />
+                    </linearGradient>
+                    <radialGradient id={'sp-' + id}>
+                      <stop offset="0" stopColor="#FFFFFF" stopOpacity={0.9 * a} /><stop offset="0.35" stopColor={b.color} stopOpacity={0.95 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0.35 * a} />
+                    </radialGradient>
+                  </g>
+                );
+              })}
+            </defs>
+            <g style={{ mixBlendMode: 'screen' }}>
+              {beams.map((b) => {
+                const id = b.key.replace(/[^\w-]/g, '_');
+                const r = spotRadius(b.fx, b.fy, b.mx, b.my, b.width);
+                const d = Math.hypot(b.mx - b.fx, b.my - b.fy) || 0.001;
+                const nx = -(b.my - b.fy) / d, ny = (b.mx - b.fx) / d;
+                const w0 = 0.09;
+                const cone = `M${b.fx + nx * w0} ${b.fy + ny * w0} L${b.mx + nx * r} ${b.my + ny * r} L${b.mx - nx * r} ${b.my - ny * r} L${b.fx - nx * w0} ${b.fy - ny * w0} Z`;
+                return (
+                  <g key={b.key}>
+                    <path d={cone} fill={`url(#bm-${id})`} />
+                    <circle cx={b.mx} cy={b.my} r={r} fill={`url(#sp-${id})`} mask={b.gobo !== 'open' ? `url(#gobo-${b.gobo})` : undefined} />
+                  </g>
+                );
+              })}
+            </g>
+          </g>
+        )}
+
         {/* LX: trusses then fixtures */}
         <g opacity={dimLx ? 0.3 : 1}>
           {lx.trusses.map((t) => {
@@ -292,8 +355,8 @@ export default function PlotCanvas(props) {
                 </g>
                 {lx.showLabels && (
                   <g pointerEvents="none" fontFamily="JetBrains Mono, monospace" fontWeight="700" textAnchor="middle">
-                    <text x={pl.x} y={pl.y + 0.6} fontSize={0.19} fill="#1B2430">{f.name}</text>
-                    <text x={pl.x} y={pl.y + 0.82} fontSize={0.19} fill={bad ? '#D92D20' : '#1F5FD6'}>{addrLabel(r)}</text>
+                    <text x={pl.x} y={pl.y + 0.6} fontSize={0.19} fill={showLight ? '#E4E7EC' : '#1B2430'}>{f.name}</text>
+                    <text x={pl.x} y={pl.y + 0.82} fontSize={0.19} fill={bad ? '#F97066' : showLight ? '#8FB4FF' : '#1F5FD6'}>{addrLabel(r)}</text>
                   </g>
                 )}
               </g>
@@ -384,6 +447,17 @@ export default function PlotCanvas(props) {
           )}
         </g>
 
+        {showLight && editLx && !exportView && beams.map((b) => {
+          const on = isSel('fixture', b.key);
+          return (
+            <g key={'aim-' + b.key} onPointerDown={(e) => down(e, { kind: 'aim', id: b.key })} style={{ cursor: 'move' }}>
+              {on && <line x1={b.fx} y1={b.fy} x2={b.ax} y2={b.ay} stroke="#FFFFFF" strokeWidth={0.03} strokeDasharray="0.15 0.12" opacity={0.7} pointerEvents="none" />}
+              <circle cx={b.ax} cy={b.ay} r={0.5} fill="transparent" />
+              <circle cx={b.ax} cy={b.ay} r={on ? 0.2 : 0.14} fill={b.color} stroke={on ? '#1F5FD6' : '#FFFFFF'} strokeWidth={on ? 0.07 : 0.04} />
+              <path d={`M${b.ax - 0.3} ${b.ay}H${b.ax + 0.3}M${b.ax} ${b.ay - 0.3}V${b.ay + 0.3}`} stroke="#FFFFFF" strokeWidth={0.03} pointerEvents="none" />
+            </g>
+          );
+        })}
         <Selection sel={sel} project={project} lineW={lineW} viewW={view.w} />
         {multi.filter((m) => m.kind === 'item').map((m) => <Selection key={m.id} sel={m} project={project} lineW={lineW} viewW={view.w} />)}
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
@@ -403,6 +477,10 @@ export default function PlotCanvas(props) {
     </div>
   );
 }
+
+// Gobo shapes (0..1 box, inside the round spot)
+const GOBO_DOTS = [[0.5, 0.5], [0.5, 0.22], [0.5, 0.78], [0.26, 0.36], [0.74, 0.36], [0.26, 0.64], [0.74, 0.64]];
+const GOBO_BREAKUP = 'M0.2 0.3 Q0.3 0.12 0.45 0.25 T0.62 0.18 Q0.8 0.25 0.7 0.42 T0.84 0.6 Q0.78 0.82 0.6 0.74 T0.38 0.84 Q0.18 0.78 0.28 0.6 T0.14 0.44 Z M0.42 0.42 Q0.5 0.36 0.56 0.46 T0.5 0.58 Q0.4 0.56 0.42 0.42 Z';
 
 function trussZigzag(t) {
   const h = t.dir === 'h', n = Math.max(1, Math.round(t.len / 0.5));
