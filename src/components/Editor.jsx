@@ -35,7 +35,10 @@ export default function Editor({ initial, onClose }) {
   const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
   const [cableDraft, setCableDraft] = useState(null);
   const [dept, setDept] = useState('all');
-  const [tab, setTab] = useState('venue');
+  const [tab, setTab] = useState('dept'); // kept for older calls; the left panel always shows the department
+  const [venueOpen, setVenueOpen] = useState(false);
+  const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
+  const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [sel, setSelOne] = useState(null);
   const [multi, setMulti] = useState([]);
   const [playing, setPlaying] = useState(false);
@@ -521,16 +524,18 @@ export default function Editor({ initial, onClose }) {
 
   function switchDept(id) {
     setDept(id);
+    setVenueOpen(false);
     setMulti([]);
     setAddrEdit(null);
-    setTab(id === 'all' ? 'venue' : 'dept');
+    setTab('dept');
     setPlacing(null);
     setSel(null);
     setCableDraft(null);
   }
 
   const d = DEPARTMENTS.find((x) => x.id === dept);
-  const deptTab = dept !== 'all' && tab === 'dept';
+  const deptTab = dept !== 'all' && !venueOpen;
+  void tab;
   const selTruss = sel?.kind === 'truss' ? lx.trusses.find((t) => t.id === sel.id) : null;
   const unplaced = fixtures.filter((f) => !f.placed).length;
 
@@ -549,6 +554,7 @@ export default function Editor({ initial, onClose }) {
           ))}
         </div>
         <div className="grow" />
+        <button className={'btn' + (venueOpen ? ' primary' : '')} aria-pressed={venueOpen} onClick={() => { setVenueOpen((v) => !v); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }} title="Room, stage, seating and building items">Venue</button>
         <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
         <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
         <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
@@ -557,7 +563,7 @@ export default function Editor({ initial, onClose }) {
 
       <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
         <b style={{ color: d.color }}>{dept === 'all' ? 'ALL · VENUE' : d.label.toUpperCase()}</b>
-        {dept === 'all' && <span className="muted">Set up the venue here. Pick LX, Sound or LED to add equipment.</span>}
+        {dept === 'all' && <span className="muted">Everything together. Tap Venue (top right) to change the room, stage or seating; pick LX, Sound or LED to add equipment.</span>}
         {dept === 'lx' && (
           <>
             <button className="btn small" onClick={() => lxApi.addTruss('h')}>+ Truss</button>
@@ -603,24 +609,24 @@ export default function Editor({ initial, onClose }) {
       </div>
 
       <div className="body">
-        <aside className="left">
-          <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={!deptTab} className={!deptTab ? 'on' : ''} onClick={() => setTab('venue')}>Venue</button>
-            {dept !== 'all' && <button role="tab" aria-selected={deptTab} className={deptTab ? 'on' : ''} style={deptTab ? { color: d.color, borderColor: d.color } : null} onClick={() => setTab('dept')}>{d.label}</button>}
+        {panels.left ? <aside className="left">
+          <div className="panel-title side-head">
+            <span>{venueOpen ? 'Venue' : dept === 'all' ? 'Overview' : d.label}</span>
+            {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
+            <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
           {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
-          {!deptTab && (dept === 'all'
-            ? <VenuePanel project={project} change={change} seating={seating} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />
-            : <div className="panel-body"><p className="muted">The venue is edited in the <b>All</b> view. Switch to All to change the room, stage, seating or building items.</p></div>)}
-        </aside>
+          {venueOpen && <VenuePanel project={project} change={change} seating={seating} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
+          {!venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
+        </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
         <main className="center">
           <PlotCanvas
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
-            editVenue={dept === 'all'} editLx={dept === 'lx'} dimVenue={dept !== 'all'} dimLx={dept === 'sound' || dept === 'led'}
+            editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
             soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led'}
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound'} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
@@ -660,10 +666,10 @@ export default function Editor({ initial, onClose }) {
           })()}
         </main>
 
-        <aside className="right">
-          <div className="panel-title">{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</div>
+        {panels.right ? <aside className="right">
+          <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
           {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
-        </aside>
+        </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
       <footer className="status">
@@ -795,6 +801,27 @@ function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
           <button role="menuitem" className="danger" onClick={run(actions.remove)}>Delete{selCount > 1 ? ` ${selCount}` : ''}<span>Del</span></button>
         </>
       )}
+    </div>
+  );
+}
+
+// Left panel in the All view: a short overview instead of the venue settings.
+function Overview({ project, fixtures, onDept, onVenue }) {
+  const v = project.venue;
+  const rows = [
+    ['lx', 'Lighting', `${fixtures.length} fixtures · ${project.lx.trusses.length} trusses`],
+    ['sound', 'Sound', `${project.sound.items.length} items · ${project.sound.cables.length} cable runs`],
+    ['led', 'LED / Video', `${project.led.walls.length} walls · ${project.led.screens.length} screens`],
+  ];
+  return (
+    <div className="panel-body overview">
+      <p className="muted small">Room {v.width} × {v.length} m{project.info.pax ? ` · ${project.info.pax} pax` : ''}</p>
+      {rows.map(([id, label, txt]) => (
+        <button key={id} className="ov-row" onClick={() => onDept(id)}>
+          <b>{label}</b><span className="muted small">{txt}</span><span className="ov-go">›</span>
+        </button>
+      ))}
+      <button className="btn small" onClick={onVenue}>Edit venue (room, stage, seating)</button>
     </div>
   );
 }
