@@ -90,3 +90,21 @@ test('new fixtures park above the room, one row per type, never on top of each o
   const spots = Object.values(p).map((q) => `${q.x},${q.y}`);
   assert.equal(new Set(spots).size, spots.length);
 });
+
+test('arrange lights in a row / column with exact spacing, alternating or grouping types', async () => {
+  const { arrangeLine } = await import('./lx.js');
+  const items = [
+    { key: 'b1', type: 'Beam', x: 2.3, y: 4.1 }, { key: 'w1', type: 'Wash', x: 3.1, y: 3.6 },
+    { key: 'b2', type: 'Beam', x: 5.2, y: 4.4 }, { key: 'w2', type: 'Wash', x: 7.9, y: 4.0 }, { key: 'b3', type: 'Beam', x: 9, y: 3.9 },
+  ];
+  const keep = arrangeLine(items, { dir: 'h', gap: 1.5 });
+  assert.deepEqual(['b1', 'w1', 'b2', 'w2', 'b3'].map((k) => keep[k].x), [2.3, 3.8, 5.3, 6.8, 8.3]);
+  assert.ok(Object.values(keep).every((p) => p.y === 4.1));
+  const grp = arrangeLine(items, { dir: 'h', gap: 1, order: 'group' });
+  assert.deepEqual(['b1', 'b2', 'b3', 'w1', 'w2'].map((k) => grp[k].x), [2.3, 3.3, 4.3, 5.3, 6.3]);
+  const alt = arrangeLine([...items].reverse(), { dir: 'h', gap: 1, order: 'alternate' });
+  assert.deepEqual(['b1', 'w1', 'b2', 'w2', 'b3'].map((k) => alt[k].x), [2.3, 3.3, 4.3, 5.3, 6.3]);
+  const col = arrangeLine(items, { dir: 'v', gap: 2 });
+  assert.ok(Object.values(col).every((p) => p.x === 3.1));
+  assert.deepEqual(['w1', 'b3', 'w2', 'b1', 'b2'].map((k) => col[k].y), [3.6, 5.6, 7.6, 9.6, 11.6]);
+});

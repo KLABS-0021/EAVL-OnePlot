@@ -6,7 +6,7 @@ import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
 import { autoSeating } from '../model/seating.js';
 import { itemType } from '../model/items.js';
-import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced } from '../model/lx.js';
+import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
 import { beamOf, emptyShow } from '../model/showlight.js';
@@ -355,8 +355,9 @@ export default function Editor({ initial, onClose }) {
   }
 
   // ---------- Many selected at once ----------
-  function onGroupStart() {
-    const ids = (k) => new Set(multi.filter((m) => m.kind === k).map((m) => m.id));
+  function onGroupStart(listArg) {
+    const list = Array.isArray(listArg) ? listArg : multi;
+    const ids = (k) => new Set(list.filter((m) => m.kind === k).map((m) => m.id));
     const tr = lx.trusses.filter((t) => ids('truss').has(t.id));
     const fxSel = ids('fixture');
     const followers = Object.entries(lx.placed).filter(([k, p]) => !fxSel.has(k) && tr.some((t) => t.name === p.pos)).map(([k]) => k);
@@ -399,6 +400,30 @@ export default function Editor({ initial, onClose }) {
     }
     commit();
   }
+  // Arrow keys: nudge what is selected (0.1 m, Shift = 1 m). One undo step per press.
+  function nudge(dx, dy) {
+    const list = multi.length > 1 ? multi : sel && sel.kind !== 'cable' ? [sel] : [];
+    if (!list.length) return;
+    onGroupStart(list);
+    onGroupMove(dx, dy);
+    onGroupEnd();
+  }
+  // Line up the selected lights with an exact gap.
+  function arrangeSelected({ dir, gap, order }) {
+    const keys = new Set(multi.filter((m) => m.kind === 'fixture').map((m) => m.id));
+    const items = fixtures.filter((f) => keys.has(f.key) && f.placed).map((f) => ({ key: f.key, type: f.type, x: f.placed.x, y: f.placed.y }));
+    if (items.length < 2) return;
+    const at = arrangeLine(items, { dir, gap: Number(gap) || 1, order });
+    setLx((l) => {
+      const placed = { ...l.placed };
+      Object.entries(at).forEach(([k, q]) => {
+        const pos = q.y < 0 ? 'Parking' : snapToTruss(q.x, q.y, l.trusses).pos || 'Floor';
+        placed[k] = { ...placed[k], x: q.x, y: q.y, pos };
+      });
+      return { ...l, placed };
+    });
+  }
+
   function selectAllInDept() {
     const list = [];
     if (dept === 'all') project.items.forEach((i) => list.push({ kind: 'item', id: i.id }));
@@ -439,6 +464,11 @@ export default function Editor({ initial, onClose }) {
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
       else if (mod && e.key.toLowerCase() === 'a' && !typing && !dialog) { e.preventDefault(); selectAllInDept(); }
+      else if (e.key.startsWith('Arrow') && !typing && !dialog && (sel || multi.length > 1)) {
+        e.preventDefault();
+        const st = e.shiftKey ? 1 : 0.1;
+        nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0);
+      }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
       else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); }
@@ -578,7 +608,7 @@ export default function Editor({ initial, onClose }) {
 
         <aside className="right">
           <div className="panel-title">{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</div>
-          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
         </aside>
       </div>
 
@@ -607,14 +637,36 @@ export default function Editor({ initial, onClose }) {
 }
 
 const KIND_NAMES = { item: ['venue item', 'venue items'], truss: ['truss', 'trusses'], fixture: ['light', 'lights'], sitem: ['sound item', 'sound items'], cable: ['cable run', 'cable runs'], wall: ['LED wall', 'LED walls'], screen: ['screen', 'screens'] };
-function MultiPanel({ multi, onDelete, onClear }) {
+function MultiPanel({ multi, onDelete, onClear, onArrange }) {
   const counts = {};
   multi.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
+  const [dir, setDir] = useState('h');
+  const [gap, setGap] = useState(1.5);
+  const [order, setOrder] = useState('keep');
   return (
     <div className="panel-body">
       <p className="multi-count"><b>{multi.length}</b> selected</p>
       <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {(KIND_NAMES[k] || [k, k])[n === 1 ? 0 : 1]}</li>)}</ul>
-      <p className="hint small">Drag any selected item to move them all together. Ctrl+A selects everything in this department.</p>
+      {(counts.fixture || 0) >= 2 && (
+        <div className="arrange">
+          <h4>Arrange lights</h4>
+          <div className="seg arrange-seg" role="group" aria-label="Direction">
+            <button className={dir === 'h' ? 'on' : ''} onClick={() => setDir('h')}>Row ↔</button>
+            <button className={dir === 'v' ? 'on' : ''} onClick={() => setDir('v')}>Column ↕</button>
+          </div>
+          <label className="arrange-gap">Gap between lights (m)
+            <NumInput aria-label="Gap between lights" min="0.1" max="20" step="0.1" presets={[0.5, 0.75, 1, 1.2, 1.5, 2, 2.5, 3]} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
+          </label>
+          <div className="seg arrange-seg" role="group" aria-label="Order">
+            <button className={order === 'keep' ? 'on' : ''} onClick={() => setOrder('keep')}>Keep order</button>
+            <button className={order === 'alternate' ? 'on' : ''} onClick={() => setOrder('alternate')}>Alternate types</button>
+            <button className={order === 'group' ? 'on' : ''} onClick={() => setOrder('group')}>Group by type</button>
+          </div>
+          <button className="btn primary" onClick={() => onArrange({ dir, gap, order })}>Arrange {counts.fixture} lights</button>
+          <p className="hint small">Starts from the {dir === 'h' ? 'left-most' : 'top-most'} light and keeps its line. "Alternate types" mixes them, e.g. Beam, Wash, Beam, Wash.</p>
+        </div>
+      )}
+      <p className="hint small">Drag any selected item to move them all together. Arrow keys nudge 0.1 m (Shift = 1 m). Ctrl+A selects everything in this department.</p>
       <div className="row-actions">
         <button className="btn small" onClick={onClear}>Clear selection</button>
         <button className="btn small danger" onClick={onDelete}>Delete {multi.length}</button>

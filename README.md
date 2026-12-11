@@ -45,6 +45,8 @@ Switch to **LED / Video** at the top.
 ## Working on the plot
 - **Select many:** drag a box on empty space; drag any selected item to move them all. Ctrl+A = all in this department, Delete = remove, Esc = clear.
 - **Scroll:** scroll = up/down, Shift+scroll = left/right, Ctrl+scroll = up/down, Shift+Ctrl+scroll (or pinch) = zoom. Touch: one finger draws the box, two fingers move/zoom.
+- **Arrange lights:** select 2 or more lights → Selection panel → Row or Column, exact gap in metres, and order (keep, alternate types like Beam-Wash-Beam-Wash, or group by type).
+- **Nudge:** arrow keys move what's selected 0.1 m (Shift+arrow = 1 m).
 - **Number boxes:** type any value; ▾ shows common values.
 - **DMX on the plot:** double-click / double-tap a light to set its universe and address.
 - **New lights** park in rows above the room (one row per type, never overlapping); drag them into place or use "Place on plot".

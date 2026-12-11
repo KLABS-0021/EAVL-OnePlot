@@ -143,3 +143,27 @@ export function parkUnplaced(lx, library, roomWidth = 20) {
   });
   return placed;
 }
+
+// Line up lights in a row (dir 'h') or column (dir 'v') with an exact gap (m).
+// Starts from the first light (left-most for a row, top-most for a column) and keeps its line.
+// order: 'keep' (as they are now), 'alternate' (A B A B… by type), 'group' (all of one type, then the next).
+export function arrangeLine(items, { dir = 'h', gap = 1.5, order = 'keep' } = {}) {
+  if (!items.length) return {};
+  const along = dir === 'h' ? 'x' : 'y', across = dir === 'h' ? 'y' : 'x';
+  const sorted = [...items].sort((a, b) => a[along] - b[along] || a[across] - b[across]);
+  const types = [...new Set(sorted.map((i) => i.type))];
+  const byType = types.map((t) => sorted.filter((i) => i.type === t));
+  let seq = sorted;
+  if (order === 'group') seq = byType.flat();
+  if (order === 'alternate') {
+    seq = [];
+    for (let k = 0; seq.length < sorted.length; k++) byType.forEach((list) => { if (list[k]) seq.push(list[k]); });
+  }
+  const start = sorted[0][along], line = sorted[0][across];
+  const out = {};
+  seq.forEach((it, i) => {
+    const v = Math.round((start + i * gap) * 100) / 100;
+    out[it.key] = dir === 'h' ? { x: v, y: line } : { x: line, y: v };
+  });
+  return out;
+}
