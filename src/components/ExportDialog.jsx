@@ -19,7 +19,8 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
   const [err, setErr] = useState('');
   const [preview, setPreview] = useState(null); // { blob, titles }
   const fileRef = useRef(null);
-  const plan = useMemo(() => exportPlan(data), [data]);
+  const plan = useMemo(() => exportPlan({ ...data, fixtures: data.fixtures.filter((f) => f.placed && f.placed.pos !== 'Parking') }), [data]);
+  const parked = data.fixtures.filter((f) => !f.placed || f.placed.pos === 'Parking').length;
   const base = safeName(project.info.event) + (project.info.revision ? `_Rev${safeName(project.info.revision)}` : '');
 
   async function run(label, fn) {
@@ -93,7 +94,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
         <section className="ex-sec">
           <h3>Full PDF</h3>
           <ol className="ex-pages">{plan.map((p) => <li key={p.id}>{p.label}</li>)}</ol>
-          <p className="muted small">Departments with nothing in them are left out. Long lists run onto extra pages.</p>
+          <p className="muted small">Departments with nothing in them are left out. Long lists run onto extra pages.{parked ? ` ${parked} parked light${parked === 1 ? ' is' : 's are'} not rigged yet, so ${parked === 1 ? 'it is' : 'they are'} left out.` : ''}</p>
           <div className="ex-row">
             <button className="btn primary" onClick={previewPdf} disabled={!!busy}>Preview PDF</button>
             <button className="btn" onClick={pdf} disabled={!!busy}>Download without preview</button>

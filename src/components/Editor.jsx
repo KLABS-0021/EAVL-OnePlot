@@ -15,6 +15,7 @@ import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
 import { saveFile, safeName } from '../export/download.js';
 import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
 import { useSetting } from '../store/library.js';
+import { createClock } from '../store/clock.js';
 import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
 import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
@@ -50,7 +51,7 @@ export default function Editor({ initial, onClose }) {
   const [playing, setPlaying] = useState(false);
   const [menu, setMenu] = useState(null); // right-click / long-press menu { target, x, y }
   const [arrangeFlash, setArrangeFlash] = useState(0);
-  const [showTime, setShowTime] = useState(null);
+  const clock = useMemo(createClock, []); // SHOW LIGHT animation time (null = still)
   const [slBusy, setSlBusy] = useState('');
   const [logo] = useSetting('oneplot:logo', null);
   const [addrEdit, setAddrEdit] = useState(null); // { key, x, y } pop-up on the plot
@@ -532,16 +533,17 @@ export default function Editor({ initial, onClose }) {
 
   useEffect(() => {
     const anySpin = Object.values(show.state || {}).some((x) => x && x.spin && x.spin !== 'off');
-    if (!playing || !showLightOn || ((show.move?.type || 'none') === 'none' && !anySpin)) { setShowTime(null); return undefined; }
+    const anyShow = show.on && (dept === 'lx' || dept === 'all');
+    if (!playing || !anyShow || ((show.move?.type || 'none') === 'none' && !anySpin)) { clock.set(null); return undefined; }
     let raf = 0, last = 0;
     const t0 = performance.now();
     const tick = (now) => {
-      if (now - last > 33) { last = now; setShowTime((now - t0) / 1000); }
+      if (now - last > 33) { last = now; clock.set((now - t0) / 1000); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, showLightOn, show.move?.type, show.state]);
+  }, [playing, show.on, dept, show.move?.type, show.state, clock]);
 
   function switchDept(id) {
     setDept(id);
@@ -653,8 +655,8 @@ export default function Editor({ initial, onClose }) {
         <main className="center">
           {has3d && (
             <View3D active={view === '3d'} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
-              sel={sel} multi={multi} onSelect={setSel} onMove={onMove} onCommit={onCommit}
-              showLight={show.on && (dept === 'lx' || dept === 'all')} showTime={showTime} cmd={cmd3d} />
+              sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
+              showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
@@ -664,7 +666,7 @@ export default function Editor({ initial, onClose }) {
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
-            showLight={showLightOn} showTime={showTime}
+            showLight={showLightOn} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => {
               // keep the current selection if the light is part of it, otherwise select the light (or its group)
               const inSel = multi.some((m) => m.kind === target.kind && m.id === target.id);
@@ -780,13 +782,16 @@ function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUng
 
 // Small box on the plot to set one light's universe / address (double-click the light).
 function AddrPopup({ f, r, clash, pos, onSave, onAuto, onClose }) {
-  const [u, setU] = useState(r ? r.u : 1);
-  const [a, setA] = useState(r ? r.a : 1);
+  const [u, setUs] = useState(r ? r.u : 1);
+  const [a, setAs] = useState(r ? r.a : 1);
+  const vals = useRef({ u: r ? r.u : 1, a: r ? r.a : 1 }); // latest typed values (Enter saves them straight away)
+  const setU = (n) => { vals.current.u = n; setUs(n); };
+  const setA = (n) => { vals.current.a = n; setAs(n); };
   const end = Number(a) + f.ch - 1;
   const left = Math.min(window.innerWidth - 250, Math.max(8, pos.x + 12));
   const top = Math.min(window.innerHeight - 220, Math.max(8, pos.y + 12));
   return (
-    <div className="addr-pop" style={{ left, top }} role="dialog" aria-label={`DMX address for ${f.name}`} onKeyDown={(e) => { if (e.key === 'Enter') onSave(Number(u), Number(a)); if (e.key === 'Escape') onClose(); }}>
+    <div className="addr-pop" style={{ left, top }} role="dialog" aria-label={`DMX address for ${f.name}`} onKeyDown={(e) => { if (e.key === 'Enter') setTimeout(() => onSave(Number(vals.current.u), Number(vals.current.a)), 0); if (e.key === 'Escape') onClose(); }}>
       <div className="addr-pop-head"><b>{f.name}</b><span className="muted small">{f.model} · {f.ch} ch</span></div>
       <div className="addr-pop-row">
         <label>Universe<NumInput min="1" max="64" presets={[1, 2, 3, 4, 5, 6, 7, 8]} value={u} onChange={(e) => setU(Number(e.target.value))} autoFocus /></label>
@@ -810,8 +815,8 @@ function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
     const close = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    const t = setTimeout(() => document.addEventListener('pointerdown', close), 0);
-    return () => { clearTimeout(t); document.removeEventListener('pointerdown', close); };
+    const t = setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+    return () => { clearTimeout(t); document.removeEventListener('pointerdown', close, true); };
   }, [onClose]);
   const left = Math.min(window.innerWidth - 240, menu.x + 4), top = Math.min(window.innerHeight - 300, menu.y + 4);
   const run = (fn) => () => { fn(); onClose(); };

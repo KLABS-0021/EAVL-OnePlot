@@ -25,6 +25,7 @@ export default function View3DPanel({ project, change }) {
       <label className="check"><input type="checkbox" checked={s.ceiling} onChange={(e) => set({ ceiling: e.target.checked })} /> Ceiling (seen from inside)</label>
       <label className="check"><input type="checkbox" checked={s.people} onChange={(e) => set({ people: e.target.checked })} /> People at the tables</label>
       <label className="check"><input type="checkbox" checked={s.edges} onChange={(e) => set({ edges: e.target.checked })} /> SketchUp-style edges</label>
+      <label className="check"><input type="checkbox" checked={s.labels} onChange={(e) => set({ labels: e.target.checked })} /> Names on lights, speakers, trusses, LED</label>
       <h4>Floor / carpet</h4>
       <Swatches list={FLOORS} value={s.floorColor} field="floorColor" />
       <h4>Walls</h4>

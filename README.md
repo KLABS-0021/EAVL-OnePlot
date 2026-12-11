@@ -48,7 +48,9 @@ Switch to **LED / Video** at the top.
 - **Arrange lights:** select 2 or more lights → Selection panel → Row or Column, exact gap in metres, and order (keep, alternate types like Beam-Wash-Beam-Wash, or group by type).
 - **Group lights (like Canva):** select lights → Ctrl+G (or right-click → Group). A group always moves as one; a click on any light picks the whole group, Alt+click picks one light. Ctrl+Shift+G (or right-click → Ungroup) unlocks them. Right-click (long-press on phone/iPad) a light for: Group / Ungroup, Rename group, Arrange in row / column, Select only this light, Set DMX address, Delete.
 - **Nudge:** arrow keys move what's selected 0.1 m (Shift+arrow = 1 m).
-- **Number boxes:** type any value; ▾ shows common values.
+- **Number boxes:** type any value; it applies when you press Enter / Tab or tap away (one undo step). ▾ shows common values.
+- **Shift+click** adds a light (or its group) to the selection, or takes it out.
+- Parked lights (still above the room) are left out of the PDF, plots and lists until you rig them.
 - **DMX on the plot:** double-click / double-tap a light to set its universe and address.
 - **New lights** park in rows above the room (one row per type, never overlapping); drag them into place or use "Place on plot".
 
@@ -59,7 +61,9 @@ Tap **3D** at the top (next to the departments). The whole venue is built from y
 - **Edit in 3D:** click to select (same selection as 2D), drag lights, speakers, LED walls, screens and SHOW LIGHT aim points.
 - **Building settings (left panel):** wall and stage height, ceiling on/off, people on/off, carpet / wall / drape colours, SketchUp-style edges, haze amount for SHOW LIGHT.
 - **SHOW LIGHT in 3D:** haze beams and coloured spots on the floor and stage, with prisms, gobos and movement.
-- 3D stays loaded after the first time, so switching 2D ↔ 3D is instant.
+- 3D stays loaded after the first time, so switching 2D ↔ 3D is instant. It only redraws when something changes.
+- **Quality** (top right in 3D): Smooth (phones / older iPads) or Best (sharpest). Tick **FPS** to see frames per second.
+- Names over lights, speakers, trusses and LED walls (turn off in the 3D panel). Walk mode stays inside the room. Shift+click adds to the selection.
 
 ## SHOW LIGHT (lighting demo)
 LX → **SHOW LIGHT**: the room goes dark and every light throws a beam to an aim point on the floor.

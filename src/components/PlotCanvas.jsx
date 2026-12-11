@@ -4,7 +4,8 @@
 // - Phone / iPad: one finger draws the box, two fingers move and zoom.
 // - Click something to select it; drag to move it (snaps to 0.1 m). Double-click / double-tap a light to set its DMX address.
 // - Which things can be edited depends on the department: All = venue items, LX = trusses + fixtures.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useClock } from '../store/clock.js';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { roomPolygon, stageRect } from '../model/project.js';
 import { itemType, itemBox } from '../model/items.js';
 import { addrLabel } from '../model/lx.js';
@@ -17,11 +18,12 @@ import { beamOf, moveAim, emptyShow, beamShapes, hangHeight, isLit } from '../mo
 const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
 
-export default function PlotCanvas(props) {
+function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
-  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, showTime, onContext } = props;
+  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, onContext } = props;
+  const showTime = useClock(props.clock, props.showTime ?? null);
   const plotGroups = (project.lx && project.lx.plotGroups) || [];
   const groupOf = (t) => { const g = plotGroups.find((gr) => gr.members.some((m) => m.kind === t.kind && m.id === t.id)); return g ? g.members : null; };
   const longPress = useRef(null);
@@ -147,6 +149,17 @@ export default function PlotCanvas(props) {
       const o = posOf(target);
       if (!multi.some((m) => m.kind === 'fixture' && m.id === target.id)) onSelect({ kind: 'fixture', id: target.id });
       action.current = { type: 'drag', target, dx: o.x - p.x, dy: o.y - p.y, moved: false };
+      return;
+    }
+    // Shift+click: add to / take out of the selection (a grouped light brings its whole group).
+    if (target && e.shiftKey && onMulti && target.kind !== 'aim' && target.kind !== 'cable') {
+      const key = (m) => m.kind + ':' + m.id;
+      const cur = multi.length ? [...multi] : sel ? [sel] : [];
+      const add = (!e.altKey && groupOf(target)) || [target];
+      const has = cur.some((m) => key(m) === key(target));
+      const next = has ? cur.filter((m) => !add.some((x) => key(x) === key(m))) : [...cur, ...add.filter((x) => !cur.some((m) => key(m) === key(x)))];
+      if (next.length === 1) { onMulti([]); onSelect(next[0]); } else { onSelect(null); onMulti(next); }
+      action.current = null;
       return;
     }
     // Light in a group: a click picks the whole group (Alt+click = just this light).
@@ -599,3 +612,6 @@ function Item({ it, fs, editable, onDown }) {
     </g>
   );
 }
+
+// While the 3D view is on screen the 2D plan is hidden: skip redrawing it until it is shown again.
+export default memo(PlotCanvas, (a, b) => a.frozen && b.frozen);

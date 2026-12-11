@@ -1,5 +1,6 @@
 // Number box you can type into freely (clear it, type 12, etc.).
-// - The value is sent on as soon as what you typed is a valid number inside min / max.
+// - The value is applied when you finish: Enter, Tab / tapping away, the ▾ list or the arrow keys.
+//   (Not on every keystroke: typing "12" over "8" never applies "1" on the way, and it is one undo step.)
 // - If you leave the box with something invalid, it goes back to the last good value.
 // - Optional `presets`: a ▾ list of common values; you can still type any value.
 import { useEffect, useRef, useState } from 'react';
@@ -29,11 +30,11 @@ export default function NumInput({ value, onChange, min, max, step, presets, cla
     const t = e.target.value.replace(',', '.');
     if (!/^-?\d*\.?\d*$/.test(t)) return; // numbers only
     setText(t);
-    if (ok(t)) send(t);
   };
   const onBlur = () => {
     setFocus(false);
-    if (!ok(text)) setText(value === undefined || value === null ? '' : String(value));
+    if (!ok(text)) { setText(value === undefined || value === null ? '' : String(value)); return; }
+    if (String(Number(text)) !== String(Number(value))) send(text);
   };
   const pick = (p) => { setText(String(p)); send(p); setOpen(false); };
 

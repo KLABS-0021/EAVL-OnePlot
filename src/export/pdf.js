@@ -18,6 +18,8 @@ const ALL_COLOR = [27, 36, 48];
 const fmtKg = (n) => (n ? `${n} kg` : '-');
 const fmtKw = (w) => (w ? `${(w / 1000).toFixed(1)} kW` : '-');
 const setTitle = (doc, t) => { (doc.__titles || (doc.__titles = []))[doc.getNumberOfPages() - 1] = t; };
+// Lights still parked above the room (or never placed) are not rigged: leave them out of exports.
+const rigged = (fx) => fx.filter((f) => f.placed && f.placed.pos !== 'Parking');
 const today = () => new Date().toISOString().slice(0, 10);
 
 function drawLogo(doc, logo, x, y, w, h) {
@@ -179,7 +181,7 @@ function note(doc, y, lines, color = GREY) {
 }
 
 export async function buildPdf(input, opts = {}) {
-  let data = input;
+  let data = { ...input, fixtures: rigged(input.fixtures) };
   const { project, fixtures, patch, soundLib, ledLib } = data;
   const plan = exportPlan(data).map((p) => p.id);
   // Small PNGs of the fixture drawings / photos for the legend
@@ -296,7 +298,7 @@ export async function buildPdf(input, opts = {}) {
 
 // Single plot as a PNG (for a quick share on WhatsApp etc.).
 export async function plotPngBlob(dept, data) {
-  const img = await plotPng(dept, data, PLOT.h / PLOT.w, 3000);
+  const img = await plotPng(dept, { ...data, fixtures: rigged(data.fixtures) }, PLOT.h / PLOT.w, 3000);
   return dataUrlToBlob(img.url);
 }
 
@@ -310,7 +312,7 @@ export function dataUrlToBlob(url) {
 
 // SHOW LIGHT looks: one A4 page per look (plot with beams + title block).
 export async function buildLooksPdf(input, looks, opts = {}) {
-  const data = input;
+  const data = { ...input, fixtures: rigged(input.fixtures) };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   doc.setProperties({ title: `${data.project.info.event} - SHOW LIGHT looks`, creator: 'EAVL OnePlot' });
   const lxImgs = {};
@@ -334,6 +336,6 @@ export async function buildLooksPdf(input, looks, opts = {}) {
 }
 
 export async function lookPngBlob(data, look) {
-  const img = await plotPng('lx', { ...data, showLook: look }, PLOT.h / PLOT.w, 3000);
+  const img = await plotPng('lx', { ...data, fixtures: rigged(data.fixtures), showLook: look }, PLOT.h / PLOT.w, 3000);
   return dataUrlToBlob(img.url);
 }

@@ -1,6 +1,7 @@
 // Builds the 3D model of the venue from the 2D layout (metres: plan x → 3D x, plan y → 3D z, height → 3D y).
 // Everything is simple low-poly shapes at real sizes, in a clean "SketchUp" style.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roomPolygon, stageRect } from '../model/project.js';
 import { itemBox } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
@@ -10,18 +11,59 @@ import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow } from '../mo
 export const DEFAULT_3D = {
   wallH: 6, ceiling: true, stageH: 1.0,
   wallColor: '#EEEBE4', floorColor: '#7A3B46', stageColor: '#2A2C31', drapeColor: '#16171A',
-  people: true, haze: 0.5, edges: true,
+  people: true, haze: 0.5, edges: true, labels: true,
 };
 export const settings3d = (p) => ({ ...DEFAULT_3D, ...((p && p.view3d) || {}) });
 
+// Lambert materials: soft, clean shading that is much lighter to draw than realistic (PBR) materials.
 const mats = new Map();
+const OK = ['side', 'transparent', 'opacity', 'emissive', 'emissiveIntensity', 'wireframe'];
 function mat(color, opts = {}) {
-  const k = color + JSON.stringify(opts);
-  if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, ...opts }));
+  const o = Object.fromEntries(Object.entries(opts).filter(([k]) => OK.includes(k)));
+  const k = color + JSON.stringify(o);
+  if (!mats.has(k)) mats.set(k, new THREE.MeshLambertMaterial({ color, ...o }));
   return mats.get(k);
 }
-const box = (w, h, d, color, opts) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, opts));
-const cyl = (rt, rb, h, color, seg = 16, opts) => new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(color, opts));
+// shared shapes: the same box / cylinder size is made only once
+const geos = new Map();
+const geo = (key, make) => { if (!geos.has(key)) { const g = make(); g.userData.shared = true; geos.set(key, g); } return geos.get(key); };
+const box = (w, h, d, color, opts) => new THREE.Mesh(geo(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d)), mat(color, opts));
+const cyl = (rt, rb, h, color, seg = 16, opts) => new THREE.Mesh(geo(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg)), mat(color, opts));
+
+// Merge all parts of one object that share a material into a single mesh (far fewer things to draw).
+export function compact(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const byMat = new Map();
+  const pick = root.userData.pick;
+  root.traverse((o) => {
+    if (o === root || !o.isMesh || o.isInstancedMesh) return;
+    const g = o.geometry.index ? o.geometry.clone() : o.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    ['uv1', 'uv2', 'color'].forEach((a) => g.deleteAttribute && g.getAttribute(a) && g.deleteAttribute(a));
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(g.index ? g : g);
+  });
+  const lines = [];
+  root.traverse((o) => {
+    if (o === root || !(o.isLine || o.isLineSegments)) return;
+    const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    const l = new THREE.LineSegments(o.geometry.clone().applyMatrix4(rel), o.material);
+    if (pick) l.userData.pick = pick;
+    lines.push(l);
+  });
+  root.clear();
+  byMat.forEach((list, m) => {
+    const indexed = list.every((g) => g.index), plain = list.map((g) => (indexed ? g : g.index ? g.toNonIndexed() : g));
+    const merged = mergeGeometries(plain, false) || plain[0];
+    const mesh = new THREE.Mesh(merged, m);
+    if (pick) mesh.userData.pick = pick;
+    root.add(mesh);
+    plain.forEach((g) => { if (g !== merged) g.dispose(); });
+  });
+  lines.forEach((l) => root.add(l));
+  return root;
+}
 function tag(obj, kind, id) { obj.userData.pick = { kind, id }; obj.traverse((c) => { c.userData.pick = { kind, id }; }); return obj; }
 function edges(mesh, color = '#3C4352') {
   const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }));
@@ -29,7 +71,10 @@ function edges(mesh, color = '#3C4352') {
   return mesh;
 }
 function disposeGroup(g) {
-  g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.userData && o.material.userData.own) o.material.dispose(); });
+  g.traverse((o) => {
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    if (o.material && o.material.userData && o.material.userData.own) o.material.dispose();
+  });
   g.clear();
 }
 
@@ -222,12 +267,17 @@ export function buildLx(g, project, fixtures, s) {
       const chord = cyl(0.024, 0.024, len, '#C7CCD3', 8, { metalness: 0.6, roughness: 0.35 });
       chord.rotation.z = Math.PI / 2; chord.position.set(len / 2, (a * sz) / 2, (b * sz) / 2); T.add(chord);
     });
-    for (let x = 0; x <= len; x += 0.5) {
-      const r = box(0.02, sz, sz, '#AEB4BC', { wireframe: true }); r.position.set(x, 0, 0); T.add(r);
+    // lacing (zig-zag) as one set of lines
+    const pts = [], hs = sz / 2;
+    for (let x = 0; x < len - 1e-6; x += 0.5) {
+      const x2 = Math.min(len, x + 0.5);
+      [[-hs, -hs, -hs, hs], [hs, -hs, hs, hs], [-hs, -hs, hs, -hs], [-hs, hs, hs, hs]].forEach(([y1, z1, y2, z2]) => { pts.push(new THREE.Vector3(x, y1, z1), new THREE.Vector3(x2, y2, z2)); });
     }
+    T.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#9AA1AA' })));
     T.position.set(t.x, trim, t.y);
     if (!along) T.rotation.y = -Math.PI / 2;
-    g.add(tag(T, 'truss', t.id));
+    tag(T, 'truss', t.id);
+    g.add(compact(T));
   }
   for (const f of fixtures) {
     if (!f.placed || f.placed.pos === 'Parking') continue;
@@ -238,7 +288,8 @@ export function buildLx(g, project, fixtures, s) {
     m.position.set(f.placed.x, y, f.placed.y);
     m.rotation.y = -((f.placed.rot || 0) * Math.PI) / 180;
     if (onFloor) m.rotation.x = Math.PI; // floor lights stand upright
-    g.add(tag(m, 'fixture', f.key));
+    tag(m, 'fixture', f.key);
+    g.add(compact(m));
   }
 }
 
@@ -273,55 +324,74 @@ function beamMesh(from, to, r0, r1, color, opacity) {
   mesh.quaternion.setFromUnitVectors(UP, dir.clone().normalize().negate());
   return mesh;
 }
-export function buildBeams(g, project, fixtures, s, t) {
-  disposeGroup(g);
+// Beams are kept in a pool and only moved / recoloured on every animation frame (no rebuilding).
+const CONE = new THREE.ConeGeometry(1, 1, 20, 1, true); CONE.userData.shared = true;      // tip at +0.5 y
+const SPOT = new THREE.PlaneGeometry(1, 1); SPOT.userData.shared = true;
+const BALL = new THREE.SphereGeometry(0.14, 12, 8); BALL.userData.shared = true;
+const glow = () => { const m = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); m.userData.own = true; return m; };
+export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
+  const pool = g.userData.pool || (g.userData.pool = { cones: [], spots: [], balls: [], extra: [] });
+  pool.extra.forEach((m) => { g.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  pool.extra = [];
+  let ci = 0, si = 0, bi = 0;
+  const take = (list, make) => (i) => { let m = list[i]; if (!m) { m = make(); list.push(m); g.add(m); } m.visible = true; return m; };
+  const cone = take(pool.cones, () => new THREE.Mesh(CONE, glow()));
+  const spot = take(pool.spots, () => { const m = new THREE.Mesh(SPOT, glow()); m.material.side = THREE.FrontSide; m.rotation.order = 'YXZ'; return m; });
+  const ball = take(pool.balls, () => new THREE.Mesh(BALL, new THREE.MeshBasicMaterial()));
   const show = { ...emptyShow(), ...(project.lx.show || {}) };
   const list = fixtures.filter(isLit).map((f) => ({ f, ...beamOf(f, show.state, project.venue) }));
   const n = list.length || 1;
   const c = { x: list.reduce((a, b) => a + b.ax, 0) / n, y: list.reduce((a, b) => a + b.ay, 0) / n };
   const haze = Math.max(0, Math.min(1, Number(s.haze)));
+  const dir = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
   list.forEach((b, i) => {
     const m = t !== null && t !== undefined ? moveAim(show.move || {}, t, i, list.length, { x: b.ax, y: b.ay }, c) : { x: b.ax, y: b.ay };
     const h = hangHeight(b.f, project.lx.trusses);
     const onFloor = h < 1;
     const srcY = onFloor ? floorAt(project, s, b.f.placed.x, b.f.placed.y) + 0.75 : h - 0.82;
-    const full = { ...b, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
-    const drawn = beamShapes(full, b.f, t || 0, Math.max(0.5, srcY));
+    const drawn = beamShapes({ ...b, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y }, b.f, t || 0, Math.max(0.5, srcY));
     const a = Math.max(0, Math.min(1, b.intensity / 100));
-    const color = new THREE.Color(b.color);
-    for (const sh of drawn.shapes) {
+    drawn.shapes.forEach((sh) => {
       if (sh.kind === 'cone') {
-        const fy = floorAt(project, s, sh.x1, sh.y1) + 0.02;
-        const from = new THREE.Vector3(sh.x0, srcY, sh.y0), to = new THREE.Vector3(sh.x1, fy, sh.y1);
-        if (haze > 0) g.add(beamMesh(from, to, sh.w0 ?? 0.06, sh.r, color, (sh.faint ? 0.12 : sh.hard ? 0.3 : 0.2) * a * haze));
+        if (haze <= 0 || (quality === 'smooth' && sh.faint)) return;
+        from.set(sh.x0, srcY, sh.y0); to.set(sh.x1, floorAt(project, s, sh.x1, sh.y1) + 0.02, sh.y1);
+        dir.subVectors(from, to); const len = dir.length() || 0.001;
+        const mesh = cone(ci++);
+        mesh.position.copy(to).addScaledVector(dir, 0.5);
+        mesh.scale.set(sh.r, len, sh.r);
+        mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
+        mesh.material.color.set(b.color);
+        mesh.material.opacity = (sh.faint ? 0.12 : sh.hard ? 0.3 : 0.2) * a * haze;
       } else if (sh.kind === 'spot') {
-        const fy = floorAt(project, s, sh.x, sh.y) + 0.02;
-        const m2 = new THREE.MeshBasicMaterial({ color, map: goboTexture(sh.gobo || 'open'), transparent: true, opacity: (sh.soft ? 0.55 : 0.85) * a, blending: THREE.AdditiveBlending, depthWrite: false });
-        m2.userData.own = true;
-        const disc = new THREE.Mesh(new THREE.PlaneGeometry(sh.r * 2.1, sh.r * 2.1), m2);
-        disc.rotation.x = -Math.PI / 2; disc.rotation.z = sh.rot || 0;
-        disc.position.set(sh.x, fy, sh.y);
-        g.add(disc);
+        const mesh = spot(si++);
+        mesh.position.set(sh.x, floorAt(project, s, sh.x, sh.y) + 0.02, sh.y);
+        mesh.rotation.set(-Math.PI / 2, 0, 0); mesh.rotateZ(sh.rot || 0);
+        mesh.scale.set(sh.r * 2.1, sh.r * 2.1, 1);
+        mesh.material.map = goboTexture(sh.gobo || 'open'); mesh.material.needsUpdate = mesh.material.userData.lastMap !== mesh.material.map; mesh.material.userData.lastMap = mesh.material.map;
+        mesh.material.color.set(b.color);
+        mesh.material.opacity = (sh.soft ? 0.55 : 0.85) * a;
       } else if (sh.kind === 'strip') {
         const shape = new THREE.Shape(sh.pts.map((q) => new THREE.Vector2(q.x, q.y)));
-        const m3 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45 * a, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-        m3.userData.own = true;
+        const m3 = glow(); m3.color.set(b.color); m3.opacity = 0.45 * a;
         const plate = new THREE.Mesh(new THREE.ShapeGeometry(shape), m3);
         plate.rotation.x = Math.PI / 2; plate.position.y = floorAt(project, s, sh.x1, sh.y1) + 0.02;
-        g.add(plate);
-        if (haze > 0) {
-          const mid = new THREE.Vector3((sh.pts[0].x + sh.pts[1].x) / 2, srcY, (sh.pts[0].y + sh.pts[1].y) / 2);
-          g.add(beamMesh(mid, new THREE.Vector3(sh.x1, 0.05, sh.y1), 0.3, 1.5, color, 0.1 * a * haze));
-        }
+        g.add(plate); pool.extra.push(plate);
       }
-    }
-    // aim handle (drag it to aim, like in 2D)
-    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), new THREE.MeshBasicMaterial({ color: b.color }));
-    handle.material.userData.own = true;
-    handle.position.set(b.ax, floorAt(project, s, b.ax, b.ay) + 0.15, b.ay);
-    handle.userData.pick = { kind: 'aim', id: b.f.key };
-    g.add(handle);
+    });
+    const hb = ball(bi++);
+    hb.material.color.set(b.color);
+    hb.position.set(b.ax, floorAt(project, s, b.ax, b.ay) + 0.15, b.ay);
+    hb.userData.pick = { kind: 'aim', id: b.f.key };
   });
+  for (let i = ci; i < pool.cones.length; i++) pool.cones[i].visible = false;
+  for (let i = si; i < pool.spots.length; i++) pool.spots[i].visible = false;
+  for (let i = bi; i < pool.balls.length; i++) { pool.balls[i].visible = false; pool.balls[i].userData.pick = null; }
+}
+export function hideBeams(g) {
+  const pool = g.userData.pool; if (!pool) return;
+  [...pool.cones, ...pool.spots, ...pool.balls].forEach((m) => { m.visible = false; });
+  pool.extra.forEach((m) => { g.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  pool.extra = [];
 }
 
 // ---------- Sound ----------
@@ -365,7 +435,8 @@ export function buildSound(g, project, soundLib, s) {
     }
     o.position.x = it.x; o.position.z = it.y;
     o.rotation.y = ((it.rot || 0) * Math.PI) / 180;
-    g.add(tag(o, 'sitem', it.id));
+    tag(o, 'sitem', it.id);
+    g.add(compact(o));
   }
   for (const cb of project.sound.cables) {
     const pts = cb.points.map((p) => new THREE.Vector3(p.x, floorAt(project, s, p.x, p.y) + 0.03, p.y));
@@ -429,7 +500,8 @@ export function buildLed(g, project, ledLib, s) {
     if (t.mount === 'Stand' || t.mount === 'Prompter stand') { const pole = cyl(0.03, 0.03, centre, '#2B2D33', 8); pole.position.y = fy + centre / 2; o.add(pole); const ft = box(0.7, 0.04, 0.5, '#2B2D33'); ft.position.y = fy + 0.02; o.add(ft); }
     o.position.set(t.x, 0, t.y);
     o.rotation.y = -((t.rot || 0) * Math.PI) / 180;
-    g.add(tag(o, 'screen', t.id));
+    tag(o, 'screen', t.id);
+    g.add(compact(o));
   }
 }
 
