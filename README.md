@@ -52,6 +52,15 @@ Switch to **LED / Video** at the top.
 - **DMX on the plot:** double-click / double-tap a light to set its universe and address.
 - **New lights** park in rows above the room (one row per type, never overlapping); drag them into place or use "Place on plot".
 
+## 3D view
+Tap **3D** at the top (next to the departments). The whole venue is built from your 2D layout: walls, ceiling, stage with steps and drape, tables, chairs and people, trusses and lights, speakers, mics, console, LED walls (with your content) and TVs.
+- **Move around (like SketchUp):** drag = orbit, right-drag / two fingers = pan, scroll / pinch = zoom. Double-click anything to fly to it.
+- **Cameras:** FOH, Stage, Guest, Top, Corner. **Walk:** eye height 1.6 m, W A S D / arrows (Shift = faster), drag to look; on-screen arrows on phone / iPad.
+- **Edit in 3D:** click to select (same selection as 2D), drag lights, speakers, LED walls, screens and SHOW LIGHT aim points.
+- **Building settings (left panel):** wall and stage height, ceiling on/off, people on/off, carpet / wall / drape colours, SketchUp-style edges, haze amount for SHOW LIGHT.
+- **SHOW LIGHT in 3D:** haze beams and coloured spots on the floor and stage, with prisms, gobos and movement.
+- 3D stays loaded after the first time, so switching 2D ↔ 3D is instant.
+
 ## SHOW LIGHT (lighting demo)
 LX → **SHOW LIGHT**: the room goes dark and every light throws a beam to an aim point on the floor.
 - Colour (swatches or any colour), intensity, beam width and gobo (open, dots, breakup, stripes), for the selected lights or all lights.

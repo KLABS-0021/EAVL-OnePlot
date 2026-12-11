@@ -9,6 +9,8 @@ import { itemType } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
+import View3D from './View3D.jsx';
+import View3DPanel from './View3DPanel.jsx';
 import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
 import { saveFile, safeName } from '../export/download.js';
 import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
@@ -37,6 +39,10 @@ export default function Editor({ initial, onClose }) {
   const [dept, setDept] = useState('all');
   const [tab, setTab] = useState('dept'); // kept for older calls; the left panel always shows the department
   const [venueOpen, setVenueOpen] = useState(false);
+  const [view, setView] = useState('2d');        // '2d' plan or '3d' model
+  const [has3d, setHas3d] = useState(false);     // 3D stays loaded after the first time, so switching is instant
+  const [cmd3d, setCmd3d] = useState(null);
+  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) setHas3d(true); setMenu(null); setAddrEdit(null); };
   const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
   const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [sel, setSelOne] = useState(null);
@@ -511,7 +517,7 @@ export default function Editor({ initial, onClose }) {
         if (e.shiftKey) { const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); }
         else makeGroup(multi);
       }
-      else if (e.key.startsWith('Arrow') && !typing && !dialog && (sel || multi.length > 1)) {
+      else if (e.key.startsWith('Arrow') && view !== '3d' && !typing && !dialog && (sel || multi.length > 1)) {
         e.preventDefault();
         const st = e.shiftKey ? 1 : 0.1;
         nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0);
@@ -568,6 +574,10 @@ export default function Editor({ initial, onClose }) {
             </button>
           ))}
         </div>
+        <div className="seg view-seg" role="tablist" aria-label="2D or 3D">
+          <button role="tab" aria-selected={view === '2d'} className={view === '2d' ? 'on' : ''} onClick={() => show3d(false)}>2D</button>
+          <button role="tab" aria-selected={view === '3d'} className={view === '3d' ? 'on' : ''} onClick={() => show3d(true)}>3D</button>
+        </div>
         <div className="grow" />
         <button className={'btn' + (venueOpen ? ' primary' : '')} aria-pressed={venueOpen} onClick={() => { setVenueOpen((v) => !v); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }} title="Room, stage, seating and building items">Venue</button>
         <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
@@ -620,25 +630,33 @@ export default function Editor({ initial, onClose }) {
           </>
         )}
         <div className="grow" />
-        <button className="btn small" onClick={() => setFitSignal((n) => n + 1)}>Fit to screen</button>
+        <button className="btn small" onClick={() => (view === '3d' ? setCmd3d({ type: 'fit', n: Date.now() }) : setFitSignal((n) => n + 1))}>Fit to screen</button>
       </div>
 
       <div className="body">
         {panels.left ? <aside className="left">
           <div className="panel-title side-head">
-            <span>{venueOpen ? 'Venue' : dept === 'all' ? 'Overview' : d.label}</span>
+            <span>{venueOpen ? 'Venue' : view === '3d' ? (dept === 'lx' && show.on ? 'SHOW LIGHT' : '3D view') : dept === 'all' ? 'Overview' : d.label}</span>
             {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
-          {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
-          {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
-          {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
-          {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
+          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} />}
+          {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
+          {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
+          {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
-          {!venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
+          {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
         <main className="center">
+          {has3d && (
+            <View3D active={view === '3d'} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
+              sel={sel} multi={multi} onSelect={setSel} onMove={onMove} onCommit={onCommit}
+              showLight={show.on && (dept === 'lx' || dept === 'all')} showTime={showTime} cmd={cmd3d} />
+          )}
+          <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
             editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
@@ -655,6 +673,7 @@ export default function Editor({ initial, onClose }) {
             }}
             selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
+          </div>
           {menu && (
             <PlotMenu
               menu={menu}

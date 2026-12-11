@@ -329,3 +329,22 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .ov-row .ov-go { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 20px; color: #98A2B3; }
 .sl-mixed { font-size: 10px; font-weight: 700; color: #B54708; background: #FEF0C7; border-radius: 4px; padding: 1px 5px; text-transform: none; letter-spacing: 0; }
 .optics-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 10px; }
+
+/* 3D view */
+.view-seg { margin-left: 8px; }
+.pane2d { position: absolute; inset: 0; }
+.view3d { position: absolute; inset: 0; background: #E9EDF2; }
+.view3d-canvas { position: absolute; inset: 0; touch-action: none; }
+.view3d-canvas canvas { display: block; width: 100%; height: 100%; }
+.v3-cams { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+.v3-cams .btn { box-shadow: 0 2px 6px rgba(16,24,40,.15); }
+.v3-help { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 12px; color: #3C4757; background: rgba(255,255,255,.85); border-radius: 6px; padding: 6px 10px; pointer-events: none; width: fit-content; max-width: calc(100% - 20px); }
+.v3-pad { position: absolute; right: 16px; bottom: 50px; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; }
+.v3-pad button { border: 0; border-radius: 10px; background: rgba(27,36,48,.75); color: #fff; font-size: 20px; touch-action: none; }
+.v3-padF { grid-column: 2; grid-row: 1; } .v3-padL { grid-column: 1; grid-row: 2; } .v3-padB { grid-column: 2; grid-row: 2; } .v3-padR { grid-column: 3; grid-row: 2; }
+.v3-panel h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #3C4757; display: flex; justify-content: space-between; }
+.v3-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-sw { width: 30px; height: 30px; border-radius: 6px; border: 2px solid #D0D5DD; cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+.v3-sw.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }
+.v3-any { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.v3-any input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
