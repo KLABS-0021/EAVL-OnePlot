@@ -65,6 +65,7 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi }) {
       <div className="badge-row"><span className="badge">{t.dir === 'h' ? 'TRUSS' : 'BOOM / VERTICAL'}</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => lxApi.setTruss(t.id, { name: e.target.value })} /></label>
       <label className="field">Length (m)<NumInput min="0.5" step="0.5" value={t.len} onChange={(e) => { const n = num(e.target.value); if (n && n >= 0.5) lxApi.setTruss(t.id, { len: n }); }} /></label>
+      <label className="field">Trim height (m)<NumInput aria-label="Trim height" min="0" max="30" step="0.1" presets={[4, 5, 6, 7, 8, 10, 12]} value={t.trim ?? 6} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { trim: n }); }} /></label>
       <div className="field"><span>Position X / Y (m)</span>
         <div className="pair">
           <NumInput aria-label="X" step="0.1" value={t.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { x: n }); }} />

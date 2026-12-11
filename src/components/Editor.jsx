@@ -9,7 +9,7 @@ import { itemType } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
-import { beamOf, emptyShow } from '../model/showlight.js';
+import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
 import { saveFile, safeName } from '../export/download.js';
 import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
 import { useSetting } from '../store/library.js';
@@ -248,8 +248,22 @@ export default function Editor({ initial, onClose }) {
     return { keys: fixtures.filter((f) => f.placed).map((f) => f.key), label: 'all lights' };
   })();
   const slCurrent = (() => {
-    const f = fixtures.find((z) => z.key === slTargets.keys[0]);
-    return f ? beamOf(f, show.state, project.venue) : { color: '#FFFFFF', intensity: 100, width: 20, gobo: 'open' };
+    const fs = slTargets.keys.map((k) => fixtures.find((z) => z.key === k)).filter(Boolean);
+    const f = fs[0];
+    const cur = f ? beamOf(f, show.state, project.venue) : { color: '#FFFFFF', intensity: 100, width: 20, gobo: 'open', prism: 0, mode: 'spot', spin: 'off' };
+    // what these lights can do, and which settings differ between them
+    const opts = fs.map((z) => opticsOf(z.lib));
+    const all = fs.map((z) => beamOf(z, show.state, project.venue));
+    const mixed = {};
+    ['color', 'intensity', 'width', 'gobo', 'prism', 'mode', 'spin'].forEach((k) => { mixed[k] = new Set(all.map((x) => String(x[k]))).size > 1; });
+    return {
+      ...cur, mixed,
+      zoom: opts.length ? [Math.min(...opts.map((o) => o.zoom[0])), Math.max(...opts.map((o) => o.zoom[1]))] : [2, 60],
+      prisms: [...new Set(opts.flatMap((o) => o.prisms))].sort((a, b) => a - b),
+      hasModes: opts.some((o) => o.modes),
+      canSpin: opts.some((o) => o.prisms.length || o.style === 'beeye') || all.some((x) => x.gobo !== 'open'),
+      styles: [...new Set(opts.map((o) => o.style))],
+    };
   })();
   const setShow = (fn, record = true) => setLx((l) => ({ ...l, show: fn({ ...emptyShow(), ...(l.show || {}) }) }), record);
   const lookData = () => ({ project, seating, fixtures, patch, soundLib, delays, ledLib });
@@ -511,7 +525,8 @@ export default function Editor({ initial, onClose }) {
   });
 
   useEffect(() => {
-    if (!playing || !showLightOn || (show.move?.type || 'none') === 'none') { setShowTime(null); return undefined; }
+    const anySpin = Object.values(show.state || {}).some((x) => x && x.spin && x.spin !== 'off');
+    if (!playing || !showLightOn || ((show.move?.type || 'none') === 'none' && !anySpin)) { setShowTime(null); return undefined; }
     let raf = 0, last = 0;
     const t0 = performance.now();
     const tick = (now) => {
@@ -520,7 +535,7 @@ export default function Editor({ initial, onClose }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, showLightOn, show.move?.type]);
+  }, [playing, showLightOn, show.move?.type, show.state]);
 
   function switchDept(id) {
     setDept(id);
@@ -627,8 +642,8 @@ export default function Editor({ initial, onClose }) {
           <PlotCanvas
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
             editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
-            soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led'}
-            ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound'} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
+            soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led' || showLightOn}
+            ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn} showTime={showTime}

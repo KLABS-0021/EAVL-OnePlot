@@ -57,6 +57,8 @@ LX → **SHOW LIGHT**: the room goes dark and every light throws a beam to an ai
 - Colour (swatches or any colour), intensity, beam width and gobo (open, dots, breakup, stripes), for the selected lights or all lights.
 - Drag the ✚ aim points (a selection of lights aims together), or use Aim at centre stage / audience / Reset.
 - Movement: sweep, circle, fan in/out, ballyhoo, with speed and size. Play / pause.
+- Real optics per light (library → SHOW LIGHT optics): zoom range, prism (3 / 8-facet), hybrid Beam / Spot / Wash modes, bars with tilt-only cells (Dotline: 12 beams), frosted batten strip (Pixel Line IP: 120°), bee eye (K10: 19 beams + rotating lens). Spin for gobo / prism / lens.
+- Spot size uses each light's real height: truss trim height (set on the truss), 0.4 m for floor lights. Parked lights stay dark; beams stop at the walls.
 - Looks: save, recall, update, delete; download a look as PNG or all looks as a PDF (one page each).
 
 ## Company lights (pre-filled)

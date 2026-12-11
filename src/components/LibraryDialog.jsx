@@ -11,6 +11,7 @@ import { SpeakerIcon } from './SoundIcon.jsx';
 import { LED_COLOR, panelPx } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
 import NumInput from './NumInput.jsx';
+import { opticsOf } from '../model/showlight.js';
 
 const blank = (kind) => (kind === 'led'
   ? { id: null, brand: '', model: '', type: 'LED panel', desc: '', weight: '', power: '', size: '', photo: null, panelW: 1000, panelH: 500, pitch: 2.976 }
@@ -176,6 +177,7 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
                         <button type="button" className="btn small" onClick={() => setD({ modes: [...draft.modes, { name: '', ch: '' }] })}>+ Add mode</button>
                       </div>
                     )}
+                    {kind === 'lx' && <OpticsFields draft={draft} setD={setD} />}
                   </div>
                 </div>
                 {error && <p className="error">{error}</p>}
@@ -226,6 +228,38 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Optics used by SHOW LIGHT (blank = typical values for the fixture type).
+function OpticsFields({ draft, setD }) {
+  const o = { ...opticsOf({ type: draft.type }), ...(draft.optics || {}) };
+  const set = (patch) => setD({ optics: { ...(draft.optics || {}), ...patch } });
+  const prismKey = (o.prisms || []).join('+') || 'none';
+  return (
+    <div className="field optics-box">
+      <span>SHOW LIGHT optics</span>
+      <div className="row2">
+        <label className="field">Beam style
+          <select aria-label="Beam style" value={o.style} onChange={(e) => set({ style: e.target.value })}>
+            <option value="single">Normal head</option>
+            <option value="cells">Bar with cells (tilt only)</option>
+            <option value="strip">Frosted batten (strip)</option>
+            <option value="beeye">Bee eye (19 lenses)</option>
+          </select>
+        </label>
+        <label className="field">Prism
+          <select aria-label="Prism" value={prismKey} onChange={(e) => set({ prisms: e.target.value === 'none' ? [] : e.target.value.split('+').map(Number) })}>
+            <option value="none">None</option><option value="3">3-facet</option><option value="8">8-facet</option><option value="3+8">3 + 8-facet</option>
+          </select>
+        </label>
+        <label className="field">Zoom min (°)<NumInput aria-label="Zoom min" min="0.5" max="180" step="0.5" value={o.zoom[0]} onChange={(e) => set({ zoom: [Number(e.target.value), o.zoom[1]] })} /></label>
+        <label className="field">Zoom max (°)<NumInput aria-label="Zoom max" min="0.5" max="180" step="0.5" value={o.zoom[1]} onChange={(e) => set({ zoom: [o.zoom[0], Number(e.target.value)] })} /></label>
+        {(o.style === 'cells' || o.style === 'strip') && <label className="field">Bar length (m)<NumInput aria-label="Bar length" min="0.2" max="4" step="0.1" value={o.length || 1} onChange={(e) => set({ length: Number(e.target.value) })} /></label>}
+        {o.style === 'cells' && <label className="field">Cells<NumInput aria-label="Cells" min="1" max="64" value={o.cells || 12} onChange={(e) => set({ cells: Number(e.target.value) })} /></label>}
+      </div>
+      <label className="check"><input type="checkbox" checked={!!o.modes} onChange={(e) => set({ modes: e.target.checked })} /> Hybrid: Beam / Spot / Wash modes</label>
     </div>
   );
 }

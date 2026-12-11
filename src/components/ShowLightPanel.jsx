@@ -14,7 +14,7 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
         <span className="hint small">Select lights on the plot (click, or drag a box) to change only those. Drag the ✚ aim points to point them.</span>
       </div>
 
-      <h4>Colour</h4>
+      <h4>Colour{current.mixed.color && <Mixed />}</h4>
       <div className="sl-swatches">
         {SWATCHES.map((c) => (
           <button key={c.hex} className={'sl-sw' + (current.color.toUpperCase() === c.hex ? ' on' : '')} style={{ background: c.hex }} title={c.name} aria-label={c.name} onClick={() => api.apply({ color: c.hex })} />
@@ -24,20 +24,47 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
         </label>
       </div>
 
-      <h4>Intensity <span className="muted">{current.intensity}%</span></h4>
+      <h4>Intensity <span className="muted">{current.mixed.intensity ? 'mixed' : `${current.intensity}%`}</span></h4>
       <input className="sl-range" type="range" min="0" max="100" step="1" aria-label="Intensity" value={current.intensity}
         onChange={(e) => api.apply({ intensity: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} onKeyUp={() => api.commit()} />
 
-      <h4>Beam width <span className="muted">{current.width}°</span></h4>
-      <input className="sl-range" type="range" min="2" max="60" step="1" aria-label="Beam width" value={current.width}
+      <h4>Beam width (zoom) <span className="muted">{current.mixed.width ? 'mixed' : `${Math.max(current.zoom[0], Math.min(current.zoom[1], current.width))}°`} · range {current.zoom[0]}–{current.zoom[1]}°</span></h4>
+      <input className="sl-range" type="range" min={current.zoom[0]} max={Math.max(current.zoom[1], current.zoom[0] + 1)} step={current.zoom[1] <= 6 ? 0.5 : 1} aria-label="Beam width" value={Math.max(current.zoom[0], Math.min(current.zoom[1], current.width))}
         onChange={(e) => api.apply({ width: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} onKeyUp={() => api.commit()} />
       <div className="sl-scale small muted"><span>Narrow</span><span>Wide</span></div>
 
-      <h4>Gobo / effect</h4>
+      {current.hasModes && (
+        <>
+          <h4>Mode (hybrid){current.mixed.mode && <Mixed />}</h4>
+          <div className="seg sl-seg">
+            {[['beam', 'Beam'], ['spot', 'Spot'], ['wash', 'Wash']].map(([id, label]) => <button key={id} className={current.mode === id ? 'on' : ''} onClick={() => api.apply({ mode: id, ...(id === 'beam' ? { width: current.zoom[0] } : id === 'wash' ? { width: Math.min(current.zoom[1], 30), gobo: 'open' } : {}) })}>{label}</button>)}
+          </div>
+        </>
+      )}
+      {current.prisms.length > 0 && (
+        <>
+          <h4>Prism{current.mixed.prism && <Mixed />}</h4>
+          <div className="seg sl-seg">
+            <button className={!Number(current.prism) ? 'on' : ''} onClick={() => api.apply({ prism: 0 })}>Off</button>
+            {current.prisms.map((n) => <button key={n} className={Number(current.prism) === n ? 'on' : ''} onClick={() => api.apply({ prism: n })}>{n}-facet</button>)}
+          </div>
+        </>
+      )}
+      {current.styles.includes('cells') && <p className="hint small">LED bars only tilt: all cells shoot straight out from the bar. Turn the bar (Properties → rotate) to change direction.</p>}
+      {current.styles.includes('strip') && <p className="hint small">Pixel batten: a wide frosted wash along its length.</p>}
+      <h4>Gobo / effect{current.mixed.gobo && <Mixed />}</h4>
       <div className="seg sl-seg">
         {GOBOS.map((g) => <button key={g.id} className={current.gobo === g.id ? 'on' : ''} onClick={() => api.apply({ gobo: g.id })}>{g.label}</button>)}
       </div>
 
+      {current.canSpin && (
+        <>
+          <h4>Spin (gobo / prism / lens){current.mixed.spin && <Mixed />}</h4>
+          <div className="seg sl-seg">
+            {[['off', 'Off'], ['slow', 'Slow'], ['fast', 'Fast']].map(([id, label]) => <button key={id} className={current.spin === id ? 'on' : ''} onClick={() => { api.apply({ spin: id }); if (id !== 'off') setPlaying(true); }}>{label}</button>)}
+          </div>
+        </>
+      )}
       <div className="row-actions sl-aim">
         <button className="btn small" onClick={() => api.aimPreset('centre')}>Aim at centre stage</button>
         <button className="btn small" onClick={() => api.aimPreset('audience')}>Aim at audience</button>
@@ -56,7 +83,7 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
           <input className="sl-range" type="range" min="0.5" max="10" step="0.5" aria-label="Movement size" value={move.size} onChange={(e) => api.setMove({ size: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} />
         </label>
       </div>
-      <button className={'btn' + (playing ? '' : ' primary')} disabled={move.type === 'none'} onClick={() => setPlaying(!playing)}>{playing ? '❚❚ Pause' : '▶ Play movement'}</button>
+      <button className={'btn' + (playing ? '' : ' primary')} onClick={() => setPlaying(!playing)}>{playing ? '❚❚ Pause' : '▶ Play (movement + spin)'}</button>
 
       <h4>Looks</h4>
       <div className="sl-save">
@@ -90,3 +117,5 @@ function lookColours(l) {
   const set = [...new Set(Object.values(l.state || {}).map((s) => (s.color || '#FFFFFF').toUpperCase()))];
   return (set.length ? set : ['#FFFFFF']).slice(0, 5);
 }
+
+function Mixed() { return <span className="sl-mixed">mixed</span>; }

@@ -24,9 +24,13 @@ const SEEDS = { 'oneplot:led-library': COMPANY_LED, 'oneplot:lx-library': COMPAN
 // Adds company items to a library once each. If you delete one, it stays deleted.
 // New company items added in a later version are still added.
 async function loadSeeded(key) {
-  const list = await load(key);
+  let list = await load(key);
   const seeds = SEEDS[key];
   if (!seeds) return list;
+  // Company items saved by an older version: add the optics they did not have yet.
+  let changed = false;
+  list = list.map((l) => { const d = seeds.find((x) => x.id === l.id); if (d && d.optics && !l.optics) { changed = true; return { ...l, optics: d.optics }; } return l; });
+  if (changed) await save(key, list);
   const idsKey = key + ':seeded-ids';
   let done = memory[idsKey];
   try { done = done || (await get(idsKey)); } catch { /* ignore */ }

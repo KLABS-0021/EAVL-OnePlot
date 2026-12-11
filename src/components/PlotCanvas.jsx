@@ -12,7 +12,7 @@ import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
-import { beamOf, spotRadius, moveAim, emptyShow } from '../model/showlight.js';
+import { beamOf, moveAim, emptyShow, beamShapes, hangHeight, isLit } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
@@ -257,12 +257,13 @@ export default function PlotCanvas(props) {
   const st = stageRect(v);
   const show = { ...emptyShow(), ...(lx.show || {}) };
   const beams = !showLight ? [] : (() => {
-    const list = fixtures.filter((f) => f.placed).map((f) => ({ f, ...beamOf(f, show.state, v) }));
+    const list = fixtures.filter(isLit).map((f) => ({ f, ...beamOf(f, show.state, v) }));
     const n = list.length || 1;
     const c = { x: list.reduce((t, b) => t + b.ax, 0) / n, y: list.reduce((t, b) => t + b.ay, 0) / n };
     return list.map((b, i) => {
       const m = showTime !== null && showTime !== undefined ? moveAim(show.move || {}, showTime, i, list.length, { x: b.ax, y: b.ay }, c) : { x: b.ax, y: b.ay };
-      return { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
+      const full = { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
+      return { ...full, draw: beamShapes(full, b.f, showTime || 0, hangHeight(b.f, lx.trusses)) };
     });
   })();
   const fs = Math.max(0.25, Math.min(0.6, view.w / 70));
@@ -337,18 +338,36 @@ export default function PlotCanvas(props) {
                 );
               })}
             </defs>
-            <g style={{ mixBlendMode: 'screen' }}>
+            <clipPath id="sl-clip"><polygon points={poly.map((q) => q.join(',')).join(' ')} /></clipPath>
+            <g style={{ mixBlendMode: 'screen' }} clipPath="url(#sl-clip)">
               {beams.map((b) => {
                 const id = b.key.replace(/[^\w-]/g, '_');
-                const r = spotRadius(b.fx, b.fy, b.mx, b.my, b.width);
-                const d = Math.hypot(b.mx - b.fx, b.my - b.fy) || 0.001;
-                const nx = -(b.my - b.fy) / d, ny = (b.mx - b.fx) / d;
-                const w0 = 0.09;
-                const cone = `M${b.fx + nx * w0} ${b.fy + ny * w0} L${b.mx + nx * r} ${b.my + ny * r} L${b.mx - nx * r} ${b.my - ny * r} L${b.fx - nx * w0} ${b.fy - ny * w0} Z`;
                 return (
                   <g key={b.key}>
-                    <path d={cone} fill={`url(#bm-${id})`} />
-                    <circle cx={b.mx} cy={b.my} r={r} fill={`url(#sp-${id})`} mask={b.gobo !== 'open' ? `url(#gobo-${b.gobo})` : undefined} />
+                    {b.draw.shapes.map((sh, i) => {
+                      if (sh.kind === 'strip') {
+                        return (
+                          <g key={i}>
+                            <linearGradient id={`st-${id}`} gradientUnits="userSpaceOnUse" x1={sh.x0} y1={sh.y0} x2={sh.x1} y2={sh.y1}>
+                              <stop offset="0" stopColor={b.color} stopOpacity={0.9 * Math.min(1, b.intensity / 100)} /><stop offset="1" stopColor={b.color} stopOpacity={0.12 * Math.min(1, b.intensity / 100)} />
+                            </linearGradient>
+                            <polygon points={sh.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill={`url(#st-${id})`} />
+                          </g>
+                        );
+                      }
+                      if (sh.kind === 'cone') {
+                        const d = Math.hypot(sh.x1 - sh.x0, sh.y1 - sh.y0) || 0.001;
+                        const nx = -(sh.y1 - sh.y0) / d, ny = (sh.x1 - sh.x0) / d;
+                        const w0 = sh.w0 ?? 0.09;
+                        const path = `M${sh.x0 + nx * w0} ${sh.y0 + ny * w0} L${sh.x1 + nx * sh.r} ${sh.y1 + ny * sh.r} L${sh.x1 - nx * sh.r} ${sh.y1 - ny * sh.r} L${sh.x0 - nx * w0} ${sh.y0 - ny * w0} Z`;
+                        return <path key={i} d={path} fill={`url(#bm-${id})`} opacity={sh.faint ? 0.45 : sh.hard ? 1 : 0.85} />;
+                      }
+                      return (
+                        <circle key={i} cx={sh.x} cy={sh.y} r={sh.soft ? sh.r * 1.15 : sh.r} fill={`url(#sp-${id})`} opacity={sh.soft ? 0.75 : 1}
+                          transform={sh.rot ? `rotate(${(sh.rot * 180) / Math.PI} ${sh.x} ${sh.y})` : undefined}
+                          mask={sh.gobo && sh.gobo !== 'open' ? `url(#gobo-${sh.gobo})` : undefined} />
+                      );
+                    })}
                   </g>
                 );
               })}
@@ -394,7 +413,7 @@ export default function PlotCanvas(props) {
         </g>
 
         {/* LED / Video: walls and screens */}
-        <g opacity={dimLed ? 0.3 : 1}>
+        <g opacity={dimLed ? (showLight ? 0.12 : 0.3) : 1}>
           <defs>
             <linearGradient id="led-glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#A78BFA" stopOpacity="0.55" /><stop offset="1" stopColor="#A78BFA" stopOpacity="0" /></linearGradient>
           </defs>
@@ -437,7 +456,7 @@ export default function PlotCanvas(props) {
         </g>
 
         {/* Sound: cables, then speakers and gear */}
-        <g opacity={dimSound ? 0.3 : 1}>
+        <g opacity={dimSound ? (showLight ? 0.12 : 0.3) : 1}>
           {snd.cables.map((c) => {
             const on = isSel('cable', c.id);
             const mid = c.points[Math.floor((c.points.length - 1) / 2)];
@@ -478,6 +497,9 @@ export default function PlotCanvas(props) {
 
         {showLight && editLx && !exportView && beams.map((b) => {
           const on = isSel('fixture', b.key);
+          if (showTime !== null && showTime !== undefined) {
+            return <circle key={'aim-' + b.key} cx={b.mx} cy={b.my} r={0.12} fill={b.color} stroke="#FFFFFF" strokeWidth={0.03} pointerEvents="none" />;
+          }
           return (
             <g key={'aim-' + b.key} onPointerDown={(e) => down(e, { kind: 'aim', id: b.key })} style={{ cursor: 'move' }}>
               {on && <line x1={b.fx} y1={b.fy} x2={b.ax} y2={b.ay} stroke="#FFFFFF" strokeWidth={0.03} strokeDasharray="0.15 0.12" opacity={0.7} pointerEvents="none" />}
