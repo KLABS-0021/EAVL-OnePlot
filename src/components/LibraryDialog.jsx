@@ -10,6 +10,7 @@ import { SPEAKER_TYPES, SOUND_COLOR } from '../model/sound.js';
 import { SpeakerIcon } from './SoundIcon.jsx';
 import { LED_COLOR, panelPx } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
+import NumInput from './NumInput.jsx';
 
 const blank = (kind) => (kind === 'led'
   ? { id: null, brand: '', model: '', type: 'LED panel', desc: '', weight: '', power: '', size: '', photo: null, panelW: 1000, panelH: 500, pitch: 2.976 }
@@ -143,23 +144,23 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
                   </div>
                   <div className="grow col">
                     <div className="row3">
-                      <label className="field">Weight (kg)<input type="number" min="0" step="0.1" value={draft.weight} onChange={(e) => setD({ weight: e.target.value })} /></label>
-                      <label className="field">Power (W)<input type="number" min="0" value={draft.power} onChange={(e) => setD({ power: e.target.value })} /></label>
+                      <label className="field">Weight (kg)<NumInput min="0" step="0.1" value={draft.weight} onChange={(e) => setD({ weight: e.target.value })} /></label>
+                      <label className="field">Power (W)<NumInput min="0" value={draft.power} onChange={(e) => setD({ power: e.target.value })} /></label>
                       <label className="field">Size (optional)<input value={draft.size} onChange={(e) => setD({ size: e.target.value })} placeholder="40 × 30 × 60 cm" /></label>
                     </div>
                     {isLed ? (
                       <div className="row3">
-                        <label className="field">Panel width (mm)<input type="number" min="1" value={draft.panelW} onChange={(e) => setD({ panelW: e.target.value })} /></label>
-                        <label className="field">Panel height (mm)<input type="number" min="1" value={draft.panelH} onChange={(e) => setD({ panelH: e.target.value })} /></label>
-                        <label className="field">Pixel pitch (mm)<input type="number" min="0.1" step="0.01" value={draft.pitch} onChange={(e) => setD({ pitch: e.target.value })} /></label>
+                        <label className="field">Panel width (mm)<NumInput min="1" value={draft.panelW} onChange={(e) => setD({ panelW: e.target.value })} /></label>
+                        <label className="field">Panel height (mm)<NumInput min="1" value={draft.panelH} onChange={(e) => setD({ panelH: e.target.value })} /></label>
+                        <label className="field">Pixel pitch (mm)<NumInput min="0.1" step="0.01" value={draft.pitch} onChange={(e) => setD({ pitch: e.target.value })} /></label>
                         <span className="muted small">= {panelPx(draft.panelW || 1, draft.pitch || 1)} × {panelPx(draft.panelH || 1, draft.pitch || 1)} px per panel. Weight and power are per panel.</span>
                       </div>
                     ) : isSound ? (
                       <div className="row3">
-                        <label className="field">Coverage H (°)<input type="number" min="1" max="360" value={draft.coverageH} onChange={(e) => setD({ coverageH: e.target.value })} /></label>
-                        <label className="field">Coverage V (°)<input type="number" min="1" max="180" value={draft.coverageV} onChange={(e) => setD({ coverageV: e.target.value })} /></label>
-                        <label className="field">Max SPL (dB)<input type="number" min="1" value={draft.maxSpl} onChange={(e) => setD({ maxSpl: e.target.value })} /></label>
-                        <label className="field">Throw (m)<input type="number" min="1" value={draft.throw} onChange={(e) => setD({ throw: e.target.value })} /></label>
+                        <label className="field">Coverage H (°)<NumInput min="1" max="360" value={draft.coverageH} onChange={(e) => setD({ coverageH: e.target.value })} /></label>
+                        <label className="field">Coverage V (°)<NumInput min="1" max="180" value={draft.coverageV} onChange={(e) => setD({ coverageV: e.target.value })} /></label>
+                        <label className="field">Max SPL (dB)<NumInput min="1" value={draft.maxSpl} onChange={(e) => setD({ maxSpl: e.target.value })} /></label>
+                        <label className="field">Throw (m)<NumInput min="1" value={draft.throw} onChange={(e) => setD({ throw: e.target.value })} /></label>
                       </div>
                     ) : (
                     <div className="field">
@@ -167,7 +168,7 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
                         {draft.modes.map((m, i) => (
                           <div key={i} className="mode-row">
                             <input aria-label="Mode name" value={m.name} placeholder="Mode name" onChange={(e) => setMode(i, { name: e.target.value })} />
-                            <input aria-label="Channels" type="number" min="1" max="512" value={m.ch} onChange={(e) => setMode(i, { ch: e.target.value })} />
+                            <NumInput aria-label="Channels" min="1" max="512" value={m.ch} onChange={(e) => setMode(i, { ch: e.target.value })} />
                             <span className="muted">ch</span>
                             <button type="button" className="btn small danger" aria-label="Remove mode" onClick={() => setD({ modes: draft.modes.filter((_, j) => j !== i) })}>×</button>
                           </div>

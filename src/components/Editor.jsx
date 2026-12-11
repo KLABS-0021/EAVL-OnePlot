@@ -6,7 +6,8 @@ import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
 import { autoSeating } from '../model/seating.js';
 import { itemType } from '../model/items.js';
-import { expandFixtures, computePatch, defaultPrefix, pinAndSet } from '../model/lx.js';
+import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced } from '../model/lx.js';
+import NumInput from './NumInput.jsx';
 import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
 import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
@@ -30,7 +31,11 @@ export default function Editor({ initial, onClose }) {
   const [cableDraft, setCableDraft] = useState(null);
   const [dept, setDept] = useState('all');
   const [tab, setTab] = useState('venue');
-  const [sel, setSel] = useState(null);
+  const [sel, setSelOne] = useState(null);
+  const [multi, setMulti] = useState([]);
+  const [addrEdit, setAddrEdit] = useState(null); // { key, x, y } pop-up on the plot
+  const groupStart = useRef(null);
+  const setSel = (t) => { setMulti([]); setSelOne(t); };
   const [placing, setPlacing] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [saved, setSaved] = useState('Saved');
@@ -125,7 +130,7 @@ export default function Editor({ initial, onClose }) {
     add: (libItem) => {
       const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
       const g = { id: newId('g'), lib: libItem.id, mode: 0, qty: 1, prefix: defaultPrefix(libItem.type), fid: lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101, u: 1, pos: '' };
-      setLx((l) => ({ ...l, groups: [...l.groups, g] }));
+      setLx((l) => { const next = { ...l, groups: [...l.groups, g] }; return { ...next, placed: parkUnplaced(next, library, project.venue.width) }; });
       updateLibrary((lib) => lib.map((x) => (x.id === libItem.id ? { ...x, lastUsed: Date.now() } : x)));
     },
     set: (id, patch2) => setLx((l) => {
@@ -134,7 +139,8 @@ export default function Editor({ initial, onClose }) {
       const g = groups.find((x) => x.id === id);
       const placed = Object.fromEntries(Object.entries(l.placed).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
       const addr = Object.fromEntries(Object.entries(l.addr).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
-      return { ...l, groups, placed, addr };
+      const next = { ...l, groups, placed, addr };
+      return { ...next, placed: parkUnplaced(next, library, project.venue.width) };
     }),
     remove: (id) => setLx((l) => ({
       ...l,
@@ -143,7 +149,7 @@ export default function Editor({ initial, onClose }) {
       addr: Object.fromEntries(Object.entries(l.addr).filter(([k]) => !k.startsWith(id + ':'))),
     })),
     place: (gid) => {
-      const todo = fixtures.filter((f) => f.gid === gid && !f.placed);
+      const todo = fixtures.filter((f) => f.gid === gid && (!f.placed || f.placed.pos === 'Parking'));
       if (!todo.length) return;
       const truss = sel?.kind === 'truss' ? lx.trusses.find((t) => t.id === sel.id) : null;
       setLx((l) => {
@@ -263,7 +269,73 @@ export default function Editor({ initial, onClose }) {
     if (['console', 'foyer', 'label', 'riser'].includes(t.id)) setPlacing(null);
   }
 
+  // ---------- Many selected at once ----------
+  function onGroupStart() {
+    const ids = (k) => new Set(multi.filter((m) => m.kind === k).map((m) => m.id));
+    const tr = lx.trusses.filter((t) => ids('truss').has(t.id));
+    const fxSel = ids('fixture');
+    const followers = Object.entries(lx.placed).filter(([k, p]) => !fxSel.has(k) && tr.some((t) => t.name === p.pos)).map(([k]) => k);
+    groupStart.current = {
+      items: project.items.filter((i) => ids('item').has(i.id)).map((i) => [i.id, i.x, i.y]),
+      trusses: tr.map((t) => [t.id, t.x, t.y]),
+      fixtures: [...fxSel, ...followers].filter((k) => lx.placed[k]).map((k) => [k, lx.placed[k].x, lx.placed[k].y]),
+      sitems: snd.items.filter((i) => ids('sitem').has(i.id)).map((i) => [i.id, i.x, i.y]),
+      cables: snd.cables.filter((c) => ids('cable').has(c.id)).map((c) => [c.id, c.points]),
+      walls: project.led.walls.filter((w) => ids('wall').has(w.id)).map((w) => [w.id, w.x, w.y]),
+      screens: project.led.screens.filter((t) => ids('screen').has(t.id)).map((t) => [t.id, t.x, t.y]),
+      fxSel,
+    };
+  }
+  function onGroupMove(dx, dy) {
+    const g = groupStart.current;
+    if (!g) return;
+    const at = (list) => new Map(list.map(([id, x, y]) => [id, { x: r1(x + dx), y: r1(y + dy) }]));
+    const mv = (arr, m) => arr.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id) } : o));
+    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens);
+    const cables = new Map(g.cables.map(([id, pts]) => [id, pts.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))]));
+    change((p) => ({
+      ...p,
+      items: mv(p.items, items),
+      lx: { ...p.lx, trusses: mv(p.lx.trusses, trusses), placed: Object.fromEntries(Object.entries(p.lx.placed).map(([k, q]) => [k, fxs.has(k) ? { ...q, ...fxs.get(k) } : q])) },
+      sound: { ...p.sound, items: mv(p.sound.items, sit), cables: p.sound.cables.map((c) => (cables.has(c.id) ? { ...c, points: cables.get(c.id) } : c)) },
+      led: { ...p.led, walls: mv(p.led.walls, walls), screens: mv(p.led.screens, screens) },
+    }), false);
+  }
+  function onGroupEnd() {
+    const g = groupStart.current;
+    groupStart.current = null;
+    if (g && g.fxSel.size) {
+      // Selected lights: on a truss if they now sit on one, otherwise Floor (lights riding on a moved truss keep it).
+      setLx((l) => {
+        const placed = { ...l.placed };
+        g.fxSel.forEach((k) => { const q = placed[k]; if (q) placed[k] = { ...q, pos: snapToTruss(q.x, q.y, l.trusses).pos || 'Floor' }; });
+        return { ...l, placed };
+      }, false);
+    }
+    commit();
+  }
+  function selectAllInDept() {
+    const list = [];
+    if (dept === 'all') project.items.forEach((i) => list.push({ kind: 'item', id: i.id }));
+    if (dept === 'all' || dept === 'lx') { lx.trusses.forEach((t) => list.push({ kind: 'truss', id: t.id })); fixtures.filter((f) => f.placed).forEach((f) => list.push({ kind: 'fixture', id: f.key })); }
+    if (dept === 'all' || dept === 'sound') { snd.items.forEach((i) => list.push({ kind: 'sitem', id: i.id })); snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
+    if (dept === 'all' || dept === 'led') { project.led.walls.forEach((w) => list.push({ kind: 'wall', id: w.id })); project.led.screens.forEach((t) => list.push({ kind: 'screen', id: t.id })); }
+    setSelOne(null); setMulti(list);
+  }
+  function deleteMany() {
+    const has = (k, id) => multi.some((m) => m.kind === k && m.id === id);
+    change((p) => ({
+      ...p,
+      items: p.items.filter((i) => !has('item', i.id)),
+      lx: { ...p.lx, trusses: p.lx.trusses.filter((t) => !has('truss', t.id)), placed: Object.fromEntries(Object.entries(p.lx.placed).filter(([k]) => !has('fixture', k))) },
+      sound: { ...p.sound, items: p.sound.items.filter((i) => !has('sitem', i.id)), cables: p.sound.cables.filter((c) => !has('cable', c.id)) },
+      led: { ...p.led, walls: p.led.walls.filter((w) => !has('wall', w.id)), screens: p.led.screens.filter((t) => !has('screen', t.id)) },
+    }));
+    setMulti([]);
+  }
+
   function deleteSelected() {
+    if (multi.length > 1) { deleteMany(); return; }
     if (!sel) return;
     if (sel.kind === 'item') change((p) => ({ ...p, items: p.items.filter((i) => i.id !== sel.id) }));
     if (sel.kind === 'truss') lxApi.removeTruss(sel.id);
@@ -281,9 +353,10 @@ export default function Editor({ initial, onClose }) {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
+      else if (mod && e.key.toLowerCase() === 'a' && !typing && !dialog) { e.preventDefault(); selectAllInDept(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
-      else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); }
+      else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -291,6 +364,8 @@ export default function Editor({ initial, onClose }) {
 
   function switchDept(id) {
     setDept(id);
+    setMulti([]);
+    setAddrEdit(null);
     setTab(id === 'all' ? 'venue' : 'dept');
     setPlacing(null);
     setSel(null);
@@ -389,12 +464,20 @@ export default function Editor({ initial, onClose }) {
             soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led'}
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound'} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
+            multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
+            selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
+          {addrEdit && (() => {
+            const f = fixtures.find((z) => z.key === addrEdit.key);
+            const r = f && patch.res[f.key];
+            if (!f) return null;
+            return <AddrPopup key={addrEdit.key} f={f} r={r} clash={patch.clash.has(f.key)} pos={addrEdit} onSave={(u, a) => { lxApi.setAddr(f.key, { u, a }); setAddrEdit(null); }} onAuto={() => { lxApi.clearAddr(f.key); setAddrEdit(null); }} onClose={() => setAddrEdit(null)} />;
+          })()}
         </main>
 
         <aside className="right">
-          <div className="panel-title">{sel ? 'Properties' : 'Project'}</div>
-          <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />
+          <div className="panel-title">{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</div>
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
         </aside>
       </div>
 
@@ -418,6 +501,48 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
       {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} onClose={() => setDialog(null)} />}
       {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+const KIND_NAMES = { item: 'venue items', truss: 'trusses', fixture: 'lights', sitem: 'sound items', cable: 'cable runs', wall: 'LED walls', screen: 'screens' };
+function MultiPanel({ multi, onDelete, onClear }) {
+  const counts = {};
+  multi.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
+  return (
+    <div className="panel-body">
+      <p className="multi-count"><b>{multi.length}</b> selected</p>
+      <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {KIND_NAMES[k] || k}</li>)}</ul>
+      <p className="hint small">Drag any selected item to move them all together. Ctrl+A selects everything in this department.</p>
+      <div className="row-actions">
+        <button className="btn small" onClick={onClear}>Clear selection</button>
+        <button className="btn small danger" onClick={onDelete}>Delete {multi.length}</button>
+      </div>
+    </div>
+  );
+}
+
+// Small box on the plot to set one light's universe / address (double-click the light).
+function AddrPopup({ f, r, clash, pos, onSave, onAuto, onClose }) {
+  const [u, setU] = useState(r ? r.u : 1);
+  const [a, setA] = useState(r ? r.a : 1);
+  const end = Number(a) + f.ch - 1;
+  const left = Math.min(window.innerWidth - 250, Math.max(8, pos.x + 12));
+  const top = Math.min(window.innerHeight - 220, Math.max(8, pos.y + 12));
+  return (
+    <div className="addr-pop" style={{ left, top }} role="dialog" aria-label={`DMX address for ${f.name}`} onKeyDown={(e) => { if (e.key === 'Enter') onSave(Number(u), Number(a)); if (e.key === 'Escape') onClose(); }}>
+      <div className="addr-pop-head"><b>{f.name}</b><span className="muted small">{f.model} · {f.ch} ch</span></div>
+      <div className="addr-pop-row">
+        <label>Universe<NumInput min="1" max="64" presets={[1, 2, 3, 4, 5, 6, 7, 8]} value={u} onChange={(e) => setU(Number(e.target.value))} autoFocus /></label>
+        <label>Address<NumInput min="1" max={513 - f.ch} presets={[1, 101, 201, 301, 401].filter((n) => n <= 513 - f.ch)} value={a} onChange={(e) => setA(Number(e.target.value))} /></label>
+      </div>
+      <p className={'small ' + (clash ? 'error' : 'muted')}>Uses {String(a).padStart(3, '0')}–{String(end).padStart(3, '0')}{clash ? ' · ⚠ clashes now' : ''}</p>
+      <div className="addr-pop-actions">
+        <button className="btn small ghost" onClick={onAuto} title="Let the app choose">Auto</button>
+        <div className="grow" />
+        <button className="btn small" onClick={onClose}>Cancel</button>
+        <button className="btn small primary" onClick={() => onSave(Number(u), Number(a))}>Save</button>
+      </div>
     </div>
   );
 }

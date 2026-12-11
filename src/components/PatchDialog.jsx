@@ -1,6 +1,7 @@
 // DMX patch: every fixture's universe and start address, plus a 512-box universe map.
 import { useState } from 'react';
 import { TYPE_COLOR, pad3, rangeLabel } from '../model/lx.js';
+import NumInput from './NumInput.jsx';
 
 export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose }) {
   const { res, occ, clash } = patch;
@@ -37,8 +38,8 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
                         <td><b>{f.name}</b></td>
                         <td>{f.model} · {f.mode}</td>
                         <td className="mono">{f.ch}</td>
-                        <td><input className="cell" aria-label={`Universe for ${f.name}`} type="number" min="1" max="64" value={r.u} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 64) setAddr(f.key, { u: v, a: r.a || 1 }); }} /></td>
-                        <td><input className="cell" aria-label={`Start address for ${f.name}`} type="number" min="1" max="512" value={r.a || ''} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) setAddr(f.key, { u: r.u, a: v }); }} /></td>
+                        <td><NumInput className="cell" aria-label={`Universe for ${f.name}`} min="1" max="64" value={r.u} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 64) setAddr(f.key, { u: v, a: r.a || 1 }); }} /></td>
+                        <td><NumInput className="cell" aria-label={`Start address for ${f.name}`} min="1" max="512" value={r.a || ''} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) setAddr(f.key, { u: r.u, a: v }); }} /></td>
                         <td className="mono"><b>{rangeLabel(r)}</b></td>
                         <td>{f.pos || '—'}</td>
                         <td className={bad ? 'error' : r.manual ? 'hint' : 'ok'}>{bad ? (r.a ? (r.end > 512 ? '⚠ Over 512' : '⚠ Clash') : '⚠ No room') : r.manual ? '✓ Edited' : '✓ Auto'}</td>

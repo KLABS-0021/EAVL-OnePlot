@@ -1,6 +1,7 @@
 // Left panel → Venue tab: simple dropdowns and typed values.
 import { STAGE_PRESETS, SEATING } from '../model/project.js';
 import { ITEM_TYPES, itemType } from '../model/items.js';
+import NumInput from './NumInput.jsx';
 
 const num = (v, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null; };
 
@@ -31,9 +32,9 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       <div className="field">
         <span>Room size (m)</span>
         <div className="pair">
-          <input aria-label="Room width in metres" type="number" min="4" max="200" step="0.5" value={v.width} onChange={setNum('width', 4, 200)} />
+          <NumInput aria-label="Room width in metres" min="4" max="200" step="0.5" value={v.width} onChange={setNum('width', 4, 200)} />
           <span>×</span>
-          <input aria-label="Room length in metres" type="number" min="4" max="200" step="0.5" value={v.length} onChange={setNum('length', 4, 200)} />
+          <NumInput aria-label="Room length in metres" min="4" max="200" step="0.5" value={v.length} onChange={setNum('length', 4, 200)} />
         </div>
       </div>
 
@@ -41,9 +42,9 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
         <div className="field">
           <span>Corner cut-out, back right (m)</span>
           <div className="pair">
-            <input aria-label="Cut-out width" type="number" min="1" step="0.5" value={v.cutWidth} onChange={setNum('cutWidth', 1, v.width - 1)} />
+            <NumInput aria-label="Cut-out width" min="1" step="0.5" value={v.cutWidth} onChange={setNum('cutWidth', 1, v.width - 1)} />
             <span>×</span>
-            <input aria-label="Cut-out length" type="number" min="1" step="0.5" value={v.cutLength} onChange={setNum('cutLength', 1, v.length - 1)} />
+            <NumInput aria-label="Cut-out length" min="1" step="0.5" value={v.cutLength} onChange={setNum('cutLength', 1, v.length - 1)} />
           </div>
         </div>
       )}
@@ -55,9 +56,9 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       </label>
       {v.stage.preset === 'custom' && (
         <div className="pair">
-          <input aria-label="Stage width" type="number" min="1" step="0.5" value={v.stage.w} onChange={setStageNum('w')} />
+          <NumInput aria-label="Stage width" min="1" step="0.5" value={v.stage.w} onChange={setStageNum('w')} />
           <span>×</span>
-          <input aria-label="Stage depth" type="number" min="1" step="0.5" value={v.stage.d} onChange={setStageNum('d')} />
+          <NumInput aria-label="Stage depth" min="1" step="0.5" value={v.stage.d} onChange={setStageNum('d')} />
         </div>
       )}
 
@@ -68,7 +69,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       </label>
 
       <label className="field">Pax
-        <input type="number" min="0" value={project.info.pax} onChange={(e) => { const n = parseInt(e.target.value, 10); change((p) => ({ ...p, info: { ...p.info, pax: Number.isFinite(n) && n >= 0 ? n : 0 } })); }} />
+        <NumInput min="0" presets={[50, 100, 200, 300, 500, 800, 1000, 1500, 2000, 5000]} value={project.info.pax} onChange={(e) => { const n = parseInt(e.target.value, 10); change((p) => ({ ...p, info: { ...p.info, pax: Number.isFinite(n) && n >= 0 ? n : 0 } })); }} />
         <SeatNote seating={seating} layout={v.seating} pax={project.info.pax} />
       </label>
 

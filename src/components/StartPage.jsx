@@ -4,6 +4,7 @@ import { listProjects, loadProject, saveProject, deleteProject, storageOk } from
 import { createProject } from '../model/project.js';
 import { askConfirm } from './Dialog.jsx';
 import Logo from './Logo.jsx';
+import NumInput from './NumInput.jsx';
 
 export default function StartPage({ onOpen }) {
   const [projects, setProjects] = useState([]);
@@ -88,7 +89,7 @@ function NewProject({ onCancel, onCreate }) {
         <label>Venue<input value={f.venue} onChange={set('venue')} placeholder="e.g. Grand Ballroom" /></label>
         <div className="row2">
           <label>Event date<input type="date" value={f.date} onChange={set('date')} /></label>
-          <label>Pax<input type="number" min="0" value={f.pax} onChange={set('pax')} /></label>
+          <label>Pax<NumInput min="0" presets={[50, 100, 200, 300, 500, 800, 1000, 1500, 2000, 5000]} value={f.pax} onChange={set('pax')} /></label>
         </div>
         <div className="row2">
           <label>Designer / plotter<input value={f.designer} onChange={set('designer')} placeholder="Your name" /></label>

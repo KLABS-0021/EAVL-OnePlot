@@ -111,3 +111,34 @@ export function pinAndSet(fixtures, addr, key, value) {
   next[key] = { ...value, edited: true };
   return next;
 }
+
+// New fixtures start in "parking" rows above the room (outside the top wall), one row per type.
+// They never land on top of a fixture that is already there. Drag them into place from there.
+export const PARK_Y0 = -2.2;   // first row, metres above the top wall
+export const PARK_ROW = 1.6;   // gap between rows
+export const PARK_STEP = 1.2;  // gap between fixtures in a row
+export function parkUnplaced(lx, library, roomWidth = 20) {
+  const fixtures = expandFixtures(lx, library);
+  const placed = { ...lx.placed };
+  const rowOf = {};
+  const usedRows = new Set();
+  fixtures.forEach((f) => {
+    const p = placed[f.key];
+    if (p && p.pos === 'Parking') { rowOf[f.type] = rowOf[f.type] ?? p.y; usedRows.add(p.y); }
+  });
+  const rowY = (n) => Math.round((PARK_Y0 - n * PARK_ROW) * 10) / 10;
+  const taken = (x, y) => Object.values(placed).some((p) => Math.abs(p.x - x) < 0.9 && Math.abs(p.y - y) < 0.9);
+  fixtures.forEach((f) => {
+    if (placed[f.key]) return;
+    let y = rowOf[f.type];
+    if (y === undefined) {
+      let n = 0;
+      while (usedRows.has(rowY(n))) n += 1;
+      y = rowY(n); rowOf[f.type] = y; usedRows.add(y);
+    }
+    let x = 0.6;
+    while (taken(x, y) && x < roomWidth * 4) x = Math.round((x + PARK_STEP) * 10) / 10;
+    placed[f.key] = { x, y, rot: 0, pos: 'Parking' };
+  });
+  return placed;
+}

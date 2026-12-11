@@ -9,6 +9,7 @@ import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
 import { MIC_TYPES, SOUND_KINDS, splAt } from '../model/sound.js';
 import { wallSpec, STRIP_SIDES, TV_USES, TV_MOUNTS, tvWidth } from '../model/led.js';
 import { WallFront } from './LedViews.jsx';
+import NumInput from './NumInput.jsx';
 
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 
@@ -40,9 +41,9 @@ function FixtureProps({ fixture: f, patch, lxApi, onSelect }) {
       <div className="field">
         <span>Universe / Start address</span>
         <div className="pair">
-          <input aria-label="Universe" type="number" min="1" max="64" value={r.u} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 64) lxApi.setAddr(f.key, { u: v, a: r.a || 1 }); }} />
+          <NumInput aria-label="Universe" min="1" max="64" presets={[1, 2, 3, 4, 5, 6, 7, 8]} value={r.u} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 64) lxApi.setAddr(f.key, { u: v, a: r.a || 1 }); }} />
           <span>/</span>
-          <input aria-label="Start address" type="number" min="1" max="512" value={r.a || ''} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) lxApi.setAddr(f.key, { u: r.u, a: v }); }} />
+          <NumInput aria-label="Start address" min="1" max="512" presets={[1, 101, 201, 301, 401]} value={r.a || ''} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) lxApi.setAddr(f.key, { u: r.u, a: v }); }} />
         </div>
         {r.manual && <button className="linkbtn" onClick={() => lxApi.clearAddr(f.key)}>Back to automatic address</button>}
       </div>
@@ -63,12 +64,12 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi }) {
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{t.dir === 'h' ? 'TRUSS' : 'BOOM / VERTICAL'}</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => lxApi.setTruss(t.id, { name: e.target.value })} /></label>
-      <label className="field">Length (m)<input type="number" min="0.5" step="0.5" value={t.len} onChange={(e) => { const n = num(e.target.value); if (n && n >= 0.5) lxApi.setTruss(t.id, { len: n }); }} /></label>
+      <label className="field">Length (m)<NumInput min="0.5" step="0.5" value={t.len} onChange={(e) => { const n = num(e.target.value); if (n && n >= 0.5) lxApi.setTruss(t.id, { len: n }); }} /></label>
       <div className="field"><span>Position X / Y (m)</span>
         <div className="pair">
-          <input aria-label="X" type="number" step="0.1" value={t.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { x: n }); }} />
+          <NumInput aria-label="X" step="0.1" value={t.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { x: n }); }} />
           <span>/</span>
-          <input aria-label="Y" type="number" step="0.1" value={t.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { y: n }); }} />
+          <NumInput aria-label="Y" step="0.1" value={t.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { y: n }); }} />
         </div>
       </div>
       <div className="row2">
@@ -96,17 +97,17 @@ function ItemProps({ project, change, id, onSelect }) {
       {resizable && (
         <div className="field"><span>Size (m)</span>
           <div className="pair">
-            <input aria-label="Width" type="number" min="0.2" step="0.1" value={it.w} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ w: n }); }} />
+            <NumInput aria-label="Width" min="0.2" step="0.1" value={it.w} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ w: n }); }} />
             <span>×</span>
-            <input aria-label="Depth" type="number" min="0.2" step="0.1" value={it.h} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ h: n }); }} />
+            <NumInput aria-label="Depth" min="0.2" step="0.1" value={it.h} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ h: n }); }} />
           </div>
         </div>
       )}
       <div className="field"><span>Position X / Y (m)</span>
         <div className="pair">
-          <input aria-label="X" type="number" step="0.1" value={it.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ x: n }); }} />
+          <NumInput aria-label="X" step="0.1" value={it.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ x: n }); }} />
           <span>/</span>
-          <input aria-label="Y" type="number" step="0.1" value={it.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ y: n }); }} />
+          <NumInput aria-label="Y" step="0.1" value={it.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ y: n }); }} />
         </div>
       </div>
       <div className="field"><span>Rotation</span>
@@ -176,12 +177,12 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect }) {
         <>
           <div className="row2">
             <label className="field">Mounting<select value={it.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="flown">Flown</option><option value="ground">Ground</option><option value="stand">Stand</option></select></label>
-            <label className="field">Height (m)<input type="number" min="0" step="0.1" value={it.height ?? ''} onChange={(e) => set({ height: e.target.value === '' ? '' : Number(e.target.value) })} /></label>
+            <label className="field">Height (m)<NumInput min="0" step="0.1" value={it.height ?? ''} onChange={(e) => set({ height: e.target.value === '' ? '' : Number(e.target.value) })} /></label>
           </div>
           <div className="field"><span>Aim angle (0° = towards audience)</span>
             <div className="pair">
               <button className="btn small" onClick={() => set({ rot: ((it.rot || 0) + 15 + 540) % 360 - 180 })}>⟲ 15°</button>
-              <input aria-label="Aim angle" type="number" step="5" value={it.rot || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) set({ rot: n }); }} />
+              <NumInput aria-label="Aim angle" step="5" value={it.rot || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) set({ rot: n }); }} />
               <button className="btn small" onClick={() => set({ rot: ((it.rot || 0) - 15 + 540) % 360 - 180 })}>15° ⟳</button>
             </div>
           </div>
@@ -196,7 +197,7 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect }) {
       {it.kind === 'mic' && <label className="field">Mic type<select value={it.micType || 'Wired'} onChange={(e) => set({ micType: e.target.value })}>{MIC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>}
       {it.kind === 'console' && <div className="row2"><label className="field">Brand<input value={it.brand || ''} onChange={(e) => set({ brand: e.target.value })} placeholder="e.g. Midas" /></label><label className="field">Model<input value={it.model || ''} onChange={(e) => set({ model: e.target.value })} placeholder="e.g. M32" /></label></div>}
       {it.kind === 'stagebox' && <label className="field">Channels (in / out)<input value={it.channels || ''} onChange={(e) => set({ channels: e.target.value })} placeholder="e.g. 32 / 16" /></label>}
-      {it.kind === 'amp' && <div className="row2"><label className="field">Power (W)<input type="number" min="0" value={it.power ?? ''} onChange={(e) => set({ power: e.target.value })} /></label><label className="field">Weight (kg)<input type="number" min="0" value={it.weight ?? ''} onChange={(e) => set({ weight: e.target.value })} /></label></div>}
+      {it.kind === 'amp' && <div className="row2"><label className="field">Power (W)<NumInput min="0" value={it.power ?? ''} onChange={(e) => set({ power: e.target.value })} /></label><label className="field">Weight (kg)<NumInput min="0" value={it.weight ?? ''} onChange={(e) => set({ weight: e.target.value })} /></label></div>}
 
       <div className="row2">
         <button className="btn" onClick={() => onSelect({ kind: 'sitem', id: soundApi.duplicate(id) })}>Duplicate</button>
@@ -233,9 +234,9 @@ function WallProps({ project, id, ledLib, ledApi, onSelect }) {
       <label className="field">Main panel<select value={w.libId || ''} onChange={(e) => set({ libId: e.target.value })}>{ledLib.map((l) => <option key={l.id} value={l.id}>{l.brand} {l.model} · {l.panelW}×{l.panelH}</option>)}</select></label>
       <div className="field"><span>Columns × rows</span>
         <div className="pair">
-          <input aria-label="Columns" type="number" min="1" max="200" value={w.cols} onChange={(e) => { const n = int(e.target.value, 1, 200); if (n) set({ cols: n }); }} />
+          <NumInput aria-label="Columns" min="1" max="200" value={w.cols} onChange={(e) => { const n = int(e.target.value, 1, 200); if (n) set({ cols: n }); }} />
           <span>×</span>
-          <input aria-label="Rows" type="number" min="1" max="100" value={w.rows} onChange={(e) => { const n = int(e.target.value, 1, 100); if (n) set({ rows: n }); }} />
+          <NumInput aria-label="Rows" min="1" max="100" value={w.rows} onChange={(e) => { const n = int(e.target.value, 1, 100); if (n) set({ rows: n }); }} />
         </div>
       </div>
       <div className="field"><span>Strips of another panel</span>
@@ -249,7 +250,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect }) {
         <button className="btn small" onClick={() => set({ strips: [...(w.strips || []), { side: 'left', libId: (ledLib.find((l) => l.id !== w.libId && l.panelW === 500 && l.panelH === 500) || ledLib.find((l) => l.id !== w.libId) || ledLib[0]).id }] })}>+ Add strip</button>
       </div>
       <div className="row2">
-        <label className="field">Curve (°)<input type="number" min="0" max="180" step="5" value={w.curve || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 0 && n <= 180) set({ curve: n }); }} /></label>
+        <label className="field">Curve (°)<NumInput min="0" max="180" step="5" value={w.curve || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 0 && n <= 180) set({ curve: n }); }} /></label>
         <label className="field">Mounting<select value={w.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="ground">Ground stack</option><option value="flown">Flown</option></select></label>
       </div>
       <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} /></div>
@@ -279,7 +280,7 @@ function ScreenProps({ project, id, ledApi, onSelect }) {
       <div className="badge-row"><span className="badge" style={{ background: '#7A5AF8' }}>SCREEN</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => set({ name: e.target.value })} /></label>
       <div className="row2">
-        <label className="field">Size (inch)<input type="number" min="10" max="150" value={t.size} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) set({ size: n }); }} /></label>
+        <label className="field">Size (inch)<NumInput min="10" max="150" value={t.size} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) set({ size: n }); }} /></label>
         <label className="field">Width<input value={`${tvWidth(t.size)} m`} readOnly /></label>
       </div>
       <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>

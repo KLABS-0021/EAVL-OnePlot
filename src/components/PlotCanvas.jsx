@@ -1,6 +1,8 @@
 // The plot: a zoomable, pannable top view in metres.
-// - Drag empty space to pan. Mouse wheel / pinch / buttons to zoom.
-// - Click something to select it; drag to move it (snaps to 0.1 m).
+// - Drag on empty space to draw a box: everything inside is selected. Drag any selected item to move them all.
+// - Scroll = move up/down, Shift+scroll = left/right, Ctrl+scroll = up/down, Shift+Ctrl+scroll (or pinch) = zoom.
+// - Phone / iPad: one finger draws the box, two fingers move and zoom.
+// - Click something to select it; drag to move it (snaps to 0.1 m). Double-click / double-tap a light to set its DMX address.
 // - Which things can be edited depends on the department: All = venue items, LX = trusses + fixtures.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { roomPolygon, stageRect } from '../model/project.js';
@@ -18,6 +20,10 @@ export default function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
+  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll } = props;
+  const [box, setBox] = useState(null);
+  const keys = useRef({ shift: false, ctrl: false });
+  const lastTap = useRef({ id: null, t: 0 });
   const wrap = useRef(null);
   const svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -33,10 +39,12 @@ export default function PlotCanvas(props) {
 
   const fit = () => {
     const pad = 3;
-    const W = v.width + pad * 2, L = v.length + pad * 2;
+    // include the parking rows above the room
+    const top = Math.min(-pad, ...Object.values(lx.placed || {}).map((q) => q.y - 1.2));
+    const W = v.width + pad * 2, L = v.length + pad - top;
     const ratio = size.h / size.w;
     const w = Math.max(W, L / ratio);
-    setView({ x: -pad - (w - W) / 2, y: -pad - (w * ratio - L) / 2, w });
+    setView({ x: -pad - (w - W) / 2, y: top - (w * ratio - L) / 2, w });
   };
 
   useLayoutEffect(() => {
@@ -47,10 +55,30 @@ export default function PlotCanvas(props) {
   }, []);
   useEffect(() => { fit(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h, v.width, v.length, fitSignal]);
 
+  // Remember which keys are really held (a trackpad pinch also reports Ctrl, without the key).
+  useEffect(() => {
+    if (exportView) return undefined;
+    const set = (e) => { keys.current = { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }; };
+    const clear = () => { keys.current = { shift: false, ctrl: false }; };
+    window.addEventListener('keydown', set); window.addEventListener('keyup', set); window.addEventListener('blur', clear);
+    return () => { window.removeEventListener('keydown', set); window.removeEventListener('keyup', set); window.removeEventListener('blur', clear); };
+  }, [exportView]);
+
   useEffect(() => {
     const el = svg.current;
     if (!el) return undefined;
-    const onWheel = (e) => { e.preventDefault(); zoomAt(toM(e), e.deltaY > 0 ? 1.12 : 1 / 1.12); };
+    const onWheel = (e) => {
+      e.preventDefault();
+      const realCtrl = keys.current.ctrl;
+      const shift = e.shiftKey || keys.current.shift;
+      const pinch = e.ctrlKey && !realCtrl; // trackpad pinch
+      const d = (e.deltaMode === 1 ? 16 : 1) * (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX);
+      if (pinch || (shift && realCtrl)) { zoomAt(toM(e), Math.exp(d * 0.0022)); return; }
+      const k = view.w / (svg.current.getBoundingClientRect().width || 1);
+      if (shift) setView((c) => ({ ...c, x: c.x + d * k }));                      // left / right
+      else if (realCtrl) setView((c) => ({ ...c, y: c.y + d * k }));              // up / down
+      else setView((c) => ({ ...c, x: c.x + e.deltaX * k, y: c.y + e.deltaY * k })); // normal scroll / two-finger trackpad
+    };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   });
@@ -82,22 +110,66 @@ export default function PlotCanvas(props) {
     e.stopPropagation();
     try { svg.current.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 2) { action.current = { type: 'pinch' }; return; }
+    if (pointers.current.size === 2) { setBox(null); action.current = { type: 'pinch' }; return; }
     const p = toM(e);
     // While placing or drawing a cable, every click places, even on top of other things.
     if (placing) { onPlace(snap(p.x), snap(p.y)); action.current = null; return; }
+    // Double-click / double-tap a light: edit its DMX address on the plot.
+    if (target && target.kind === 'fixture' && onEditAddr) {
+      const now = Date.now();
+      if (lastTap.current.id === target.id && now - lastTap.current.t < 400) {
+        lastTap.current = { id: null, t: 0 };
+        action.current = null;
+        onEditAddr(target.id, e.clientX, e.clientY);
+        return;
+      }
+      lastTap.current = { id: target.id, t: now };
+    }
+    // Item inside a multi-selection: move the whole selection.
+    if (target && multi.length > 1 && multi.some((m) => m.kind === target.kind && m.id === target.id)) {
+      if (onGroupStart) onGroupStart();
+      action.current = { type: 'group', sx: p.x, sy: p.y, moved: false };
+      return;
+    }
     if (target && target.kind === 'cable') { onSelect(target); action.current = null; return; }
     if (target) {
       const o = posOf(target);
       onSelect(target);
       action.current = { type: 'drag', target, dx: o.x - p.x, dy: o.y - p.y, moved: false };
-    } else if (placing) {
-      onPlace(snap(p.x), snap(p.y));
-      action.current = null;
     } else {
-      onSelect(null);
-      action.current = { type: 'pan', sx: e.clientX, sy: e.clientY, view };
+      // Empty space: draw a selection box.
+      action.current = { type: 'box', x0: p.x, y0: p.y };
+      setBox({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
     }
+  }
+
+  // Everything that can be picked with the box in this department.
+  function candidates() {
+    const out = [];
+    const all = !!selectAll;
+    if (editVenue) project.items.forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
+    if (editLx || all) {
+      lx.trusses.forEach((t) => out.push({ kind: 'truss', id: t.id, x: t.dir === 'h' ? t.x + t.len / 2 : t.x, y: t.dir === 'h' ? t.y : t.y + t.len / 2 }));
+      fixtures.filter((f) => f.placed).forEach((f) => out.push({ kind: 'fixture', id: f.key, x: f.placed.x, y: f.placed.y }));
+    }
+    if (editSound || all) {
+      snd.items.forEach((it) => out.push({ kind: 'sitem', id: it.id, x: it.x, y: it.y }));
+      snd.cables.forEach((c) => out.push({ kind: 'cable', id: c.id, pts: c.points }));
+    }
+    if (editLed || all) {
+      led.walls.forEach((w) => out.push({ kind: 'wall', id: w.id, x: w.x, y: w.y }));
+      led.screens.forEach((t) => out.push({ kind: 'screen', id: t.id, x: t.x, y: t.y }));
+    }
+    return out;
+  }
+  function finishBox(b) {
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    const tiny = (x1 - x0) < view.w / 300 && (y1 - y0) < view.w / 300;
+    if (tiny) { onSelect(null); if (onMulti) onMulti([]); return; }
+    const inside = (q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+    const list = candidates().filter((c) => (c.pts ? c.pts.every(inside) : inside(c))).map(({ kind, id }) => ({ kind, id }));
+    if (list.length === 1) { if (onMulti) onMulti([]); onSelect(list[0]); }
+    else { onSelect(null); if (onMulti) onMulti(list); }
   }
   function move(e) {
     const p = toM(e);
@@ -110,11 +182,20 @@ export default function PlotCanvas(props) {
       const [p1, p2] = [...pointers.current.values()];
       const before = Math.hypot((p1.px ?? p1.x) - (p2.px ?? p2.x), (p1.py ?? p1.y) - (p2.py ?? p2.y));
       const now = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      const r = svg.current.getBoundingClientRect();
+      const k = view.w / r.width;
+      // two fingers: move with the middle point, zoom with the spread
+      const mdx = ((p1.x - (p1.px ?? p1.x)) + (p2.x - (p2.px ?? p2.x))) / 2, mdy = ((p1.y - (p1.py ?? p1.y)) + (p2.y - (p2.py ?? p2.y))) / 2;
+      if (mdx || mdy) setView((c) => ({ ...c, x: c.x - mdx * k, y: c.y - mdy * k }));
       if (before > 0 && now > 0) {
-        const r = svg.current.getBoundingClientRect();
         const cx = (p1.x + p2.x) / 2, cy = (p1.y + p2.y) / 2;
         zoomAt({ x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh }, before / now);
       }
+    } else if (a.type === 'box') {
+      setBox({ x0: a.x0, y0: a.y0, x1: p.x, y1: p.y });
+    } else if (a.type === 'group') {
+      const dx = snap(p.x - a.sx), dy = snap(p.y - a.sy);
+      if (dx || dy || a.moved) { a.moved = true; onGroupMove(dx, dy); }
     } else if (a.type === 'pan') {
       const r = svg.current.getBoundingClientRect();
       const k = a.view.w / r.width;
@@ -128,13 +209,17 @@ export default function PlotCanvas(props) {
     pointers.current.delete(e.pointerId);
     const a = action.current;
     if (a && a.type === 'drag' && a.moved) onCommit(a.target);
+    if (a && a.type === 'group' && a.moved && onGroupEnd) onGroupEnd();
+    if (a && a.type === 'box' && box) finishBox(box);
+    if (a && a.type === 'box') setBox(null);
     if (pointers.current.size === 0) action.current = null;
   }
 
   const poly = roomPolygon(v);
   const st = stageRect(v);
   const fs = Math.max(0.25, Math.min(0.6, view.w / 70));
-  const isSel = (kind, id) => sel && sel.kind === kind && sel.id === id;
+  const multiSet = new Set(multi.map((m) => m.kind + ':' + m.id));
+  const isSel = (kind, id) => (sel && sel.kind === kind && sel.id === id) || multiSet.has(kind + ':' + id);
   const lineW = view.w / 600;
 
   const svgEl = (
@@ -300,6 +385,8 @@ export default function PlotCanvas(props) {
         </g>
 
         <Selection sel={sel} project={project} lineW={lineW} viewW={view.w} />
+        {multi.filter((m) => m.kind === 'item').map((m) => <Selection key={m.id} sel={m} project={project} lineW={lineW} viewW={view.w} />)}
+        {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
       </svg>
   );
   if (exportView) return svgEl;

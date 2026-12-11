@@ -68,3 +68,25 @@ test('typing an address keeps every other fixture where it is and shows the clas
   assert.equal(res['g1:0'].manual, false);
   assert.ok(clash.has('g1:0') && clash.has('g1:1'));
 });
+
+test('new fixtures park above the room, one row per type, never on top of each other', async () => {
+  const { parkUnplaced } = await import('./lx.js');
+  const library = [
+    { id: 'b', model: 'Beam', type: 'Moving Head Beam', modes: [{ name: '16', ch: 16 }] },
+    { id: 'w', model: 'Wash', type: 'Moving Head Wash', modes: [{ name: '21', ch: 21 }] },
+  ];
+  let lx = { groups: [{ id: 'g1', lib: 'b', mode: 0, qty: 3, prefix: 'MH BEAM', fid: 101, u: 1 }], placed: {}, addr: {}, trusses: [] };
+  lx = { ...lx, placed: parkUnplaced(lx, library) };
+  const beams = Object.values(lx.placed);
+  assert.ok(beams.every((p) => p.y < 0 && p.pos === 'Parking'));
+  assert.deepEqual(beams.map((p) => p.x), [0.6, 1.8, 3]);
+  // add a wash group and 2 more beams: washes get their own row, new beams continue the beam row
+  lx = { ...lx, groups: [{ ...lx.groups[0], qty: 5 }, { id: 'g2', lib: 'w', mode: 0, qty: 2, prefix: 'MH WASH', fid: 201, u: 1 }] };
+  lx = { ...lx, placed: parkUnplaced(lx, library) };
+  const p = lx.placed;
+  assert.equal(p['g1:3'].y, p['g1:0'].y);
+  assert.deepEqual([p['g1:3'].x, p['g1:4'].x], [4.2, 5.4]);
+  assert.ok(p['g2:0'].y < p['g1:0'].y);
+  const spots = Object.values(p).map((q) => `${q.x},${q.y}`);
+  assert.equal(new Set(spots).size, spots.length);
+});
