@@ -25,7 +25,7 @@ export const pad2 = (n) => String(n).padStart(2, '0');
 export const pad3 = (n) => String(n).padStart(3, '0');
 
 export function emptyLx() {
-  return { groups: [], addr: {}, trusses: [], placed: {}, showLabels: true, view: 'symbol', show: emptyShow() };
+  return { groups: [], addr: {}, trusses: [], placed: {}, showLabels: true, view: 'symbol', show: emptyShow(), plotGroups: [] };
 }
 
 /**

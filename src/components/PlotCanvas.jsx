@@ -21,7 +21,10 @@ export default function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
-  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, showTime } = props;
+  const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, showTime, onContext } = props;
+  const plotGroups = (project.lx && project.lx.plotGroups) || [];
+  const groupOf = (t) => { const g = plotGroups.find((gr) => gr.members.some((m) => m.kind === t.kind && m.id === t.id)); return g ? g.members : null; };
+  const longPress = useRef(null);
   const [box, setBox] = useState(null);
   const keys = useRef({ shift: false, ctrl: false });
   const lastTap = useRef({ id: null, t: 0 });
@@ -111,8 +114,20 @@ export default function PlotCanvas(props) {
   function down(e, target) {
     e.stopPropagation();
     try { svg.current.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    // Right-click: menu for the light (or truss) under the pointer.
+    if (e.button === 2) {
+      action.current = null;
+      if (target && onContext && (target.kind === 'fixture' || target.kind === 'truss')) onContext(target, e.clientX, e.clientY);
+      return;
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (longPress.current) { clearTimeout(longPress.current.t); longPress.current = null; }
     if (pointers.current.size === 2) { setBox(null); action.current = { type: 'pinch' }; return; }
+    // Phone / iPad: long-press a light to open the same menu.
+    if (e.pointerType !== 'mouse' && target && onContext && (target.kind === 'fixture' || target.kind === 'truss')) {
+      const cx = e.clientX, cy = e.clientY;
+      longPress.current = { x: cx, y: cy, t: setTimeout(() => { longPress.current = null; action.current = null; onContext(target, cx, cy); }, 550) };
+    }
     const p = toM(e);
     // While placing or drawing a cable, every click places, even on top of other things.
     if (placing) { onPlace(snap(p.x), snap(p.y)); action.current = null; return; }
@@ -134,8 +149,16 @@ export default function PlotCanvas(props) {
       action.current = { type: 'drag', target, dx: o.x - p.x, dy: o.y - p.y, moved: false };
       return;
     }
+    // Light in a group: a click picks the whole group (Alt+click = just this light).
+    const grp = target && !e.altKey ? groupOf(target) : null;
+    if (grp && grp.length > 1) {
+      if (onMulti) onMulti(grp);
+      if (onGroupStart) onGroupStart(grp);
+      action.current = { type: 'group', sx: p.x, sy: p.y, moved: false };
+      return;
+    }
     // Item inside a multi-selection: move the whole selection.
-    if (target && multi.length > 1 && multi.some((m) => m.kind === target.kind && m.id === target.id)) {
+    if (target && !e.altKey && multi.length > 1 && multi.some((m) => m.kind === target.kind && m.id === target.id)) {
       if (onGroupStart) onGroupStart();
       action.current = { type: 'group', sx: p.x, sy: p.y, moved: false };
       return;
@@ -176,13 +199,18 @@ export default function PlotCanvas(props) {
     const tiny = (x1 - x0) < view.w / 300 && (y1 - y0) < view.w / 300;
     if (tiny) { onSelect(null); if (onMulti) onMulti([]); return; }
     const inside = (q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
-    const list = candidates().filter((c) => (c.pts ? c.pts.every(inside) : inside(c))).map(({ kind, id }) => ({ kind, id }));
+    let list = candidates().filter((c) => (c.pts ? c.pts.every(inside) : inside(c))).map(({ kind, id }) => ({ kind, id }));
+    // touching one light of a group selects the whole group
+    const seen = new Set(list.map((m) => m.kind + ':' + m.id));
+    list.slice().forEach((m) => (groupOf(m) || []).forEach((g) => { if (!seen.has(g.kind + ':' + g.id)) { seen.add(g.kind + ':' + g.id); list.push(g); } }));
+    list = list.filter((m) => m.kind !== 'fixture' || fixtures.some((f) => f.key === m.id && f.placed));
     if (list.length === 1) { if (onMulti) onMulti([]); onSelect(list[0]); }
     else { onSelect(null); if (onMulti) onMulti(list); }
   }
   function move(e) {
     const p = toM(e);
     onCursor(p);
+    if (longPress.current && Math.hypot(e.clientX - longPress.current.x, e.clientY - longPress.current.y) > 8) { clearTimeout(longPress.current.t); longPress.current = null; }
     const prev = pointers.current.get(e.pointerId);
     if (prev) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, px: prev.x, py: prev.y });
     const a = action.current;
@@ -216,6 +244,7 @@ export default function PlotCanvas(props) {
   }
   function up(e) {
     pointers.current.delete(e.pointerId);
+    if (longPress.current) { clearTimeout(longPress.current.t); longPress.current = null; }
     const a = action.current;
     if (a && a.type === 'drag' && a.moved) onCommit(a.target);
     if (a && a.type === 'group' && a.moved && onGroupEnd) onGroupEnd();
@@ -242,7 +271,7 @@ export default function PlotCanvas(props) {
   const lineW = view.w / 600;
 
   const svgEl = (
-      <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} role="img" aria-label="Venue plot">
+      <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} onContextMenu={(e) => e.preventDefault()} role="img" aria-label="Venue plot">
         <defs>
           <pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#EEF0F3" strokeWidth="0.03" /></pattern>
           <pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="url(#g1)" /><path d="M5 0H0V5" fill="none" stroke="#DDE2E8" strokeWidth="0.05" /></pattern>
@@ -460,6 +489,23 @@ export default function PlotCanvas(props) {
         })}
         <Selection sel={sel} project={project} lineW={lineW} viewW={view.w} />
         {multi.filter((m) => m.kind === 'item').map((m) => <Selection key={m.id} sel={m} project={project} lineW={lineW} viewW={view.w} />)}
+        {!exportView && plotGroups.map((g) => {
+          const pts = g.members.map((m) => {
+            if (m.kind === 'fixture') { const f = fixtures.find((z) => z.key === m.id); return f && f.placed ? [f.placed.x, f.placed.y] : null; }
+            if (m.kind === 'truss') { const t = lx.trusses.find((z) => z.id === m.id); return t ? [t.x + (t.dir === 'h' ? t.len / 2 : 0), t.y + (t.dir === 'h' ? 0 : t.len / 2)] : null; }
+            return null;
+          }).filter(Boolean);
+          if (pts.length < 2) return null;
+          const on = g.members.every((m) => multiSet.has(m.kind + ':' + m.id));
+          const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+          const x0 = Math.min(...xs) - 0.7, y0 = Math.min(...ys) - 0.7, x1 = Math.max(...xs) + 0.7, y1 = Math.max(...ys) + 1.1;
+          return (
+            <g key={g.id} pointerEvents="none" opacity={on ? 1 : 0.55}>
+              <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={0.2} fill="none" stroke="#7A5AF8" strokeWidth={on ? lineW * 1.6 : lineW} strokeDasharray={on ? undefined : `${view.w / 160} ${view.w / 220}`} />
+              <text x={x0 + 0.1} y={y0 - 0.12} fontSize={Math.max(0.22, view.w / 110)} fill="#7A5AF8" fontWeight={700}>🔗 {g.name}</text>
+            </g>
+          );
+        })}
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
       </svg>
   );

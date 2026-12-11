@@ -46,6 +46,7 @@ Switch to **LED / Video** at the top.
 - **Select many:** drag a box on empty space; drag any selected item to move them all. Ctrl+A = all in this department, Delete = remove, Esc = clear.
 - **Scroll:** scroll = up/down, Shift+scroll = left/right, Ctrl+scroll = up/down, Shift+Ctrl+scroll (or pinch) = zoom. Touch: one finger draws the box, two fingers move/zoom.
 - **Arrange lights:** select 2 or more lights → Selection panel → Row or Column, exact gap in metres, and order (keep, alternate types like Beam-Wash-Beam-Wash, or group by type).
+- **Group lights (like Canva):** select lights → Ctrl+G (or right-click → Group). A group always moves as one; a click on any light picks the whole group, Alt+click picks one light. Ctrl+Shift+G (or right-click → Ungroup) unlocks them. Right-click (long-press on phone/iPad) a light for: Group / Ungroup, Rename group, Arrange in row / column, Select only this light, Set DMX address, Delete.
 - **Nudge:** arrow keys move what's selected 0.1 m (Shift+arrow = 1 m).
 - **Number boxes:** type any value; ▾ shows common values.
 - **DMX on the plot:** double-click / double-tap a light to set its universe and address.

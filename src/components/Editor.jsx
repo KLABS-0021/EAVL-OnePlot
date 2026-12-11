@@ -39,6 +39,8 @@ export default function Editor({ initial, onClose }) {
   const [sel, setSelOne] = useState(null);
   const [multi, setMulti] = useState([]);
   const [playing, setPlaying] = useState(false);
+  const [menu, setMenu] = useState(null); // right-click / long-press menu { target, x, y }
+  const [arrangeFlash, setArrangeFlash] = useState(0);
   const [showTime, setShowTime] = useState(null);
   const [slBusy, setSlBusy] = useState('');
   const [logo] = useSetting('oneplot:logo', null);
@@ -400,6 +402,29 @@ export default function Editor({ initial, onClose }) {
     }
     commit();
   }
+  // ---------- Light groups (like Canva: grouped items always move together) ----------
+  const plotGroups = (lx.plotGroups || []).map((g) => ({
+    ...g,
+    members: g.members.filter((m) => (m.kind === 'fixture' ? fixtures.some((f) => f.key === m.id) : m.kind === 'truss' ? lx.trusses.some((t) => t.id === m.id) : false)),
+  })).filter((g) => g.members.length >= 2);
+  const groupFor = (t) => plotGroups.find((g) => g.members.some((m) => m.kind === t.kind && m.id === t.id));
+  function makeGroup(list) {
+    const members = list.filter((m) => m.kind === 'fixture' || m.kind === 'truss');
+    if (members.length < 2) return;
+    const id = newId('pg');
+    const key = (m) => m.kind + ':' + m.id;
+    const inNew = new Set(members.map(key));
+    setLx((l) => {
+      // a light belongs to one group only: take it out of any old group
+      const old = (l.plotGroups || []).map((g) => ({ ...g, members: g.members.filter((m) => !inNew.has(key(m))) })).filter((g) => g.members.length >= 2);
+      return { ...l, plotGroups: [...old, { id, name: `Group ${old.length + 1}`, members }] };
+    });
+    setSelOne(null); setMulti(members);
+  }
+  function ungroup(gid) { setLx((l) => ({ ...l, plotGroups: (l.plotGroups || []).filter((g) => g.id !== gid) })); }
+  function renameGroup(gid, name) { setLx((l) => ({ ...l, plotGroups: (l.plotGroups || []).map((g) => (g.id === gid ? { ...g, name: name.trim() || g.name } : g)) })); }
+  const selectedGroup = multi.length > 1 ? plotGroups.find((g) => g.members.length === multi.length && g.members.every((m) => multi.some((x) => x.kind === m.kind && x.id === m.id))) : null;
+
   // Arrow keys: nudge what is selected (0.1 m, Shift = 1 m). One undo step per press.
   function nudge(dx, dy) {
     const list = multi.length > 1 ? multi : sel && sel.kind !== 'cable' ? [sel] : [];
@@ -464,6 +489,11 @@ export default function Editor({ initial, onClose }) {
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
       else if (mod && e.key.toLowerCase() === 'a' && !typing && !dialog) { e.preventDefault(); selectAllInDept(); }
+      else if (mod && e.key.toLowerCase() === 'g' && !typing && !dialog) {
+        e.preventDefault();
+        if (e.shiftKey) { const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); }
+        else makeGroup(multi);
+      }
       else if (e.key.startsWith('Arrow') && !typing && !dialog && (sel || multi.length > 1)) {
         e.preventDefault();
         const st = e.shiftKey ? 1 : 0.1;
@@ -471,7 +501,7 @@ export default function Editor({ initial, onClose }) {
       }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
-      else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); }
+      else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -596,8 +626,32 @@ export default function Editor({ initial, onClose }) {
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn} showTime={showTime}
+            onContext={(target, x, y) => {
+              // keep the current selection if the light is part of it, otherwise select the light (or its group)
+              const inSel = multi.some((m) => m.kind === target.kind && m.id === target.id);
+              if (!inSel) { const g = groupFor(target); if (g) { setSelOne(null); setMulti(g.members); } else setSel(target); }
+              setMenu({ target, x, y });
+            }}
             selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
+          {menu && (
+            <PlotMenu
+              menu={menu}
+              group={groupFor(menu.target)}
+              selCount={multi.length > 1 ? multi.length : 1}
+              onClose={() => setMenu(null)}
+              actions={{
+                group: () => makeGroup(multi),
+                ungroup: (gid) => ungroup(gid),
+                rename: (gid, name) => renameGroup(gid, name),
+                arrange: () => { const g = groupFor(menu.target); if (g) { setSelOne(null); setMulti(g.members); } setArrangeFlash(Date.now()); },
+                only: () => setSel(menu.target),
+                dmx: () => { setSel({ kind: 'fixture', id: menu.target.id }); setAddrEdit({ key: menu.target.id, x: menu.x, y: menu.y }); },
+                remove: () => deleteSelected(),
+              }}
+              isFixture={menu.target.kind === 'fixture'}
+            />
+          )}
           {addrEdit && (() => {
             const f = fixtures.find((z) => z.key === addrEdit.key);
             const r = f && patch.res[f.key];
@@ -608,7 +662,7 @@ export default function Editor({ initial, onClose }) {
 
         <aside className="right">
           <div className="panel-title">{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</div>
-          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
         </aside>
       </div>
 
@@ -637,7 +691,9 @@ export default function Editor({ initial, onClose }) {
 }
 
 const KIND_NAMES = { item: ['venue item', 'venue items'], truss: ['truss', 'trusses'], fixture: ['light', 'lights'], sitem: ['sound item', 'sound items'], cable: ['cable run', 'cable runs'], wall: ['LED wall', 'LED walls'], screen: ['screen', 'screens'] };
-function MultiPanel({ multi, onDelete, onClear, onArrange }) {
+function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUngroup, onRename, flash }) {
+  const arrangeRef = useRef(null);
+  useEffect(() => { if (flash && arrangeRef.current) arrangeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [flash]);
   const counts = {};
   multi.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
   const [dir, setDir] = useState('h');
@@ -647,8 +703,15 @@ function MultiPanel({ multi, onDelete, onClear, onArrange }) {
     <div className="panel-body">
       <p className="multi-count"><b>{multi.length}</b> selected</p>
       <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {(KIND_NAMES[k] || [k, k])[n === 1 ? 0 : 1]}</li>)}</ul>
+      {group ? (
+        <div className="grp-box">
+          <label>Group name<input aria-label="Group name" key={group.id + group.name} defaultValue={group.name} onBlur={(e) => onRename(group.id, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+          <p className="hint small">🔗 Grouped: they always move together. Alt+click picks one light.</p>
+          <button className="btn small" onClick={() => onUngroup(group.id)}>Ungroup (Ctrl+Shift+G)</button>
+        </div>
+      ) : ((counts.fixture || 0) + (counts.truss || 0) >= 2 && <button className="btn small grp-make" onClick={onGroup}>🔗 Group these (Ctrl+G)</button>)}
       {(counts.fixture || 0) >= 2 && (
-        <div className="arrange">
+        <div className={'arrange' + (flash && Date.now() - flash < 2500 ? ' flash' : '')} ref={arrangeRef}>
           <h4>Arrange lights</h4>
           <div className="seg arrange-seg" role="group" aria-label="Direction">
             <button className={dir === 'h' ? 'on' : ''} onClick={() => setDir('h')}>Row ↔</button>
@@ -696,6 +759,42 @@ function AddrPopup({ f, r, clash, pos, onSave, onAuto, onClose }) {
         <button className="btn small" onClick={onClose}>Cancel</button>
         <button className="btn small primary" onClick={() => onSave(Number(u), Number(a))}>Save</button>
       </div>
+    </div>
+  );
+}
+
+// Right-click / long-press menu on a light.
+function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(group ? group.name : '');
+  const ref = useRef(null);
+  useEffect(() => {
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const t = setTimeout(() => document.addEventListener('pointerdown', close), 0);
+    return () => { clearTimeout(t); document.removeEventListener('pointerdown', close); };
+  }, [onClose]);
+  const left = Math.min(window.innerWidth - 240, menu.x + 4), top = Math.min(window.innerHeight - 300, menu.y + 4);
+  const run = (fn) => () => { fn(); onClose(); };
+  return (
+    <div className="ctx-menu" ref={ref} style={{ left, top }} role="menu" aria-label="Light menu">
+      {group && <div className="ctx-title">🔗 {group.name} · {group.members.length}</div>}
+      {renaming ? (
+        <div className="ctx-rename">
+          <input autoFocus aria-label="New group name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { actions.rename(group.id, name); onClose(); } if (e.key === 'Escape') onClose(); }} />
+          <button className="btn small primary" onClick={run(() => actions.rename(group.id, name))}>OK</button>
+        </div>
+      ) : (
+        <>
+          {!group && <button role="menuitem" disabled={selCount < 2} onClick={run(actions.group)}>🔗 Group selected<span>Ctrl+G</span></button>}
+          {group && <button role="menuitem" onClick={run(() => actions.ungroup(group.id))}>Ungroup<span>Ctrl+Shift+G</span></button>}
+          {group && <button role="menuitem" onClick={() => setRenaming(true)}>Rename group…</button>}
+          <button role="menuitem" disabled={!group && selCount < 2} onClick={run(actions.arrange)}>Arrange in row / column…</button>
+          <hr />
+          {group && <button role="menuitem" onClick={run(actions.only)}>Select only this {isFixture ? 'light' : 'truss'}<span>Alt+click</span></button>}
+          {isFixture && <button role="menuitem" onClick={run(actions.dmx)}>Set DMX address…<span>Double-click</span></button>}
+          <button role="menuitem" className="danger" onClick={run(actions.remove)}>Delete{selCount > 1 ? ` ${selCount}` : ''}<span>Del</span></button>
+        </>
+      )}
     </div>
   );
 }
