@@ -110,6 +110,7 @@ function PlotCanvas(props) {
     if (t.kind === 'sitem') return snd.items.find((i) => i.id === t.id);
     if (t.kind === 'wall') return led.walls.find((i) => i.id === t.id);
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
+    if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
     return lx.placed[t.id];
   }
 
@@ -119,14 +120,14 @@ function PlotCanvas(props) {
     // Right-click: menu for the light (or truss) under the pointer.
     if (e.button === 2) {
       action.current = null;
-      if (target && onContext && (target.kind === 'fixture' || target.kind === 'truss')) onContext(target, e.clientX, e.clientY);
+      if (target && onContext && target.kind !== 'aim' && target.kind !== 'cable') onContext(target, e.clientX, e.clientY);
       return;
     }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (longPress.current) { clearTimeout(longPress.current.t); longPress.current = null; }
     if (pointers.current.size === 2) { setBox(null); action.current = { type: 'pinch' }; return; }
     // Phone / iPad: long-press a light to open the same menu.
-    if (e.pointerType !== 'mouse' && target && onContext && (target.kind === 'fixture' || target.kind === 'truss')) {
+    if (e.pointerType !== 'mouse' && target && onContext && target.kind !== 'aim' && target.kind !== 'cable') {
       const cx = e.clientX, cy = e.clientY;
       longPress.current = { x: cx, y: cy, t: setTimeout(() => { longPress.current = null; action.current = null; onContext(target, cx, cy); }, 550) };
     }
@@ -176,7 +177,7 @@ function PlotCanvas(props) {
       action.current = { type: 'group', sx: p.x, sy: p.y, moved: false };
       return;
     }
-    if (target && target.kind === 'cable') { onSelect(target); action.current = null; return; }
+    if (target && (target.kind === 'cable' || target.kind === 'stage')) { onSelect(target); action.current = null; return; }
     if (target) {
       const o = posOf(target);
       onSelect(target);
@@ -193,6 +194,7 @@ function PlotCanvas(props) {
     const out = [];
     const all = !!selectAll;
     if (editVenue) project.items.forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
+    if (editVenue && seating && seating.manual) seating.units.forEach((u) => out.push({ kind: 'table', id: u.id, x: u.x, y: u.y }));
     if (editLx || all) {
       lx.trusses.forEach((t) => out.push({ kind: 'truss', id: t.id, x: t.dir === 'h' ? t.x + t.len / 2 : t.x, y: t.dir === 'h' ? t.y : t.y + t.len / 2 }));
       fixtures.filter((f) => f.placed).forEach((f) => out.push({ kind: 'fixture', id: f.key, x: f.placed.x, y: f.placed.y }));
@@ -298,9 +300,9 @@ function PlotCanvas(props) {
           <polygon points={poly.map((p) => p.join(',')).join(' ')} fill="#FBFCFD" stroke="#1B2430" strokeWidth={0.15} />
           <text x={v.width / 2} y={-0.6} fontSize={fs} textAnchor="middle" fill="#6B7685">{v.width} m</text>
           <text x={-0.6} y={v.length / 2} fontSize={fs} textAnchor="middle" fill="#6B7685" transform={`rotate(-90 ${-0.6} ${v.length / 2})`}>{v.length} m</text>
-          {st && (<g><rect x={st.x} y={st.y} width={st.w} height={st.h} fill="#F1F3F6" stroke="#1B2430" strokeWidth={0.08} /><text x={st.x + st.w / 2} y={st.h - 0.4} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">STAGE {st.w} × {st.h} m</text></g>)}
+          {st && (<g onPointerDown={(e) => (editVenue ? down(e, { kind: 'stage', id: 'stage' }) : null)} style={{ cursor: editVenue ? 'pointer' : 'default' }}><rect x={st.x} y={st.y} width={st.w} height={st.h} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} /><text x={st.x + st.w / 2} y={st.h - 0.4} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">STAGE {st.w} × {st.h} m</text></g>)}
           <text x={v.width / 2} y={(st ? st.h : 0) + 1.2} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">DOWNSTAGE</text>
-          <Seating seating={seating} />
+          <Seating seating={seating} isSel={isSel} editable={editVenue && seating && seating.manual} onDown={(e, id) => down(e, { kind: 'table', id })} />
           {project.items.map((it) => <Item key={it.id} it={it} fs={fs} editable={editVenue} onDown={(e) => (editVenue ? down(e, { kind: 'item', id: it.id }) : null)} />)}
         </g>
 
@@ -581,12 +583,33 @@ function Selection({ sel, project, lineW, viewW }) {
   return <rect x={it.x - b.w / 2 - 0.15} y={it.y - b.h / 2 - 0.15} width={b.w + 0.3} height={b.h + 0.3} fill="none" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${viewW / 150} ${viewW / 250}`} pointerEvents="none" />;
 }
 
-function Seating({ seating }) {
+function Seating({ seating, isSel = () => false, editable, onDown }) {
   if (!seating || !seating.units.length) return null;
-  const s = seating.size;
-  if (seating.kind === 'round' || seating.kind === 'high') return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <circle key={i} cx={u.x} cy={u.y} r={s / 2} />)}</g>;
-  if (seating.kind === 'chair') return <g fill="#C3CAD4">{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - s / 2} width={s} height={s} />)}</g>;
-  return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - seating.depth / 2} width={s} height={seating.depth} />)}</g>;
+  if (!seating.manual) {
+    const s = seating.size;
+    if (seating.kind === 'round' || seating.kind === 'high') return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <circle key={i} cx={u.x} cy={u.y} r={s / 2} />)}</g>;
+    if (seating.kind === 'chair') return <g fill="#C3CAD4">{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - s / 2} width={s} height={s} />)}</g>;
+    return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - seating.depth / 2} width={s} height={seating.depth} />)}</g>;
+  }
+  // Tables edited by hand: each one has its own size and turn, and can be clicked / dragged.
+  return (
+    <g>
+      {seating.units.map((u) => {
+        const on = isSel('table', u.id), s = u.size, k = seating.kind;
+        const stroke = on ? '#1F5FD6' : '#A9B2BF', sw = on ? 0.1 : 0.05;
+        let shape;
+        if (k === 'round' || k === 'high') shape = <circle r={s / 2} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />;
+        else if (k === 'chair') shape = <rect x={-s / 2} y={-s / 2} width={s} height={s} fill={on ? '#9DB8EA' : '#C3CAD4'} stroke={on ? stroke : 'none'} strokeWidth={sw} />;
+        else shape = <><rect x={-s / 2} y={-u.depth / 2} width={s} height={u.depth} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} /><path d={`M${-s / 2 + 0.15} ${u.depth / 2 + 0.25}H${s / 2 - 0.15}`} stroke="#C3CAD4" strokeWidth={0.18} /></>;
+        return (
+          <g key={u.id} transform={`translate(${u.x} ${u.y}) rotate(${u.rot || 0})`} onPointerDown={editable ? (e) => onDown(e, u.id) : undefined} style={{ cursor: editable ? 'grab' : 'default' }}>
+            {shape}
+            {k === 'round' && <text y={0.12} fontSize={0.34} textAnchor="middle" fill="#98A2B3" pointerEvents="none">{u.seats}</text>}
+          </g>
+        );
+      })}
+    </g>
+  );
 }
 
 function Item({ it, fs, editable, onDown }) {

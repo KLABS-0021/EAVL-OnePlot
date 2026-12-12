@@ -1,4 +1,4 @@
-# EAVL OnePlot — Steps 1–3 (shared base + LX + Sound basic)
+# EAVL OnePlot — one venue plot for Lighting, Sound and LED
 
 One venue plot for **lighting, sound and LED**. This is Step 1: the base the three
 departments will be built on.
@@ -58,7 +58,15 @@ Switch to **LED / Video** at the top.
 Tap **3D** at the top (next to the departments). The whole venue is built from your 2D layout: walls, ceiling, stage with steps and drape, tables, chairs and people, trusses and lights, speakers, mics, console, LED walls (with your content) and TVs.
 - **Move around (like SketchUp):** drag = orbit, right-drag / two fingers = pan, scroll / pinch = zoom. Double-click anything to fly to it.
 - **Cameras:** FOH, Stage, Guest, Top, Corner. **Walk:** eye height 1.6 m, W A S D / arrows (Shift = faster), drag to look; on-screen arrows on phone / iPad.
-- **Edit in 3D:** click to select (same selection as 2D), drag lights, speakers, LED walls, screens and SHOW LIGHT aim points.
+- **Edit in 3D:** click to select (same selection as 2D). Tools at the top left:
+  - **Move (M):** drag the item. Arrow keys nudge 0.1 m (Shift = 1 m). Grouped lights and multi-selections move together; lights on a truss ride with it.
+  - **Rotate (R):** drag the ring. Building items and trusses turn in 90° steps, LED walls / screens / tables 15°, speakers 5°.
+  - **Height (H):** drag the green arrow: stage, risers, truss trim, flown speakers, LED wall bottom edge. Lights hang under their truss.
+  - **Scale (S):** drag a handle: stage, risers, pillars, console / foyer areas, truss length (0.5 m steps), LED walls (whole panels), screens, tables.
+  - **Right-click / long-press** an item: the tools, Rotate 90°, Duplicate (Ctrl+D), Delete, plus Group / Arrange / DMX for lights. The same menu works in 2D.
+  - **Right panel → Position & size:** type exact X / Y, height, rotation and size for anything selected.
+- **Fit to screen:** opening a project, switching department, and switching 2D ↔ 3D always shows the whole room.
+- **Edit tables by hand** (Venue → Seating, or the 3D panel): copies the automatic tables so you can move, turn, resize, add, duplicate or delete each one and set its seats. Pax no longer rearranges them. "Back to automatic" puts the automatic layout back.
 - **Building settings (left panel):** wall and stage height, ceiling on/off, people on/off, carpet / wall / drape colours, SketchUp-style edges, haze amount for SHOW LIGHT.
 - **SHOW LIGHT in 3D:** haze beams and coloured spots on the floor and stage, with prisms, gobos and movement.
 - 3D stays loaded after the first time, so switching 2D ↔ 3D is instant. It only redraws when something changes.

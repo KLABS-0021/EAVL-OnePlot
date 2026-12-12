@@ -7,6 +7,7 @@ import { itemBox } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
 import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow } from '../model/showlight.js';
+import { riserHeight, wallElev } from '../model/transform.js';
 
 export const DEFAULT_3D = {
   wallH: 6, ceiling: true, stageH: 1.0,
@@ -85,7 +86,7 @@ export function floorAt(project, s, x, y) {
   for (const it of project.items) {
     if (it.type !== 'riser') continue;
     const b = itemBox(it);
-    if (Math.abs(x - it.x) <= b.w / 2 && Math.abs(y - it.y) <= b.h / 2) return 0.4;
+    if (Math.abs(x - it.x) <= b.w / 2 && Math.abs(y - it.y) <= b.h / 2) return riserHeight(it);
   }
   return 0;
 }
@@ -125,7 +126,7 @@ export function buildRoom(g, project, s) {
   if (st) {
     const deck = edges(box(st.w, s.stageH, st.h, s.stageColor), '#55595F');
     deck.position.set(st.x + st.w / 2, s.stageH / 2, st.y + st.h / 2);
-    g.add(deck);
+    g.add(tag(deck, 'stage', 'stage'));
     const skirt = new THREE.Mesh(new THREE.PlaneGeometry(st.w, s.stageH), mat('#0F1012'));
     skirt.position.set(st.x + st.w / 2, s.stageH / 2, st.y + st.h + 0.01);
     g.add(skirt);
@@ -154,8 +155,8 @@ export function buildRoom(g, project, s) {
     let o = null;
     switch (it.type) {
       case 'pillar': o = edges(box(b.w, s.wallH, b.h, '#D8D4CC')); o.position.set(it.x, s.wallH / 2, it.y); break;
-      case 'riser': o = edges(box(b.w, 0.4, b.h, '#3A3D44')); o.position.set(it.x, 0.2, it.y); break;
-      case 'door': { o = box(Math.max(b.w, 1.2), 2.2, 0.08, '#6B4F3A'); o.position.set(it.x, 1.1, it.y); o.rotation.y = -((it.rot || 0) * Math.PI) / 180; break; }
+      case 'riser': { const rh = riserHeight(it); o = edges(box(b.w, rh, b.h, '#3A3D44')); o.position.set(it.x, rh / 2, it.y); break; }
+      case 'door': { o = box(Math.max(it.w, 0.6), 2.2, 0.08, '#6B4F3A'); o.position.set(it.x, 1.1, it.y); o.rotation.y = -((it.rot || 0) * Math.PI) / 180; break; }
       case 'console': case 'foyer': { o = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat(it.type === 'console' ? '#3B4A63' : '#C9B98F')); o.rotation.x = -Math.PI / 2; o.position.set(it.x, 0.01, it.y); break; }
       case 'power13': case 'power3p': o = box(0.3, 0.3, 0.15, it.type === 'power3p' ? '#C4320A' : '#F2F2F2'); o.position.set(it.x, 0.4, it.y); break;
       case 'smoke': o = cyl(0.12, 0.12, 0.05, '#FFFFFF'); o.position.set(it.x, s.wallH - 0.03, it.y); break;
@@ -166,65 +167,99 @@ export function buildRoom(g, project, s) {
 }
 
 // ---------- Seating, tables and people (instanced = fast) ----------
-export function buildSeating(g, project, seating, s) {
+// Parts of one table / chair in its own space (centre at 0,0, not turned).
+function unitParts(seating, u) {
+  const kind = seating.kind, size = u.size ?? seating.size, depth = u.depth ?? seating.depth ?? size, n = u.seats ?? seating.seatsEach;
+  const tops = [], chairs = [], standing = [];
+  if (kind === 'round' || kind === 'high') {
+    tops.push([0, 0, size / 2, kind === 'high' ? 1.1 : 0.76, 'round']);
+    if (kind === 'round') { const R = size / 2 + 0.35; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; chairs.push([Math.cos(a) * R, Math.sin(a) * R, -a - Math.PI / 2]); } }
+    else for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; standing.push([Math.cos(a) * (size / 2 + 0.15), Math.sin(a) * (size / 2 + 0.15), -a - Math.PI / 2]); }
+  } else if (kind === 'chair') {
+    chairs.push([0, 0, Math.PI]);
+  } else {
+    tops.push([0, 0, size, 0.76, 'rect', depth]);
+    for (let i = 0; i < n; i++) chairs.push([-size / 2 + (size / Math.max(1, n)) * (i + 0.5), depth / 2 + 0.3, Math.PI]);
+  }
+  return { tops, chairs, standing };
+}
+const SEAT_GEO = (() => {
+  const chair = new THREE.BoxGeometry(0.45, 0.06, 0.45); chair.translate(0, 0.45, 0);
+  const back = new THREE.BoxGeometry(0.45, 0.5, 0.05); back.translate(0, 0.72, -0.2);
+  const legs = new THREE.BoxGeometry(0.4, 0.42, 0.4); legs.translate(0, 0.21, 0);
+  const round = new THREE.CylinderGeometry(1, 1, 1, 28); round.translate(0, -0.5, 0);
+  const rect = new THREE.BoxGeometry(1, 1, 1); rect.translate(0, -0.5, 0);
+  const body = new THREE.CylinderGeometry(0.17, 0.2, 0.62, 10); body.translate(0, 0.78, 0.04);
+  const head = new THREE.SphereGeometry(0.11, 12, 8); head.translate(0, 1.22, 0.04);
+  const all = { chair, back, legs, round, rect, body, head };
+  Object.values(all).forEach((g) => { g.userData.shared = true; });
+  return all;
+})();
+const PEOPLE = ['#2F3A4F', '#5A3E36', '#1F4E5A', '#6B5B3E', '#3E3550'];
+const CHAIR_C = '#C9A55B', CLOTH_C = '#F4F3EF', LEGS_O = { transparent: true, opacity: 0.35 };
+
+/** separate = ids of hand-edited tables to build as their own objects (selected ones, so they can be moved). */
+export function buildSeating(g, project, seating, s, separate = new Set()) {
   disposeGroup(g);
   if (!seating || !seating.units.length) return;
-  const size = seating.size, depth = seating.depth || size;
-  const chairs = [], tops = [], people = [];
-  const fill = project.info.pax ? Math.min(1, project.info.pax / Math.max(1, seating.units.length * seating.seatsEach)) : 0.8;
+  const manual = !!seating.manual;
+  const fill = manual ? 0.85 : project.info.pax ? Math.min(1, project.info.pax / Math.max(1, seating.units.length * seating.seatsEach)) : 0.8;
+  const L = { chairs: [], tops: [], people: [] }; // world lists: [x, z, yaw, extra..., tableId]
   let seatNo = 0;
-  const seat = (x, z, rot) => { chairs.push([x, z, rot]); seatNo += 1; if (s.people && ((seatNo * 7) % 10) / 10 < fill) people.push([x, z, rot]); };
-  seating.units.forEach((u) => {
-    if (seating.kind === 'round' || seating.kind === 'high') {
-      tops.push([u.x, u.y, size / 2, seating.kind === 'high' ? 1.1 : 0.76, 'round']);
-      if (seating.kind === 'round') {
-        const n = seating.seatsEach, R = size / 2 + 0.35;
-        for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; seat(u.x + Math.cos(a) * R, u.y + Math.sin(a) * R, -a - Math.PI / 2); }
-      } else if (s.people) { for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; people.push([u.x + Math.cos(a) * 0.55, u.y + Math.sin(a) * 0.55, -a - Math.PI / 2, true]); } }
-    } else if (seating.kind === 'chair') {
-      seat(u.x, u.y, Math.PI);
-    } else {
-      tops.push([u.x, u.y, size, 0.76, 'rect', depth]);
-      const n = seating.seatsEach;
-      for (let i = 0; i < n; i++) seat(u.x - size / 2 + (size / n) * (i + 0.5), u.y + depth / 2 + 0.3, Math.PI);
-    }
-  });
+  const seated = () => { seatNo += 1; return s.people && ((seatNo * 7) % 10) / 10 < fill; };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
-  const place = (mesh, list, y, fn) => { list.forEach((p, i) => { e.set(0, p[2] || 0, 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(p[0], y, p[1]), q, fn ? fn(p) : one); mesh.setMatrixAt(i, m4); }); mesh.instanceMatrix.needsUpdate = true; g.add(mesh); };
-  // chairs: seat + back in one geometry
-  const chairGeo = new THREE.BoxGeometry(0.45, 0.06, 0.45); chairGeo.translate(0, 0.45, 0);
-  const backGeo = new THREE.BoxGeometry(0.45, 0.5, 0.05); backGeo.translate(0, 0.72, -0.2);
-  const legsGeo = new THREE.BoxGeometry(0.4, 0.42, 0.4); legsGeo.translate(0, 0.21, 0);
-  place(new THREE.InstancedMesh(chairGeo, mat('#C9A55B'), chairs.length), chairs, 0);
-  place(new THREE.InstancedMesh(backGeo, mat('#C9A55B'), chairs.length), chairs, 0);
-  place(new THREE.InstancedMesh(legsGeo, mat('#8C8F96', { transparent: true, opacity: 0.35 }), chairs.length), chairs, 0);
+  seating.units.forEach((u, ui) => {
+    const P = unitParts(seating, u);
+    const id = u.id || null;
+    if (manual && id && separate.has(id)) {
+      // own object: table + chairs + people, so the 3D tools can move / turn / resize it
+      const o = new THREE.Group();
+      P.tops.forEach((t) => { const m = new THREE.Mesh(t[4] === 'round' ? SEAT_GEO.round : SEAT_GEO.rect, mat(CLOTH_C)); m.scale.set(t[4] === 'round' ? t[2] : t[2], t[3], t[4] === 'round' ? t[2] : t[5]); m.position.set(t[0], t[3], t[1]); o.add(m); });
+      P.chairs.forEach((c) => {
+        ['chair', 'back'].forEach((k) => { const m = new THREE.Mesh(SEAT_GEO[k], mat(CHAIR_C)); m.position.set(c[0], 0, c[1]); m.rotation.y = c[2]; o.add(m); });
+        const lg = new THREE.Mesh(SEAT_GEO.legs, mat('#8C8F96', LEGS_O)); lg.position.set(c[0], 0, c[1]); lg.rotation.y = c[2]; o.add(lg);
+        if (seated()) ['body', 'head'].forEach((k) => { const m = new THREE.Mesh(SEAT_GEO[k], mat(k === 'head' ? '#C99D7E' : PEOPLE[seatNo % PEOPLE.length])); m.position.set(c[0], 0, c[1]); m.rotation.y = c[2]; o.add(m); });
+      });
+      P.standing.forEach((c) => { if (!s.people) return; ['body', 'head'].forEach((k) => { const m = new THREE.Mesh(SEAT_GEO[k], mat(k === 'head' ? '#C99D7E' : PEOPLE[ui % PEOPLE.length])); m.position.set(c[0], 0.45, c[1]); m.rotation.y = c[2]; o.add(m); }); });
+      o.position.set(u.x, 0, u.y);
+      o.rotation.y = -((u.rot || 0) * Math.PI) / 180;
+      tag(o, 'table', id);
+      g.add(compact(o));
+      return;
+    }
+    const th = ((u.rot || 0) * Math.PI) / 180, cs = Math.cos(th), sn = Math.sin(th);
+    const W = (x, y) => [u.x + x * cs - y * sn, u.y + x * sn + y * cs];
+    P.tops.forEach((t) => { const [x, z] = W(t[0], t[1]); L.tops.push([x, z, -th, t[2], t[3], t[4], t[5], id]); });
+    P.chairs.forEach((c) => { const [x, z] = W(c[0], c[1]); L.chairs.push([x, z, c[2] - th, id]); if (seated()) L.people.push([x, z, c[2] - th, false, id]); });
+    if (s.people) P.standing.forEach((c) => { const [x, z] = W(c[0], c[1]); L.people.push([x, z, c[2] - th, true, id]); });
+  });
+  const ids = (list, k) => (manual ? list.map((p) => p[k]) : null);
+  const inst = (geo, material, list, at) => {
+    if (!list.length) return null;
+    const mesh = new THREE.InstancedMesh(geo, material, list.length);
+    list.forEach((p, i) => { at(p, i); mesh.setMatrixAt(i, m4); });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    g.add(mesh);
+    return mesh;
+  };
+  const chairAt = (p) => { e.set(0, p[2] || 0, 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(p[0], 0, p[1]), q, one); };
+  [['chair', CHAIR_C], ['back', CHAIR_C], ['legs', '#8C8F96']].forEach(([k, c]) => {
+    const m = inst(SEAT_GEO[k], mat(c, k === 'legs' ? LEGS_O : {}), L.chairs, chairAt);
+    if (m) m.userData.tableIds = ids(L.chairs, 3);
+  });
   // tables with white cloth
-  const roundT = tops.filter((t) => t[4] === 'round'), rectT = tops.filter((t) => t[4] === 'rect');
-  if (roundT.length) {
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 28); geo.translate(0, -0.5, 0);
-    const mesh = new THREE.InstancedMesh(geo, mat('#F4F3EF'), roundT.length);
-    roundT.forEach((t, i) => { m4.compose(new THREE.Vector3(t[0], t[3], t[1]), new THREE.Quaternion(), new THREE.Vector3(t[2], t[3], t[2])); mesh.setMatrixAt(i, m4); });
-    g.add(mesh);
-  }
-  if (rectT.length) {
-    const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, -0.5, 0);
-    const mesh = new THREE.InstancedMesh(geo, mat('#F4F3EF'), rectT.length);
-    rectT.forEach((t, i) => { m4.compose(new THREE.Vector3(t[0], t[3], t[1]), new THREE.Quaternion(), new THREE.Vector3(t[2], t[3], t[5])); mesh.setMatrixAt(i, m4); });
-    g.add(mesh);
-  }
+  const roundT = L.tops.filter((t) => t[5] === 'round'), rectT = L.tops.filter((t) => t[5] === 'rect');
+  const topAt = (t) => { e.set(0, t[2], 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(t[0], t[4], t[1]), q, t[5] === 'round' ? new THREE.Vector3(t[3], t[4], t[3]) : new THREE.Vector3(t[3], t[4], t[6])); };
+  const rm = inst(SEAT_GEO.round, mat(CLOTH_C), roundT, topAt); if (rm) rm.userData.tableIds = ids(roundT, 7);
+  const xm = inst(SEAT_GEO.rect, mat(CLOTH_C), rectT, topAt); if (xm) xm.userData.tableIds = ids(rectT, 7);
   // simple people (body + head), seated or standing
-  if (people.length) {
-    const body = new THREE.CylinderGeometry(0.17, 0.2, 0.62, 10); body.translate(0, 0.78, 0.04);
-    const head = new THREE.SphereGeometry(0.11, 12, 8); head.translate(0, 1.22, 0.04);
-    const colors = ['#2F3A4F', '#5A3E36', '#1F4E5A', '#6B5B3E', '#3E3550'];
-    const bm = new THREE.InstancedMesh(body, mat('#FFFFFF'), people.length);
-    const hm = new THREE.InstancedMesh(head, mat('#C99D7E'), people.length);
-    people.forEach((p, i) => {
-      e.set(0, p[2] || 0, 0); q.setFromEuler(e);
-      m4.compose(new THREE.Vector3(p[0], p[3] ? 0.45 : 0, p[1]), q, one);
-      bm.setMatrixAt(i, m4); hm.setMatrixAt(i, m4); bm.setColorAt(i, new THREE.Color(colors[i % colors.length]));
-    });
-    g.add(bm); g.add(hm);
+  if (L.people.length) {
+    const at = (p) => { e.set(0, p[2] || 0, 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(p[0], p[3] ? 0.45 : 0, p[1]), q, one); };
+    const bm = inst(SEAT_GEO.body, mat('#FFFFFF'), L.people, at);
+    L.people.forEach((p, i) => bm.setColorAt(i, new THREE.Color(PEOPLE[i % PEOPLE.length])));
+    const hm = inst(SEAT_GEO.head, mat('#C99D7E'), L.people, at);
+    bm.userData.tableIds = ids(L.people, 4); hm.userData.tableIds = ids(L.people, 4);
   }
 }
 
@@ -458,7 +493,7 @@ export function buildLed(g, project, ledLib, s) {
     const sp = wallSpec(w, ledLib);
     const W = sp.widthM || 1, H = sp.heightM || 1;
     const fy = floorAt(project, s, w.x, w.y);
-    const bottom = w.mount === 'flown' ? Math.max(fy + 1.5, 2) : fy;
+    const bottom = fy + wallElev(w);
     const o = new THREE.Group();
     const screenMat = tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#10131A', emissive: '#1B2340', emissiveIntensity: 0.5, roughness: 0.4 });
     screenMat.userData.own = true;
@@ -467,23 +502,23 @@ export function buildLed(g, project, ledLib, s) {
       const th = (curve * Math.PI) / 180, R = W / th;
       const geo = new THREE.CylinderGeometry(R, R, H, 32, 1, true, Math.PI - th / 2, th);
       const face = new THREE.Mesh(geo, screenMat); face.material.side = THREE.DoubleSide;
-      face.position.set(0, bottom + H / 2, R - 0.05);
+      face.position.set(0, H / 2, R - 0.05);
       o.add(face);
     } else {
-      const back = box(W, H, 0.09, '#0C0D10'); back.position.set(0, bottom + H / 2, -0.05); o.add(back);
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), screenMat); face.position.set(0, bottom + H / 2, 0.001); o.add(face);
+      const back = box(W, H, 0.09, '#0C0D10'); back.position.set(0, H / 2, -0.05); o.add(back);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), screenMat); face.position.set(0, H / 2, 0.001); o.add(face);
       // panel seams
       const lib = ledLib.find((l) => l.id === w.libId);
       if (lib && !tex) {
         const pw = lib.panelW / 1000, ph = lib.panelH / 1000;
         const pts = [];
-        for (let x = -W / 2; x <= W / 2 + 1e-6; x += pw) pts.push(new THREE.Vector3(x, bottom, 0.004), new THREE.Vector3(x, bottom + H, 0.004));
-        for (let y = 0; y <= H + 1e-6; y += ph) pts.push(new THREE.Vector3(-W / 2, bottom + y, 0.004), new THREE.Vector3(W / 2, bottom + y, 0.004));
+        for (let x = -W / 2; x <= W / 2 + 1e-6; x += pw) pts.push(new THREE.Vector3(x, 0, 0.004), new THREE.Vector3(x, H, 0.004));
+        for (let y = 0; y <= H + 1e-6; y += ph) pts.push(new THREE.Vector3(-W / 2, y, 0.004), new THREE.Vector3(W / 2, y, 0.004));
         o.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#2A3350' })));
       }
     }
-    if (w.mount !== 'flown' && bottom > fy + 0.01) { const leg = box(0.1, bottom - fy, 0.1, '#2B2D33'); leg.position.set(0, fy + (bottom - fy) / 2, -0.1); o.add(leg); }
-    o.position.set(w.x, 0, w.y);
+    if (w.mount !== 'flown' && bottom > fy + 0.01) { const leg = box(0.1, bottom - fy, 0.1, '#2B2D33'); leg.position.set(0, -(bottom - fy) / 2, -0.1); o.add(leg); }
+    o.position.set(w.x, bottom, w.y); // origin at the bottom edge: Height / Scale handles sit on the wall
     o.rotation.y = -((w.rot || 0) * Math.PI) / 180;
     g.add(tag(o, 'wall', w.id));
   }
@@ -506,3 +541,5 @@ export function buildLed(g, project, ledLib, s) {
 }
 
 export { disposeGroup };
+// Bottom edge of an LED wall in 3D (floor / stage / riser height + its own height above it).
+export function wallBottom(project, s, w) { return floorAt(project, s, w.x, w.y) + wallElev(w); }

@@ -123,7 +123,7 @@ input:focus, select:focus { outline: 2px solid var(--blue-bg); border-color: var
 /* ---------- Step 2: LX ---------- */
 .sep { width: 1px; height: 22px; background: var(--line); }
 .check { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
-.check input { width: 16px; height: 16px; accent-color: var(--blue); }
+.check input { width: 16px; height: 16px; accent-color: var(--blue); flex-shrink: 0; }
 .seg.mini { padding: 2px; }
 .seg.mini button { height: 26px; padding: 0 10px; font-size: 12px; }
 .chip.on { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); font-weight: 600; }
@@ -336,7 +336,9 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .view3d { position: absolute; inset: 0; background: #E9EDF2; }
 .view3d-canvas { position: absolute; inset: 0; touch-action: none; }
 .view3d-canvas canvas { display: block; width: 100%; height: 100%; }
-.v3-cams { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+.v3-overlay { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.v3-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%; flex-wrap: wrap; }
+.v3-cams { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
 .v3-cams .btn { box-shadow: 0 2px 6px rgba(16,24,40,.15); }
 .v3-help { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 12px; color: #3C4757; background: rgba(255,255,255,.85); border-radius: 6px; padding: 6px 10px; pointer-events: none; width: fit-content; max-width: calc(100% - 20px); }
 .v3-pad { position: absolute; right: 16px; bottom: 50px; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; }
@@ -348,6 +350,28 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .v3-sw.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }
 .v3-any { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
 .v3-any input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.v3-quality { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.9); border-radius: 8px; padding: 4px 8px; box-shadow: 0 2px 6px rgba(16,24,40,.15); }
+.v3-quality { pointer-events: auto; margin-left: auto; display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.9); border-radius: 8px; padding: 4px 8px; box-shadow: 0 2px 6px rgba(16,24,40,.15); }
 .v3-quality .seg button { padding: 4px 10px; font-size: 12px; }
 .v3-fps { font: 600 12px/1 ui-monospace, Menlo, monospace; color: #067647; min-width: 52px; }
+
+/* ---------- 3D tools (Move / Rotate / Height / Scale) ---------- */
+.v3-toolbox { display: flex; align-items: flex-start; gap: 8px; pointer-events: none; }
+.v3-tools { display: flex; flex-direction: column; gap: 2px; background: rgba(255,255,255,.95); border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px rgba(16,24,40,.18); pointer-events: auto; }
+.v3-tools button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 58px; min-height: 48px; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: #3C4757; font: 600 11px/1.1 inherit; cursor: pointer; padding: 6px 4px; }
+.v3-tools button:hover { background: #EEF2F7; }
+.v3-tools button.on { background: #1F5FD6; color: #fff; }
+.v3-live { max-width: 260px; font-size: 12px; color: #3C4757; background: rgba(255,255,255,.9); border-radius: 6px; padding: 6px 10px; box-shadow: 0 2px 6px rgba(16,24,40,.12); }
+.v3-live.on { background: #1B2430; color: #fff; font: 600 13px/1.3 ui-monospace, Menlo, monospace; }
+.ctx-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px 2px 4px; border-bottom: 1px solid #E4E7EC; margin-bottom: 4px; }
+.ctx-menu .ctx-tools button { justify-content: center; padding: 7px 4px; font-size: 12px; font-weight: 600; background: #F2F4F7; }
+.place-box { border-top: 1px solid #E4E7EC; padding-top: 6px; margin-top: 4px; }
+.tables-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed #C3CAD4; border-radius: 8px; margin: 2px 0 10px; }
+.tables-box.on { border: 1px solid #1F5FD6; background: #F3F7FE; }
+.tables-box .pair { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .v3-tools button { min-width: 50px; min-height: 44px; }
+  .v3-tools button span { font-size: 10px; }
+  .v3-live { max-width: 170px; }
+  .v3-cams .btn { padding: 4px 8px; font-size: 12px; }
+  .v3-help { font-size: 11px; }
+}

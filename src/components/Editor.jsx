@@ -4,7 +4,8 @@ import { useHistory } from '../store/useHistory.js';
 import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
-import { autoSeating } from '../model/seating.js';
+import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
+import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { itemType } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
@@ -43,7 +44,9 @@ export default function Editor({ initial, onClose }) {
   const [view, setView] = useState('2d');        // '2d' plan or '3d' model
   const [has3d, setHas3d] = useState(false);     // 3D stays loaded after the first time, so switching is instant
   const [cmd3d, setCmd3d] = useState(null);
-  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) setHas3d(true); setMenu(null); setAddrEdit(null); };
+  const [walk3d, setWalk3d] = useState(false);
+  // Switching 2D / 3D always shows the whole room.
+  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
   const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
   const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [sel, setSelOne] = useState(null);
@@ -65,7 +68,7 @@ export default function Editor({ initial, onClose }) {
   const first = useRef(true);
   const lx = project.lx;
 
-  const seating = useMemo(() => autoSeating(project), [project.venue, project.items, project.info.pax]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seating = useMemo(() => seatingFor(project), [project.venue, project.items, project.info.pax, project.tables]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixtures = useMemo(() => expandFixtures(lx, library), [lx, library]);
   const patch = useMemo(() => computePatch(fixtures, lx.addr), [fixtures, lx.addr]);
   const snd = project.sound;
@@ -87,39 +90,21 @@ export default function Editor({ initial, onClose }) {
           : sel.kind === 'cable' ? snd.cables.some((c) => c.id === sel.id)
             : sel.kind === 'wall' ? project.led.walls.some((w) => w.id === sel.id)
               : sel.kind === 'screen' ? project.led.screens.some((t) => t.id === sel.id)
+                : sel.kind === 'table' ? !!(project.tables && project.tables.list.some((u) => u.id === sel.id))
+                  : sel.kind === 'stage' ? !!(project.venue.stage && project.venue.stage.w)
             : !!lx.placed[sel.id];
     if (!exists) setSel(null);
   }, [project, sel, lx]);
 
   // ---------- LX actions ----------
   const setLx = (fn, record = true) => change((p) => ({ ...p, lx: fn(p.lx) }), record);
-  const snapToTruss = (x, y, trusses) => {
-    for (const t of trusses) {
-      if (t.dir === 'h' && Math.abs(y - t.y) < 0.6 && x >= t.x - 0.3 && x <= t.x + t.len + 0.3) return { x, y: t.y, pos: t.name };
-      if (t.dir === 'v' && Math.abs(x - t.x) < 0.6 && y >= t.y - 0.3 && y <= t.y + t.len + 0.3) return { x: t.x, y, pos: t.name };
-    }
-    return { x, y, pos: 'Floor' };
-  };
-
   const lxApi = {
     setAddr: (key, a) => setLx((l) => ({ ...l, addr: pinAndSet(expandFixtures(l, library), l.addr, key, a) })),
     clearAddr: (key) => setLx((l) => { const addr = { ...l.addr }; delete addr[key]; return { ...l, addr }; }),
     autoAll: () => setLx((l) => ({ ...l, addr: {} })),
     unplace: (key) => setLx((l) => { const placed = { ...l.placed }; delete placed[key]; return { ...l, placed }; }),
     rotateFixture: (key) => setLx((l) => ({ ...l, placed: { ...l.placed, [key]: { ...l.placed[key], rot: ((l.placed[key].rot || 0) + 90) % 360 } } })),
-    setTruss: (id, patch2) => setLx((l) => {
-      const t = l.trusses.find((x) => x.id === id);
-      const next = { ...t, ...patch2 };
-      const dx = r1(next.x - t.x), dy = r1(next.y - t.y);
-      const placed = {};
-      Object.entries(l.placed).forEach(([k, p]) => {
-        if (p.pos !== t.name) { placed[k] = p; return; }
-        let q = { ...p, pos: next.name, x: r1(p.x + dx), y: r1(p.y + dy) };
-        if (patch2.dir) q = next.dir === 'h' ? { ...q, x: r1(next.x + (p.y - t.y)), y: next.y } : { ...q, x: next.x, y: r1(next.y + (p.x - t.x)) };
-        placed[k] = q;
-      });
-      return { ...l, trusses: l.trusses.map((x) => (x.id === id ? next : x)), placed };
-    }),
+    setTruss: (id, patch2) => setLx((l) => setTrussModel(l, id, patch2)),
     removeTruss: (id) => setLx((l) => {
       const t = l.trusses.find((x) => x.id === id);
       const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, p.pos === t.name ? { ...p, pos: 'Floor' } : p]));
@@ -339,6 +324,7 @@ export default function Editor({ initial, onClose }) {
       return;
     }
     if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
+    else if (target.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } } : p), false);
     else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
     else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y } : t)) }), false);
     else if (target.kind === 'sitem') setSnd((sd) => ({ ...sd, items: sd.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
@@ -395,6 +381,7 @@ export default function Editor({ initial, onClose }) {
       cables: snd.cables.filter((c) => ids('cable').has(c.id)).map((c) => [c.id, c.points]),
       walls: project.led.walls.filter((w) => ids('wall').has(w.id)).map((w) => [w.id, w.x, w.y]),
       screens: project.led.screens.filter((t) => ids('screen').has(t.id)).map((t) => [t.id, t.x, t.y]),
+      tables: ((project.tables && project.tables.list) || []).filter((u) => ids('table').has(u.id)).map((u) => [u.id, u.x, u.y]),
       fxSel,
     };
   }
@@ -403,7 +390,7 @@ export default function Editor({ initial, onClose }) {
     if (!g) return;
     const at = (list) => new Map(list.map(([id, x, y]) => [id, { x: r1(x + dx), y: r1(y + dy) }]));
     const mv = (arr, m) => arr.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id) } : o));
-    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens);
+    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens), tables = at(g.tables || []);
     const cables = new Map(g.cables.map(([id, pts]) => [id, pts.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))]));
     change((p) => ({
       ...p,
@@ -411,6 +398,7 @@ export default function Editor({ initial, onClose }) {
       lx: { ...p.lx, trusses: mv(p.lx.trusses, trusses), placed: Object.fromEntries(Object.entries(p.lx.placed).map(([k, q]) => [k, fxs.has(k) ? { ...q, ...fxs.get(k) } : q])) },
       sound: { ...p.sound, items: mv(p.sound.items, sit), cables: p.sound.cables.map((c) => (cables.has(c.id) ? { ...c, points: cables.get(c.id) } : c)) },
       led: { ...p.led, walls: mv(p.led.walls, walls), screens: mv(p.led.screens, screens) },
+      ...(p.tables && tables.size ? { tables: { ...p.tables, list: mv(p.tables.list, tables) } } : {}),
     }), false);
   }
   function onGroupEnd() {
@@ -476,6 +464,7 @@ export default function Editor({ initial, onClose }) {
   function selectAllInDept() {
     const list = [];
     if (dept === 'all') project.items.forEach((i) => list.push({ kind: 'item', id: i.id }));
+    if (dept === 'all' && project.tables) project.tables.list.forEach((u) => list.push({ kind: 'table', id: u.id }));
     if (dept === 'all' || dept === 'lx') { lx.trusses.forEach((t) => list.push({ kind: 'truss', id: t.id })); fixtures.filter((f) => f.placed).forEach((f) => list.push({ kind: 'fixture', id: f.key })); }
     if (dept === 'all' || dept === 'sound') { snd.items.forEach((i) => list.push({ kind: 'sitem', id: i.id })); snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
     if (dept === 'all' || dept === 'led') { project.led.walls.forEach((w) => list.push({ kind: 'wall', id: w.id })); project.led.screens.forEach((t) => list.push({ kind: 'screen', id: t.id })); }
@@ -489,6 +478,7 @@ export default function Editor({ initial, onClose }) {
       lx: { ...p.lx, trusses: p.lx.trusses.filter((t) => !has('truss', t.id)), placed: Object.fromEntries(Object.entries(p.lx.placed).filter(([k]) => !has('fixture', k))) },
       sound: { ...p.sound, items: p.sound.items.filter((i) => !has('sitem', i.id)), cables: p.sound.cables.filter((c) => !has('cable', c.id)) },
       led: { ...p.led, walls: p.led.walls.filter((w) => !has('wall', w.id)), screens: p.led.screens.filter((t) => !has('screen', t.id)) },
+      ...(p.tables ? { tables: { ...p.tables, list: p.tables.list.filter((u) => !has('table', u.id)) } } : {}),
     }));
     setMulti([]);
   }
@@ -503,8 +493,34 @@ export default function Editor({ initial, onClose }) {
     if (sel.kind === 'cable') soundApi.removeCable(sel.id);
     if (sel.kind === 'wall') ledApi.removeWall(sel.id);
     if (sel.kind === 'screen') ledApi.removeScreen(sel.id);
+    if (sel.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } } : p));
+    if (sel.kind === 'stage') return; // the stage is changed in Venue, not deleted here
     setSel(null);
   }
+
+  // ---------- Exact numbers (right panel) and the 3D Move / Rotate / Height / Scale tools ----------
+  const numOpts = { ledLib, soundLib, fixtures };
+  function onSet(target, patch) {
+    if (!target) return;
+    change((p) => Object.entries(patch).reduce((pp, [field, value]) => setNumber(pp, target, field, value, numOpts), p));
+  }
+  function duplicateTarget(target) {
+    if (!target || !CAN_DUPLICATE.includes(target.kind)) return;
+    const res = duplicateOf(project, target);
+    change(() => res.project);
+    setSel(res.target);
+  }
+  function rotate90(target) {
+    const n = numbersOf(project, target, numOpts);
+    if (n && n.rot !== undefined) onSet(target, { rot: n.rot + 90 });
+  }
+  // Tables edited by hand
+  const tablesApi = {
+    manual: !!project.tables,
+    makeManual: () => change((p) => ({ ...p, tables: tablesFromAuto(p) })),
+    backToAuto: () => { change((p) => { const { tables, ...rest } = p; void tables; return rest; }); setSel(null); setMulti([]); },
+    add: () => { const t = newTable(project); change((p) => ({ ...p, tables: { ...p.tables, list: [...p.tables.list, t] } })); setSel({ kind: 'table', id: t.id }); },
+  };
 
   useEffect(() => {
     const onKey = (e) => {
@@ -518,7 +534,8 @@ export default function Editor({ initial, onClose }) {
         if (e.shiftKey) { const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); }
         else makeGroup(multi);
       }
-      else if (e.key.startsWith('Arrow') && view !== '3d' && !typing && !dialog && (sel || multi.length > 1)) {
+      else if (mod && e.key.toLowerCase() === 'd' && !typing && !dialog && sel) { e.preventDefault(); duplicateTarget(sel); }
+      else if (e.key.startsWith('Arrow') && !(view === '3d' && walk3d) && !typing && !dialog && (sel || multi.length > 1)) {
         e.preventDefault();
         const st = e.shiftKey ? 1 : 0.1;
         nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0);
@@ -547,6 +564,8 @@ export default function Editor({ initial, onClose }) {
 
   function switchDept(id) {
     setDept(id);
+    setFitSignal((n) => n + 1);
+    if (view === '3d') setCmd3d({ type: 'fit', instant: true, n: Date.now() });
     setVenueOpen(false);
     setMulti([]);
     setAddrEdit(null);
@@ -554,6 +573,13 @@ export default function Editor({ initial, onClose }) {
     setPlacing(null);
     setSel(null);
     setCableDraft(null);
+  }
+
+  // Right-click / long-press menu (2D and 3D): keep the selection if the item is in it, otherwise select it (or its group).
+  function openMenu(target, x, y, in3d) {
+    const inSel = multi.some((m) => m.kind === target.kind && m.id === target.id);
+    if (!inSel) { const g = groupFor(target); if (g) { setSelOne(null); setMulti(g.members); } else setSel(target); }
+    setMenu({ target, x, y, in3d });
   }
 
   const d = DEPARTMENTS.find((x) => x.id === dept);
@@ -642,13 +668,13 @@ export default function Editor({ initial, onClose }) {
             {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
-          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} />}
+          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} />}
           {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
-          {venueOpen && <VenuePanel project={project} change={change} seating={seating} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
+          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
           {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
@@ -656,6 +682,8 @@ export default function Editor({ initial, onClose }) {
           {has3d && (
             <View3D active={view === '3d'} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
+              onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
+              onContext={(target, x, y) => openMenu(target, x, y, true)}
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
@@ -667,12 +695,7 @@ export default function Editor({ initial, onClose }) {
             fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn} clock={clock} frozen={view === '3d'}
-            onContext={(target, x, y) => {
-              // keep the current selection if the light is part of it, otherwise select the light (or its group)
-              const inSel = multi.some((m) => m.kind === target.kind && m.id === target.id);
-              if (!inSel) { const g = groupFor(target); if (g) { setSelOne(null); setMulti(g.members); } else setSel(target); }
-              setMenu({ target, x, y });
-            }}
+            onContext={(target, x, y) => openMenu(target, x, y, false)}
             selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
           </div>
@@ -681,8 +704,12 @@ export default function Editor({ initial, onClose }) {
               menu={menu}
               group={groupFor(menu.target)}
               selCount={multi.length > 1 ? multi.length : 1}
+              nums={numbersOf(project, menu.target, numOpts)}
               onClose={() => setMenu(null)}
               actions={{
+                tool: (name) => setCmd3d({ type: 'tool', name, n: Date.now() }),
+                rotate90: () => rotate90(menu.target),
+                duplicate: () => duplicateTarget(menu.target),
                 group: () => makeGroup(multi),
                 ungroup: (gid) => ungroup(gid),
                 rename: (gid, name) => renameGroup(gid, name),
@@ -704,7 +731,7 @@ export default function Editor({ initial, onClose }) {
 
         {panels.right ? <aside className="right">
           <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
-          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} />}
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
         </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
@@ -808,8 +835,9 @@ function AddrPopup({ f, r, clash, pos, onSave, onAuto, onClose }) {
   );
 }
 
-// Right-click / long-press menu on a light.
-function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
+// Right-click / long-press menu on anything on the plot (2D and 3D).
+const KIND_LABEL = { fixture: 'light', truss: 'truss', item: 'item', sitem: 'sound item', wall: 'LED wall', screen: 'screen', table: 'table', stage: 'stage' };
+function PlotMenu({ menu, group, selCount, isFixture, nums, actions, onClose }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(group ? group.name : '');
   const ref = useRef(null);
@@ -818,10 +846,15 @@ function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
     const t = setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
     return () => { clearTimeout(t); document.removeEventListener('pointerdown', close, true); };
   }, [onClose]);
-  const left = Math.min(window.innerWidth - 240, menu.x + 4), top = Math.min(window.innerHeight - 300, menu.y + 4);
+  const kind = menu.target.kind;
+  const lxKind = kind === 'fixture' || kind === 'truss';
+  const single = selCount < 2 || !!group;
+  const left = Math.min(window.innerWidth - 240, menu.x + 4), top = Math.min(window.innerHeight - 380, menu.y + 4);
   const run = (fn) => () => { fn(); onClose(); };
+  const n = nums || {};
+  const tools = [['move', 'Move', n.x !== undefined], ['rotate', 'Rotate', n.rot !== undefined], ['height', 'Height', n.elev !== undefined], ['scale', 'Scale', n.w !== undefined || n.d !== undefined || n.tall !== undefined]];
   return (
-    <div className="ctx-menu" ref={ref} style={{ left, top }} role="menu" aria-label="Light menu">
+    <div className="ctx-menu" ref={ref} style={{ left, top }} role="menu" aria-label={`${KIND_LABEL[kind] || 'Item'} menu`}>
       {group && <div className="ctx-title">🔗 {group.name} · {group.members.length}</div>}
       {renaming ? (
         <div className="ctx-rename">
@@ -830,14 +863,21 @@ function PlotMenu({ menu, group, selCount, isFixture, actions, onClose }) {
         </div>
       ) : (
         <>
-          {!group && <button role="menuitem" disabled={selCount < 2} onClick={run(actions.group)}>🔗 Group selected<span>Ctrl+G</span></button>}
+          {menu.in3d && single && !group && (
+            <div className="ctx-tools" role="group" aria-label="3D tools">
+              {tools.filter((t) => t[2]).map(([id, label]) => <button key={id} role="menuitem" onClick={run(() => actions.tool(id))}>{label}</button>)}
+            </div>
+          )}
+          {lxKind && !group && <button role="menuitem" disabled={selCount < 2} onClick={run(actions.group)}>🔗 Group selected<span>Ctrl+G</span></button>}
           {group && <button role="menuitem" onClick={run(() => actions.ungroup(group.id))}>Ungroup<span>Ctrl+Shift+G</span></button>}
           {group && <button role="menuitem" onClick={() => setRenaming(true)}>Rename group…</button>}
-          <button role="menuitem" disabled={!group && selCount < 2} onClick={run(actions.arrange)}>Arrange in row / column…</button>
-          <hr />
+          {lxKind && <button role="menuitem" disabled={!group && selCount < 2} onClick={run(actions.arrange)}>Arrange in row / column…</button>}
+          {lxKind && <hr />}
           {group && <button role="menuitem" onClick={run(actions.only)}>Select only this {isFixture ? 'light' : 'truss'}<span>Alt+click</span></button>}
           {isFixture && <button role="menuitem" onClick={run(actions.dmx)}>Set DMX address…<span>Double-click</span></button>}
-          <button role="menuitem" className="danger" onClick={run(actions.remove)}>Delete{selCount > 1 ? ` ${selCount}` : ''}<span>Del</span></button>
+          {single && !group && n.rot !== undefined && <button role="menuitem" onClick={run(actions.rotate90)}>Rotate 90°</button>}
+          {single && !group && CAN_DUPLICATE.includes(kind) && <button role="menuitem" onClick={run(actions.duplicate)}>Duplicate<span>Ctrl+D</span></button>}
+          {kind !== 'stage' && <button role="menuitem" className="danger" onClick={run(actions.remove)}>Delete{selCount > 1 ? ` ${selCount}` : ''}<span>Del</span></button>}
         </>
       )}
     </div>

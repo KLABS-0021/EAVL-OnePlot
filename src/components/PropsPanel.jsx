@@ -10,21 +10,26 @@ import { MIC_TYPES, SOUND_KINDS, splAt } from '../model/sound.js';
 import { wallSpec, STRIP_SIDES, TV_USES, TV_MOUNTS, tvWidth } from '../model/led.js';
 import { WallFront } from './LedViews.jsx';
 import NumInput from './NumInput.jsx';
+import { numbersOf } from '../model/transform.js';
 
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 
-export default function PropsPanel({ project, change, sel, onSelect, seating, fixtures, patch, lxApi, soundLib = [], delays = {}, soundApi, ledLib = [], ledApi }) {
-  if (sel?.kind === 'wall') return <WallProps project={project} id={sel.id} ledLib={ledLib} ledApi={ledApi} onSelect={onSelect} />;
-  if (sel?.kind === 'screen') return <ScreenProps project={project} id={sel.id} ledApi={ledApi} onSelect={onSelect} />;
-  if (sel?.kind === 'sitem') return <SoundItemProps project={project} id={sel.id} soundLib={soundLib} delays={delays} soundApi={soundApi} onSelect={onSelect} />;
+export default function PropsPanel(props) {
+  const { project, change, sel, onSelect, seating, fixtures, patch, lxApi, soundLib = [], delays = {}, soundApi, ledLib = [], ledApi, onSet, numOpts, duplicate, tablesApi } = props;
+  const place = (skip) => (sel && onSet ? <PlaceFields project={project} target={sel} onSet={onSet} numOpts={numOpts || { ledLib, soundLib, fixtures }} skip={skip} /> : null);
+  if (sel?.kind === 'stage') return <StageProps place={place()} onSelect={onSelect} />;
+  if (sel?.kind === 'table') return <TableProps project={project} id={sel.id} place={place()} duplicate={() => duplicate(sel)} onDelete={() => { change((p) => ({ ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } })); onSelect(null); }} tablesApi={tablesApi} />;
+  if (sel?.kind === 'wall') return <WallProps project={project} id={sel.id} ledLib={ledLib} ledApi={ledApi} onSelect={onSelect} place={place()} />;
+  if (sel?.kind === 'screen') return <ScreenProps project={project} id={sel.id} ledApi={ledApi} onSelect={onSelect} place={place(['w'])} />;
+  if (sel?.kind === 'sitem') return <SoundItemProps project={project} id={sel.id} soundLib={soundLib} delays={delays} soundApi={soundApi} onSelect={onSelect} place={place(['rot'])} />;
   if (sel?.kind === 'cable') return <CableProps project={project} id={sel.id} soundApi={soundApi} onSelect={onSelect} />;
-  if (sel?.kind === 'item') return <ItemProps project={project} change={change} id={sel.id} onSelect={onSelect} />;
-  if (sel?.kind === 'truss') return <TrussProps project={project} id={sel.id} fixtures={fixtures} onSelect={onSelect} lxApi={lxApi} />;
-  if (sel?.kind === 'fixture') return <FixtureProps fixture={fixtures.find((f) => f.key === sel.id)} patch={patch} lxApi={lxApi} onSelect={onSelect} />;
+  if (sel?.kind === 'item') return <ItemProps project={project} change={change} id={sel.id} onSelect={onSelect} place={place()} />;
+  if (sel?.kind === 'truss') return <TrussProps project={project} id={sel.id} fixtures={fixtures} onSelect={onSelect} lxApi={lxApi} place={place()} />;
+  if (sel?.kind === 'fixture') return <FixtureProps fixture={fixtures.find((f) => f.key === sel.id)} patch={patch} lxApi={lxApi} onSelect={onSelect} place={place()} />;
   return <ProjectProps project={project} change={change} seating={seating} fixtures={fixtures} soundLib={soundLib} ledLib={ledLib} />;
 }
 
-function FixtureProps({ fixture: f, patch, lxApi, onSelect }) {
+function FixtureProps({ fixture: f, patch, lxApi, onSelect, place }) {
   if (!f) return null;
   const r = patch.res[f.key];
   const bad = patch.clash.has(f.key);
@@ -47,6 +52,7 @@ function FixtureProps({ fixture: f, patch, lxApi, onSelect }) {
         </div>
         {r.manual && <button className="linkbtn" onClick={() => lxApi.clearAddr(f.key)}>Back to automatic address</button>}
       </div>
+      {place}
       <div className="row2">
         <button className="btn" onClick={() => lxApi.rotateFixture(f.key)}>Rotate 90°</button>
         <button className="btn danger" onClick={() => { lxApi.unplace(f.key); onSelect(null); }}>Remove from plot</button>
@@ -56,7 +62,7 @@ function FixtureProps({ fixture: f, patch, lxApi, onSelect }) {
   );
 }
 
-function TrussProps({ project, id, fixtures, onSelect, lxApi }) {
+function TrussProps({ project, id, fixtures, onSelect, lxApi, place }) {
   const t = project.lx.trusses.find((x) => x.id === id);
   if (!t) return null;
   const on = fixtures.filter((f) => f.placed && f.placed.pos === t.name);
@@ -64,15 +70,7 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi }) {
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{t.dir === 'h' ? 'TRUSS' : 'BOOM / VERTICAL'}</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => lxApi.setTruss(t.id, { name: e.target.value })} /></label>
-      <label className="field">Length (m)<NumInput min="0.5" step="0.5" value={t.len} onChange={(e) => { const n = num(e.target.value); if (n && n >= 0.5) lxApi.setTruss(t.id, { len: n }); }} /></label>
-      <label className="field">Trim height (m)<NumInput aria-label="Trim height" min="0" max="30" step="0.1" presets={[4, 5, 6, 7, 8, 10, 12]} value={t.trim ?? 6} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { trim: n }); }} /></label>
-      <div className="field"><span>Position X / Y (m)</span>
-        <div className="pair">
-          <NumInput aria-label="X" step="0.1" value={t.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { x: n }); }} />
-          <span>/</span>
-          <NumInput aria-label="Y" step="0.1" value={t.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) lxApi.setTruss(t.id, { y: n }); }} />
-        </div>
-      </div>
+      {place}
       <div className="row2">
         <button className="btn" onClick={() => lxApi.setTruss(t.id, { dir: t.dir === 'h' ? 'v' : 'h' })}>Rotate 90°</button>
         <button className="btn danger" onClick={() => { lxApi.removeTruss(t.id); onSelect(null); }}>Delete</button>
@@ -84,37 +82,19 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi }) {
   );
 }
 
-function ItemProps({ project, change, id, onSelect }) {
+function ItemProps({ project, change, id, onSelect, place }) {
   const it = project.items.find((i) => i.id === id);
   if (!it) return null;
   const setItem = (patch) => change((p) => ({ ...p, items: p.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
   const t = itemType(it.type);
-  const resizable = ['area', 'rect', 'text', 'door'].includes(t.shape) && it.type !== 'pillar' && it.type !== 'power3p';
   const b = itemBox(it);
   return (
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{t.label.toUpperCase()}</span></div>
       <label className="field">{t.shape === 'text' ? 'Text' : 'Name (optional)'}<input value={it.name || ''} placeholder={t.label} onChange={(e) => setItem({ name: e.target.value })} /></label>
-      {resizable && (
-        <div className="field"><span>Size (m)</span>
-          <div className="pair">
-            <NumInput aria-label="Width" min="0.2" step="0.1" value={it.w} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ w: n }); }} />
-            <span>×</span>
-            <NumInput aria-label="Depth" min="0.2" step="0.1" value={it.h} onChange={(e) => { const n = num(e.target.value); if (n && n > 0) setItem({ h: n }); }} />
-          </div>
-        </div>
-      )}
-      <div className="field"><span>Position X / Y (m)</span>
-        <div className="pair">
-          <NumInput aria-label="X" step="0.1" value={it.x} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ x: n }); }} />
-          <span>/</span>
-          <NumInput aria-label="Y" step="0.1" value={it.y} onChange={(e) => { const n = num(e.target.value); if (n !== null) setItem({ y: n }); }} />
-        </div>
-      </div>
-      <div className="field"><span>Rotation</span>
-        <div className="pair"><span className="mono">{it.rot}°</span><button className="btn small" onClick={() => setItem({ rot: (it.rot + 90) % 360 })}>Rotate 90°</button></div>
-      </div>
+      {place}
       <p className="muted">Footprint {b.w} × {b.h} m</p>
+      <button className="btn" onClick={() => setItem({ rot: ((it.rot || 0) + 90) % 360 })}>Rotate 90°</button>
       <div className="row2">
         <button className="btn" onClick={() => { const copy = { ...it, id: 'i_' + Math.random().toString(36).slice(2, 9), x: it.x + 1, y: it.y + 1 }; change((p) => ({ ...p, items: [...p.items, copy] })); onSelect({ kind: 'item', id: copy.id }); }}>Duplicate</button>
         <button className="btn danger" onClick={() => { change((p) => ({ ...p, items: p.items.filter((i) => i.id !== id) })); onSelect(null); }}>Delete</button>
@@ -161,7 +141,7 @@ function ProjectProps({ project, change, seating, fixtures, soundLib, ledLib }) 
   );
 }
 
-function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect }) {
+function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect, place }) {
   const it = project.sound.items.find((i) => i.id === id);
   if (!it) return null;
   const set = (patch) => soundApi.set(id, patch);
@@ -176,10 +156,7 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect }) {
 
       {it.kind === 'speaker' && (
         <>
-          <div className="row2">
-            <label className="field">Mounting<select value={it.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="flown">Flown</option><option value="ground">Ground</option><option value="stand">Stand</option></select></label>
-            <label className="field">Height (m)<NumInput min="0" step="0.1" value={it.height ?? ''} onChange={(e) => set({ height: e.target.value === '' ? '' : Number(e.target.value) })} /></label>
-          </div>
+          <label className="field">Mounting<select value={it.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="flown">Flown</option><option value="ground">Ground</option><option value="stand">Stand</option></select></label>
           <div className="field"><span>Aim angle (0° = towards audience)</span>
             <div className="pair">
               <button className="btn small" onClick={() => set({ rot: ((it.rot || 0) + 15 + 540) % 360 - 180 })}>⟲ 15°</button>
@@ -200,6 +177,7 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect }) {
       {it.kind === 'stagebox' && <label className="field">Channels (in / out)<input value={it.channels || ''} onChange={(e) => set({ channels: e.target.value })} placeholder="e.g. 32 / 16" /></label>}
       {it.kind === 'amp' && <div className="row2"><label className="field">Power (W)<NumInput min="0" value={it.power ?? ''} onChange={(e) => set({ power: e.target.value })} /></label><label className="field">Weight (kg)<NumInput min="0" value={it.weight ?? ''} onChange={(e) => set({ weight: e.target.value })} /></label></div>}
 
+      {place}
       <div className="row2">
         <button className="btn" onClick={() => onSelect({ kind: 'sitem', id: soundApi.duplicate(id) })}>Duplicate</button>
         <button className="btn danger" onClick={() => { soundApi.remove(id); onSelect(null); }}>Delete</button>
@@ -222,7 +200,7 @@ function CableProps({ project, id, soundApi, onSelect }) {
   );
 }
 
-function WallProps({ project, id, ledLib, ledApi, onSelect }) {
+function WallProps({ project, id, ledLib, ledApi, onSelect, place }) {
   const w = project.led.walls.find((x) => x.id === id);
   if (!w) return null;
   const set = (patch) => ledApi.setWall(id, patch);
@@ -254,6 +232,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect }) {
         <label className="field">Curve (°)<NumInput min="0" max="180" step="5" value={w.curve || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 0 && n <= 180) set({ curve: n }); }} /></label>
         <label className="field">Mounting<select value={w.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="ground">Ground stack</option><option value="flown">Flown</option></select></label>
       </div>
+      {place}
       <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} /></div>
       <dl className="summary">
         <dt>Size</dt><dd><b>{s.widthM} × {s.heightM} m</b></dd>
@@ -272,7 +251,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect }) {
   );
 }
 
-function ScreenProps({ project, id, ledApi, onSelect }) {
+function ScreenProps({ project, id, ledApi, onSelect, place }) {
   const t = project.led.screens.find((x) => x.id === id);
   if (!t) return null;
   const set = (patch) => ledApi.setScreen(id, patch);
@@ -286,10 +265,88 @@ function ScreenProps({ project, id, ledApi, onSelect }) {
       </div>
       <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>
       <label className="field">Mounting<select value={t.mount} onChange={(e) => set({ mount: e.target.value })}>{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
+      {place}
       <div className="row2">
         <button className="btn" onClick={() => set({ rot: ((t.rot || 0) + 90) % 360 })}>Rotate 90°</button>
         <button className="btn danger" onClick={() => { ledApi.removeScreen(id); onSelect(null); }}>Delete</button>
       </div>
+    </div>
+  );
+}
+
+// Exact position, height, rotation and size for any item (the same numbers the 3D tools change).
+const ROT_PRESETS = { 90: [0, 90, 180, 270], 15: [0, 45, 90, 135, 180, 225, 270, 315], 5: [-90, -45, -30, -15, 0, 15, 30, 45, 90] };
+function PlaceFields({ project, target, onSet, numOpts, skip = [] }) {
+  const n = numbersOf(project, target, numOpts);
+  if (!n) return null;
+  const L = n.labels || {};
+  const has = (k) => n[k] !== undefined && !skip.includes(k);
+  const set = (k) => (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) onSet(target, { [k]: v }); };
+  const fmt = (v) => Math.round(v * 100) / 100;
+  return (
+    <div className="place-box" aria-label="Position and size">
+      <div className="section-title">POSITION & SIZE</div>
+      {has('x') && (
+        <div className="field"><span>{L.x ? `${L.x} / ${L.y}` : 'X / Y'} (m)</span>
+          <div className="pair">
+            <NumInput aria-label="X" step="0.1" value={fmt(n.x)} onChange={set('x')} />
+            <span>/</span>
+            <NumInput aria-label="Y" step="0.1" value={fmt(n.y)} onChange={set('y')} />
+          </div>
+        </div>
+      )}
+      {has('elev') && <label className="field">{L.elev || 'Height'} (m)<NumInput aria-label={L.elev || 'Height'} min="0" step="0.1" value={fmt(n.elev)} onChange={set('elev')} presets={target.kind === 'truss' ? [4, 5, 6, 7, 8, 10, 12] : target.kind === 'stage' ? [0.4, 0.6, 0.8, 1, 1.2, 1.5] : undefined} /></label>}
+      {n.hang !== undefined && n.hang !== null && <p className="muted small">Hangs at {fmt(n.hang)} m. Change the truss trim height to raise or lower it.</p>}
+      {n.elevNote && <p className="muted small">{n.elevNote}</p>}
+      {has('rot') && (
+        <div className="field"><span>{L.rot || 'Rotation'} (°){n.rotStep === 90 ? ' · 90° steps' : ''}</span>
+          <div className="pair">
+            <button className="btn small" aria-label="Turn left" onClick={() => onSet(target, { rot: n.rot - n.rotStep })}>⟲</button>
+            <NumInput aria-label={L.rot || 'Rotation'} step={n.rotStep} presets={ROT_PRESETS[n.rotStep]} value={n.rot} onChange={set('rot')} />
+            <button className="btn small" aria-label="Turn right" onClick={() => onSet(target, { rot: n.rot + n.rotStep })}>⟳</button>
+          </div>
+        </div>
+      )}
+      {(has('w') || has('d')) && (
+        <div className="field"><span>{has('d') ? `${L.w || 'Width'} × ${L.d || 'Depth'}` : L.w || 'Width'} (m){n.panels ? ' · whole panels' : ''}</span>
+          <div className="pair">
+            {has('w') && <NumInput aria-label={L.w || 'Width'} min={n.min.w} step={n.steps.w ? fmt(n.steps.w) : 0.1} value={fmt(n.w)} onChange={set('w')} />}
+            {has('d') && <><span>×</span><NumInput aria-label={L.d || 'Depth'} min={n.min.d} step={n.steps.d || 0.1} value={fmt(n.d)} onChange={set('d')} /></>}
+          </div>
+        </div>
+      )}
+      {has('tall') && <label className="field">{L.tall || 'Height'} (m){n.panels ? ' · whole panels' : ''}<NumInput aria-label={`${L.tall || 'Height'} of the item`} min={n.min.tall} step={fmt(n.steps.tall || 0.1)} value={fmt(n.tall)} onChange={set('tall')} /></label>}
+      {has('seats') && <label className="field">Seats<NumInput aria-label="Seats" min="0" max="30" presets={[6, 8, 10, 12]} value={n.seats} onChange={set('seats')} /></label>}
+    </div>
+  );
+}
+
+function StageProps({ place, onSelect }) {
+  return (
+    <div className="panel-body">
+      <div className="badge-row"><span className="badge">STAGE</span></div>
+      {place}
+      <p className="muted small">The stage sits against the top (upstage) wall, centred. In 3D, use Scale to drag its size and Height to raise it.</p>
+      <button className="btn" onClick={() => onSelect(null)}>Done</button>
+    </div>
+  );
+}
+
+function TableProps({ project, id, place, duplicate, onDelete, tablesApi }) {
+  const T = project.tables;
+  const u = T && T.list.find((x) => x.id === id);
+  if (!u) return null;
+  const name = { round: 'ROUND TABLE', high: 'HIGH TABLE', chair: 'CHAIR', desk: 'DESK' }[T.kind] || 'TABLE';
+  return (
+    <div className="panel-body">
+      <div className="badge-row"><span className="badge">{name}</span><span className="muted small" style={{ marginLeft: 8 }}>{T.list.length} in the room</span></div>
+      {place}
+      <div className="row2">
+        <button className="btn" onClick={duplicate}>Duplicate</button>
+        <button className="btn danger" onClick={onDelete}>Delete</button>
+      </div>
+      {tablesApi && <button className="btn small" onClick={tablesApi.add}>+ Add another table</button>}
+      <p className="muted small">Tables are edited by hand, so Pax no longer moves them. Venue → Seating → "Back to automatic" puts the automatic layout back.</p>
     </div>
   );
 }

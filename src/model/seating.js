@@ -79,3 +79,47 @@ export function autoSeating(project) {
     short: Math.max(0, pax - capacity),
   };
 }
+
+// ---------- Tables edited by hand ----------
+// project.tables = { kind, size, depth, seats, list: [{ id, x, y, rot, size?, depth?, seats? }] }
+// Once tables are edited by hand, Pax no longer moves them.
+const tid = () => 'tb_' + Math.random().toString(36).slice(2, 9);
+const r2 = (n) => Math.round(n * 100) / 100;
+
+export function tablesFromAuto(project) {
+  const s = autoSeating(project);
+  const lay = LAYOUTS[project.venue.seating] || LAYOUTS.banquet;
+  return {
+    kind: s.kind !== 'none' ? s.kind : lay.kind,
+    size: s.size || lay.size,
+    depth: s.depth || lay.depth || lay.size,
+    seats: s.seatsEach || lay.seats,
+    list: s.units.map((u) => ({ id: tid(), x: u.x, y: u.y, rot: 0 })),
+  };
+}
+
+export function manualSeating(project) {
+  const t = project.tables;
+  const units = t.list.map((u) => ({ id: u.id, x: u.x, y: u.y, rot: u.rot || 0, size: u.size ?? t.size, depth: u.depth ?? t.depth, seats: u.seats ?? t.seats }));
+  const seats = t.kind === 'high' ? 0 : units.reduce((a, u) => a + (Number(u.seats) || 0), 0);
+  return { manual: true, units, kind: t.kind, size: t.size, depth: t.depth, seatsEach: t.seats, placedSeats: seats, capacity: seats, fits: true, short: 0 };
+}
+
+// The seating the plot shows: hand-edited tables if there are any, otherwise the automatic layout.
+export function seatingFor(project) {
+  return project.tables && Array.isArray(project.tables.list) ? manualSeating(project) : autoSeating(project);
+}
+
+// A new table: next to the last one if there is room, otherwise in the middle of the audience area.
+export function newTable(project) {
+  const t = project.tables;
+  const lay = Object.values(LAYOUTS).find((l) => l.kind === t.kind) || LAYOUTS.banquet;
+  const v = project.venue, poly = roomPolygon(v), st = stageRect(v);
+  const free = (x, y) => pointInPolygon(x, y, poly) && !t.list.some((u) => Math.hypot(u.x - x, u.y - y) < Math.min(lay.dx, lay.dy) * 0.9);
+  const last = t.list[t.list.length - 1];
+  const tries = last ? [[last.x + lay.dx, last.y], [last.x - lay.dx, last.y], [last.x, last.y + lay.dy], [last.x, last.y - lay.dy]] : [];
+  const mid = [v.width / 2, ((st ? st.h : 0) + v.length) / 2];
+  for (let k = 0; k < 12; k++) tries.push([mid[0] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * lay.dx, mid[1]]);
+  const [x, y] = tries.find(([a, b]) => free(a, b)) || mid;
+  return { id: tid(), x: r2(x), y: r2(y), rot: 0 };
+}

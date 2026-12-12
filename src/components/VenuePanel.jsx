@@ -5,7 +5,7 @@ import NumInput from './NumInput.jsx';
 
 const num = (v, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null; };
 
-export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect }) {
+export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect, tablesApi }) {
   const v = project.venue;
   const setVenue = (patch) => change((p) => ({ ...p, venue: { ...p.venue, ...patch } }));
   const setNum = (key, min, max) => (e) => { const n = num(e.target.value, min, max); if (n !== null) setVenue({ [key]: n }); };
@@ -63,7 +63,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       )}
 
       <label className="field">Seating
-        <select value={v.seating} onChange={(e) => setVenue({ seating: e.target.value })}>
+        <select value={v.seating} disabled={!!tablesApi?.manual} onChange={(e) => setVenue({ seating: e.target.value })}>
           {SEATING.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </label>
@@ -72,6 +72,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
         <NumInput min="0" presets={[50, 100, 200, 300, 500, 800, 1000, 1500, 2000, 5000]} value={project.info.pax} onChange={(e) => { const n = parseInt(e.target.value, 10); change((p) => ({ ...p, info: { ...p.info, pax: Number.isFinite(n) && n >= 0 ? n : 0 } })); }} />
         <SeatNote seating={seating} layout={v.seating} pax={project.info.pax} />
       </label>
+      {tablesApi && v.seating !== 'none' && <TablesBox tablesApi={tablesApi} seating={seating} />}
 
       <label className="field">Add building item
         <select value={placing || ''} onChange={(e) => setPlacing(e.target.value || null)}>
@@ -94,8 +95,31 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
   );
 }
 
+export function TablesBox({ tablesApi, seating }) {
+  if (!tablesApi.manual) {
+    return (
+      <div className="tables-box">
+        <button className="btn small" onClick={tablesApi.makeManual} disabled={!seating.units.length}>✋ Edit tables by hand</button>
+        <p className="hint small">Copies the tables on the plan so you can move, turn, resize, add or delete each one. After that, Pax no longer rearranges them.</p>
+      </div>
+    );
+  }
+  const unit = { round: 'tables', chair: 'chairs', desk: 'desks', high: 'high tables' }[seating.kind] || 'tables';
+  return (
+    <div className="tables-box on">
+      <b>✋ Tables edited by hand</b>
+      <span className="muted small">{seating.units.length} {unit}{seating.placedSeats ? ` · ${seating.placedSeats} seats` : ''}. Click one to move it, or set its size and seats on the right.</span>
+      <div className="pair">
+        <button className="btn small primary" onClick={tablesApi.add}>+ Add table</button>
+        <button className="btn small" onClick={tablesApi.backToAuto}>Back to automatic</button>
+      </div>
+    </div>
+  );
+}
+
 function SeatNote({ seating, layout, pax }) {
   if (layout === 'none') return null;
+  if (seating.manual) return <span className="muted">Pax {pax || 0} · tables are set by hand{seating.placedSeats ? ` (${seating.placedSeats} seats)` : ''}.</span>;
   if (!pax) return <span className="muted">Type the pax to place seating.</span>;
   const unit = { round: 'tables', chair: 'chairs', desk: 'desks', high: 'high tables' }[seating.kind];
   if (seating.fits) return <span className="ok">✓ {seating.units.length} {unit} placed · room fits about {seating.capacity}</span>;

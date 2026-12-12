@@ -1,30 +1,51 @@
 // 3D view of the whole venue (built from the 2D layout).
 // Smooth by design: it only redraws when something changes, drags move just that item,
 // beams are reused, and Quality (Smooth / Best) sets the resolution.
+// Editing: click an item, then Move · Rotate · Height · Scale (handles on the item), right-click / long-press for the menu.
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildBeams, hideBeams, settings3d, floorAt } from '../three/build.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildBeams, hideBeams, settings3d, floorAt, wallBottom } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
-import { stageRect, roomPolygon, pointInPolygon } from '../model/project.js';
+import { roomPolygon, pointInPolygon } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
+import { numbersOf } from '../model/transform.js';
 
 const isTouch = () => typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 const getPref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+const snap = (n) => Math.round(n * 10) / 10;
+const fmt = (n) => (Math.round(n * 100) / 100).toString();
+const same = (a, b) => a && b && a.kind === b.kind && a.id === b.id;
+
+export const TOOLS = [['move', 'Move', 'M'], ['rotate', 'Rotate', 'R'], ['height', 'Height', 'H'], ['scale', 'Scale', 'S']];
+const toolOk = (tool, n) => !!n && (tool === 'move' ? n.x !== undefined : tool === 'rotate' ? n.rot !== undefined : tool === 'height' ? n.elev !== undefined : n.w !== undefined || n.d !== undefined || n.tall !== undefined);
+
+function ToolIcon({ id }) {
+  const p = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+  if (id === 'move') return <svg {...p}><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" /></svg>;
+  if (id === 'rotate') return <svg {...p}><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></svg>;
+  if (id === 'height') return <svg {...p}><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4M4 21h16" /></svg>;
+  return <svg {...p}><rect x="3" y="11" width="10" height="10" rx="1" /><path d="M13 11V3h8v8h-8M16 8l5-5M17 3h4v4" /></svg>;
+}
 
 export default function View3D(props) {
-  const { active, project, fixtures, seating, soundLib, ledLib, sel, multi = [], showLight, clock, cmd } = props;
+  const { active, project, fixtures, seating, soundLib, ledLib, sel, multi = [], showLight, clock, cmd, numOpts } = props;
   const wrap = useRef(null);
   const ctx = useRef(null);
   const [walk, setWalk] = useState(false);
   const [hint, setHint] = useState('');
+  const [tool, setTool] = useState('move');
+  const [live, setLive] = useState(''); // numbers shown while a tool is being dragged
   const [quality, setQuality] = useState(() => getPref('oneplot:3dquality', isTouch() ? 'smooth' : 'best'));
   const [fpsOn, setFpsOn] = useState(() => getPref('oneplot:fps', '0') === '1');
   const [fps, setFps] = useState(0);
   const s = settings3d(project);
   const latest = useRef(props);
   latest.current = props;
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
   const fpsRef = useRef(fpsOn);
   fpsRef.current = fpsOn;
   const dirty = () => { if (ctx.current) ctx.current.dirty = true; };
@@ -37,7 +58,7 @@ export default function View3D(props) {
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#E9EDF2');
-    const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 600);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 900);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true; controls.dampingFactor = 0.15;
     controls.screenSpacePanning = true;
@@ -49,8 +70,19 @@ export default function View3D(props) {
     scene.add(hemi, sun);
     const groups = {};
     ['room', 'seating', 'lx', 'sound', 'led', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
-    const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now() };
+    const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now(), ptrs: new Set() };
     controls.addEventListener('change', () => { c.dirty = true; });
+    // Move / Rotate / Height / Scale handles
+    const tc = new TransformControls(camera, renderer.domElement);
+    tc.setSize(isTouch() ? 1.25 : 0.95);
+    ['gizmo', 'picker'].forEach((k) => { const g = tc._gizmo && tc._gizmo[k] && tc._gizmo[k].rotate; if (g) g.children.filter((h) => h.name === 'E' || h.name === 'XYZE').forEach((h) => g.remove(h)); }); // turn around the vertical axis only
+    scene.add(tc.getHelper());
+    tc.addEventListener('change', () => { c.dirty = true; });
+    tc.addEventListener('dragging-changed', (e) => { controls.enabled = !e.value && !c.walk; });
+    tc.addEventListener('mouseDown', () => tcStart());
+    tc.addEventListener('objectChange', () => tcChange());
+    tc.addEventListener('mouseUp', () => tcEnd());
+    c.tc = tc;
     // screen position of a 3D point (used by the automatic tests)
     c.toScreen = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = renderer.domElement.getBoundingClientRect(); return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]; };
     window.__oneplot3d = c;
@@ -58,8 +90,8 @@ export default function View3D(props) {
     const resize = () => { const w = el.clientWidth || 800, h = el.clientHeight || 600; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); c.dirty = true; };
     c.resize = resize;
     const ro = new ResizeObserver(resize); ro.observe(el); resize();
-    preset('foh', true);
-    return () => { ro.disconnect(); cancelAnimationFrame(c.raf); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); ctx.current = null; };
+    fitView(true);
+    return () => { ro.disconnect(); cancelAnimationFrame(c.raf); tc.detach(); tc.dispose(); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); ctx.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -77,8 +109,10 @@ export default function View3D(props) {
   // ---------- rebuild parts only when their own data changes ----------
   const roomKey = JSON.stringify([project.venue, project.items, project.view3d]);
   const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name]), project.lx.trusses]);
+  // hand-edited tables that are selected are built as their own objects, so they can be moved / turned / resized
+  const tableSel = [...(sel && sel.kind === 'table' ? [sel.id] : []), ...multi.filter((m) => m.kind === 'table').map((m) => m.id)].join(',');
   useEffect(() => { const c = ctx.current; if (c) { buildRoom(c.groups.room, project, s); dirty(); } }, [roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const c = ctx.current; if (c) { buildSeating(c.groups.seating, project, seating, s); dirty(); } }, [seating, roomKey, project.info.pax]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { buildSeating(c.groups.seating, project, seating, s, new Set(tableSel ? tableSel.split(',') : [])); dirty(); } }, [seating, roomKey, project.info.pax, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildLx(c.groups.lx, project, fixtures, s); dirty(); } }, [lxKey, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildSound(c.groups.sound, project, soundLib, s); dirty(); } }, [project.sound, soundLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildLed(c.groups.led, project, ledLib, s); dirty(); } }, [project.led, ledLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -106,7 +140,7 @@ export default function View3D(props) {
     fixtures.forEach((f) => { if (f.placed && f.placed.pos !== 'Parking') { const h = hangHeight(f, project.lx.trusses); add(f.name, f.placed.x, h < 1 ? floorAt(project, s, f.placed.x, f.placed.y) + 1.0 : h - 1.0, f.placed.y, '#1F5FD6'); } });
     project.lx.trusses.forEach((t) => add(t.name, t.x + (t.dir === 'h' ? t.len / 2 : 0), (Number(t.trim) || 6) + 0.4, t.y + (t.dir === 'h' ? 0 : t.len / 2)));
     project.sound.items.filter((it) => it.kind === 'speaker' || it.kind === 'console').forEach((it) => add(it.name || (it.kind === 'console' ? 'FOH' : 'Speaker'), it.x, it.mount === 'flown' ? (Number(it.height) || 8) + 0.5 : 2.6, it.y, '#0E9384'));
-    project.led.walls.forEach((w) => { const sp = wallSpec(w, ledLib); add(`${w.name} · ${sp.widthM}×${sp.heightM} m`, w.x, (w.mount === 'flown' ? 2 : floorAt(project, s, w.x, w.y)) + (sp.heightM || 1) + 0.4, w.y, '#7A5AF8'); });
+    project.led.walls.forEach((w) => { const sp = wallSpec(w, ledLib); add(`${w.name} · ${sp.widthM}×${sp.heightM} m`, w.x, wallBottom(project, s, w) + (sp.heightM || 1) + 0.4, w.y, '#7A5AF8'); });
     dirty();
   }, [lxKey, project.sound, project.led, roomKey, s.labels]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -129,12 +163,96 @@ export default function View3D(props) {
     const c = ctx.current; if (!c) return;
     c.groups.sel.clear();
     const ids = new Set([...(sel ? [sel.kind + ':' + sel.id] : []), ...multi.map((m) => m.kind + ':' + m.id)]);
-    ['lx', 'sound', 'led', 'room'].forEach((k) => c.groups[k].children.forEach((o) => {
+    ['lx', 'sound', 'led', 'room', 'seating'].forEach((k) => c.groups[k].children.forEach((o) => {
       const p = o.userData.pick;
       if (p && ids.has(p.kind + ':' + p.id)) c.groups.sel.add(new THREE.BoxHelper(o, '#1F5FD6'));
     }));
     dirty();
-  }, [sel, multi, lxKey, project.sound, project.led, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, multi, lxKey, project.sound, project.led, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- the handles of the chosen tool, on the selected item ----------
+  const single = sel && !(multi.length > 1) ? sel : null;
+  const nums = single ? numbersOf(project, single, numOpts) : null;
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    const tc = c.tc;
+    const root = single && !walk && active ? findRoot(single) : null;
+    // Move = grab the item itself (no handles in the way); Rotate / Height / Scale use handles
+    if (!root || tool === 'move' || !toolOk(tool, nums)) { if (tc.object) tc.detach(); c.dirty = true; return; }
+    if (tc.object !== root) tc.attach(root);
+    tc.showX = true; tc.showY = true; tc.showZ = true;
+    tc.setTranslationSnap(null); tc.setRotationSnap(null); tc.setScaleSnap(null);
+    if (tool === 'height') { tc.setMode('translate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setTranslationSnap(0.05); }
+    else if (tool === 'rotate') { tc.setMode('rotate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setRotationSnap(THREE.MathUtils.degToRad(nums.rotStep || 15)); }
+    else { tc.setMode('scale'); tc.setSpace('local'); tc.showX = nums.w !== undefined; tc.showY = nums.tall !== undefined; tc.showZ = nums.d !== undefined; }
+    c.dirty = true;
+  }, [single && single.kind, single && single.id, tool, walk, active, lxKey, project.sound, project.led, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function tcStart() {
+    const c = ctx.current, P = latest.current, o = c.tc.object; if (!o) return;
+    const t = P.sel;
+    c.tcS = { t, o, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.clone(), n: numbersOf(P.project, t, P.numOpts), mode: toolRef.current, roots: rootsFor([t]).filter((r) => r.o !== o), result: null };
+  }
+  function tcChange() {
+    const c = ctx.current, S = c && c.tcS; if (!S) return;
+    const { o, n } = S;
+    if (S.mode === 'move') {
+      const dx = o.position.x - S.pos.x, dz = o.position.z - S.pos.z;
+      S.roots.forEach((r) => { r.o.position.x = r.start.x + dx; r.o.position.z = r.start.z + dz; });
+      setLive(`X ${fmt(n.x + dx)} · Y ${fmt(n.y + dz)} m`);
+    } else if (S.mode === 'height') {
+      let dy = o.position.y - S.pos.y;
+      if (n.elev + dy < 0) { dy = -n.elev; o.position.y = S.pos.y + dy; }
+      S.roots.forEach((r) => { r.o.position.y = r.start.y + dy; });
+      setLive(`${(n.labels && n.labels.elev) || 'Height'} ${fmt(n.elev + dy)} m`);
+    } else if (S.mode === 'rotate') {
+      const dq = o.quaternion.clone().multiply(S.quat.clone().invert());
+      let deg = THREE.MathUtils.radToDeg(2 * Math.atan2(dq.y, dq.w));
+      deg = ((deg + 540) % 360) - 180;
+      S.deg = deg;
+      const r = S.t.kind === 'sitem' ? n.rot + deg : n.rot - deg;
+      setLive(`Rotation ${Math.round(((r % 360) + 360) % 360)}°`);
+    } else if (S.mode === 'scale') {
+      const res = {};
+      [['x', 'w'], ['y', 'tall'], ['z', 'd']].forEach(([a, f]) => {
+        if (n[f] === undefined) return;
+        const base = n[f], step = n.steps[f] || 0.1, min = n.min[f] || step;
+        const m = base * (o.scale[a] / S.scale[a]);
+        const v = Math.max(min, base + Math.round((m - base) / step) * step);
+        o.scale[a] = S.scale[a] * (v / base);
+        res[f] = Math.round(v * 1000) / 1000;
+      });
+      if (n.uniform) { const k = o.scale.x / S.scale.x; o.scale.z = S.scale.z * k; if (S.t.kind === 'screen') o.scale.y = S.scale.y * k; }
+      S.result = res;
+      const L = n.labels || {};
+      setLive(Object.entries(res).map(([f, v]) => `${L[f] || { w: 'Width', d: 'Depth', tall: 'Height' }[f]} ${fmt(v)} m`).join(' · '));
+    }
+    c.groups.sel.children.forEach((h) => h.update && h.update());
+  }
+  function tcEnd() {
+    const c = ctx.current, S = c && c.tcS; if (!S) return;
+    c.tcS = null; setLive('');
+    const P = latest.current, { o, n, t } = S;
+    if (S.mode === 'move') {
+      const dx = o.position.x - S.pos.x, dz = o.position.z - S.pos.z;
+      if (Math.abs(dx) + Math.abs(dz) > 1e-6) { P.onMove(t, snap(n.x + dx), snap(n.y + dz)); P.onCommit(t); }
+    } else if (S.mode === 'height') {
+      const dy = o.position.y - S.pos.y;
+      if (Math.abs(dy) > 1e-6) P.onSet(t, { elev: Math.round((n.elev + dy) * 100) / 100 });
+    } else if (S.mode === 'rotate') {
+      if (S.deg) P.onSet(t, { rot: Math.round(t.kind === 'sitem' ? n.rot + S.deg : n.rot - S.deg) });
+    } else if (S.mode === 'scale' && S.result) P.onSet(t, S.result);
+    resetLater([{ o, start: S.pos, quat: S.quat, scale: S.scale }, ...S.roots]);
+  }
+  // If nothing changed in the layout (e.g. snapped back to the same value), put the item back where it was.
+  function resetLater(list) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const c = ctx.current; if (!c) return;
+      list.forEach((r) => { if (!r.o.parent) return; r.o.position.copy(r.start); if (r.quat) r.o.quaternion.copy(r.quat); if (r.scale) r.o.scale.copy(r.scale); });
+      c.groups.sel.children.forEach((h) => h.update && h.update());
+      c.dirty = true;
+    }));
+  }
 
   // ---------- render loop: runs while 3D is on screen, but only draws when something changed ----------
   useEffect(() => {
@@ -184,10 +302,36 @@ export default function View3D(props) {
     c.dirty = true;
   }
 
-  // ---------- camera presets / commands ----------
+  // ---------- camera: fit the whole room, presets, walk ----------
+  function moveCamera(pos, target, instant) {
+    const c = ctx.current; if (!c) return;
+    if (instant || !latest.current.active) { c.fly = null; c.camera.position.copy(pos); c.controls.target.copy(target); c.controls.update(); c.dirty = true; return; }
+    c.fly = { t0: performance.now(), p0: c.camera.position.clone(), p1: pos, t0v: c.controls.target.clone(), t1: target };
+  }
+  // The whole room on screen, seen from behind the audience and a little above.
+  function fitView(instant) {
+    const c = ctx.current; if (!c) return;
+    if (c.walk) setWalkMode(false);
+    c.resize();
+    const p = latest.current.project, v = p.venue, s3 = settings3d(p);
+    const target = new THREE.Vector3(v.width / 2, s3.wallH * 0.2, v.length / 2);
+    const el = 0.62;
+    const dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
+    const corners = [];
+    [0, v.width].forEach((x) => [0, s3.wallH].forEach((y) => [0, v.length].forEach((z) => corners.push(new THREE.Vector3(x, y, z)))));
+    const cam = c.camera.clone();
+    const fits = (d) => {
+      cam.position.copy(target).addScaledVector(dir, d); cam.lookAt(target); cam.updateMatrixWorld(true);
+      return corners.every((k) => { const q = k.clone().project(cam); return q.z < 1 && Math.abs(q.x) <= 0.92 && Math.abs(q.y) <= 0.86; });
+    };
+    let lo = 1, hi = 800;
+    for (let i = 0; i < 32; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+    moveCamera(target.clone().addScaledVector(dir, hi), target, instant);
+  }
   function preset(name, instant) {
     const c = ctx.current; if (!c) return;
-    const p = latest.current.project, v = p.venue, st = stageRect(v), s3 = settings3d(p);
+    const p = latest.current.project, v = p.venue, s3 = settings3d(p);
+    const st = v.stage && v.stage.w ? { h: v.stage.d } : null;
     const cx = v.width / 2;
     const views = {
       foh: { pos: [cx, 4.5, v.length + 4], target: [cx, 1.5, st ? st.h : 3] },
@@ -198,12 +342,12 @@ export default function View3D(props) {
     };
     const vw = views[name] || views.foh;
     if (c.walk) setWalkMode(false);
-    if (instant || !latest.current.active) { c.camera.position.set(...vw.pos); c.controls.target.set(...vw.target); c.controls.update(); c.dirty = true; return; }
-    c.fly = { t0: performance.now(), p0: c.camera.position.clone(), p1: new THREE.Vector3(...vw.pos), t0v: c.controls.target.clone(), t1: new THREE.Vector3(...vw.target) };
+    moveCamera(new THREE.Vector3(...vw.pos), new THREE.Vector3(...vw.target), instant);
   }
   function setWalkMode(on) {
     const c = ctx.current; if (!c) return;
     c.walk = on; c.controls.enabled = !on; setWalk(on);
+    if (latest.current.onWalk) latest.current.onWalk(on);
     if (on) {
       const p = latest.current.project;
       const pos = c.camera.position.clone();
@@ -223,52 +367,94 @@ export default function View3D(props) {
     if (!cmd) return;
     if (cmd.type === 'preset') preset(cmd.name);
     if (cmd.type === 'walk') setWalkMode(!ctx.current?.walk);
-    if (cmd.type === 'fit') preset('corner');
+    if (cmd.type === 'fit') fitView(!!cmd.instant);
+    if (cmd.type === 'tool') setTool(cmd.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmd]);
 
-  // keys for walk mode
+  // keys: walk mode, and M / R / H / S for the tools
   useEffect(() => {
     if (!active) return undefined;
     const typing = (e) => /input|textarea|select/i.test(e.target.tagName);
     const k = (e) => e.key.toLowerCase();
-    const dn = (e) => { const c = ctx.current; if (!c || typing(e)) return; c.keys[k(e)] = true; if (e.key === 'Escape' && c.walk) setWalkMode(false); if (c.walk && e.key.startsWith('Arrow')) e.preventDefault(); };
+    const dn = (e) => {
+      const c = ctx.current; if (!c || typing(e)) return;
+      c.keys[k(e)] = true;
+      if (e.key === 'Escape' && c.walk) setWalkMode(false);
+      if (c.walk && e.key.startsWith('Arrow')) e.preventDefault();
+      if (!c.walk && !e.ctrlKey && !e.metaKey && !e.altKey) { const t = TOOLS.find((x) => x[2].toLowerCase() === k(e)); if (t) setTool(t[0]); }
+    };
     const up = (e) => { const c = ctx.current; if (c) c.keys[k(e)] = false; };
     const blur = () => { const c = ctx.current; if (c) c.keys = {}; };
     window.addEventListener('keydown', dn); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---------- picking, dragging, fly-to ----------
-  const ray = useRef(new THREE.Raycaster());
-  function pick(e) {
+  // ---------- picking, dragging, menu, fly-to ----------
+  const ray = useRef(null);
+  if (!ray.current) { ray.current = new THREE.Raycaster(); ray.current.params.Line.threshold = 0.04; } // thin truss lines only catch clicks right on them
+  function setRay(e) {
     const c = ctx.current; const r = c.renderer.domElement.getBoundingClientRect();
-    const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    ray.current.setFromCamera(m, c.camera);
-    const hits = ray.current.intersectObjects([c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room], true);
-    const hit = hits.find((h) => h.object.userData.pick && h.object.visible);
-    return { hit, ray: ray.current.ray.clone(), any: hits[0] };
+    ray.current.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), c.camera);
+    return ray.current.ray.clone();
+  }
+  function pick(e) {
+    const c = ctx.current;
+    const rayObj = setRay(e);
+    const list = [c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
+    if (latest.current.seating && latest.current.seating.manual) list.push(c.groups.seating);
+    const hits = ray.current.intersectObjects(list, true);
+    for (const h of hits) {
+      if (!h.object.visible) continue;
+      if (h.object.userData.pick) return { hit: h, t: h.object.userData.pick, ray: rayObj, any: hits[0] };
+      const ids = h.object.userData.tableIds;
+      if (ids && h.instanceId !== undefined && ids[h.instanceId]) return { hit: h, t: { kind: 'table', id: ids[h.instanceId] }, ray: rayObj, any: hits[0] };
+    }
+    return { hit: null, t: null, ray: rayObj, any: hits[0] };
   }
   const planeHit = (rayObj, y) => { const pt = new THREE.Vector3(); return rayObj.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), pt) ? pt : null; };
-  function rootOf(obj) { let o = obj; while (o.parent && o.parent.userData.pick && o.parent.userData.pick.id === obj.userData.pick.id) o = o.parent; return o; }
+  function findRoot(t) {
+    const c = ctx.current; if (!c || !t) return null;
+    for (const k of ['lx', 'sound', 'led', 'room', 'seating']) for (const o of c.groups[k].children) { const p = o.userData.pick; if (p && p.kind === t.kind && p.id === t.id) return o; }
+    return null;
+  }
+  // lights riding on a truss move with it
+  function rootsFor(list) {
+    const P = latest.current;
+    const names = list.filter((m) => m.kind === 'truss').map((m) => (P.project.lx.trusses.find((t) => t.id === m.id) || {}).name).filter(Boolean);
+    const inList = new Set(list.filter((m) => m.kind === 'fixture').map((m) => m.id));
+    const riders = P.fixtures.filter((f) => f.placed && names.includes(f.placed.pos) && !inList.has(f.key)).map((f) => ({ kind: 'fixture', id: f.key }));
+    return [...list, ...riders].map(findRoot).filter(Boolean).map((o) => ({ o, start: o.position.clone() }));
+  }
   function posOf(t) {
-    const p = latest.current.project;
-    if (t.kind === 'fixture') { const f = latest.current.fixtures.find((z) => z.key === t.id); return f && f.placed ? { x: f.placed.x, y: f.placed.y } : null; }
+    const P = latest.current, p = P.project;
+    if (t.kind === 'fixture') { const f = P.fixtures.find((z) => z.key === t.id); return f && f.placed ? { x: f.placed.x, y: f.placed.y } : null; }
     if (t.kind === 'sitem') { const it = p.sound.items.find((z) => z.id === t.id); return it ? { x: it.x, y: it.y } : null; }
     if (t.kind === 'wall') { const w = p.led.walls.find((z) => z.id === t.id); return w ? { x: w.x, y: w.y } : null; }
     if (t.kind === 'screen') { const w = p.led.screens.find((z) => z.id === t.id); return w ? { x: w.x, y: w.y } : null; }
     if (t.kind === 'truss') { const w = p.lx.trusses.find((z) => z.id === t.id); return w ? { x: w.x, y: w.y } : null; }
     if (t.kind === 'item') { const it = p.items.find((z) => z.id === t.id); return it ? { x: it.x, y: it.y } : null; }
+    if (t.kind === 'table') { const u = P.seating && P.seating.units.find((z) => z.id === t.id); return u ? { x: u.x, y: u.y } : null; }
     if (t.kind === 'aim') return { x: 0, y: 0 };
     return null;
   }
+  function cancelDrag() {
+    const c = ctx.current; if (!c || !c.drag) return;
+    (c.drag.roots || []).forEach((r) => r.o.position.copy(r.start));
+    c.drag = null; c.controls.enabled = !c.walk; c.dirty = true;
+  }
+  function clearLongPress() { const c = ctx.current; if (c && c.lp) { clearTimeout(c.lp.timer); c.lp = null; } }
+
   function onDown(e) {
     const c = ctx.current; if (!c) return;
+    c.ptrs.add(e.pointerId);
+    if (c.ptrs.size > 1) { clearLongPress(); cancelDrag(); c.down = null; return; } // two fingers = pan / zoom
     if (c.walk) { c.look = { x: e.clientX, y: e.clientY }; return; }
+    if (e.button === 2) { c.rdown = { x: e.clientX, y: e.clientY }; return; }
     if (e.button !== 0) return;
-    const { hit, ray: r } = pick(e);
-    if (!hit) { c.down = { x: e.clientX, y: e.clientY, empty: true }; return; }
-    const t = hit.object.userData.pick;
+    if (c.tc.dragging || c.tc.axis) return; // using the handles
+    const { hit, t, ray: r } = pick(e);
+    if (!t) { c.down = { x: e.clientX, y: e.clientY, empty: true }; return; }
     const P = latest.current;
     // Shift+click: add to / take out of the selection
     if (e.shiftKey && t.kind !== 'aim' && P.onMulti) {
@@ -279,19 +465,31 @@ export default function View3D(props) {
       c.down = null;
       return;
     }
-    const o = posOf(t);
+    // what to select / move: the item, its light group, or the whole selection it belongs to
+    let list = null;
+    if (t.kind !== 'aim') {
+      const grp = !e.altKey && P.groupFor ? P.groupFor(t) : null;
+      const inMulti = (P.multi || []).some((m) => same(m, t));
+      if (grp && grp.members.length > 1) { list = grp.members; if (!(inMulti && P.multi.length === list.length)) P.onMulti(list); }
+      else if (inMulti && P.multi.length > 1 && !e.altKey) list = P.multi;
+      else P.onSelect(t);
+    }
     c.down = { x: e.clientX, y: e.clientY, t };
-    if (!o) return;
-    const inMulti = (P.multi || []).some((m) => m.kind === t.kind && m.id === t.id);
-    if (t.kind !== 'aim' && !inMulti) P.onSelect(t);
+    // phone / iPad: hold for the menu
+    if (e.pointerType !== 'mouse' && t.kind !== 'aim' && P.onContext) {
+      const cx = e.clientX, cy = e.clientY;
+      c.lp = { x: cx, y: cy, timer: setTimeout(() => { c.lp = null; cancelDrag(); c.down = null; latest.current.onContext(t, cx, cy); }, 550) };
+    }
+    if (toolRef.current !== 'move' && t.kind !== 'aim') return; // other tools: a click selects, the handles do the change
+    if (!list && !posOf(t)) return; // e.g. the stage: it stays against the wall
     const p0 = planeHit(r, hit.point.y);
     if (!p0) return;
-    const root = rootOf(hit.object);
-    c.drag = { t, planeY: hit.point.y, root, start: root.position.clone(), o, off: t.kind === 'aim' ? { x: 0, y: 0 } : { x: o.x - p0.x, y: o.y - p0.z }, moved: false, last: null };
+    c.drag = { t, list: list || [t], group: !!list, planeY: hit.point.y, p0, o: posOf(t), moved: false, last: null, roots: null };
     c.controls.enabled = false;
   }
   function onMoveEv(e) {
     const c = ctx.current; if (!c) return;
+    if (c.lp && Math.hypot(e.clientX - c.lp.x, e.clientY - c.lp.y) > 8) clearLongPress();
     if (c.walk && c.look) {
       const dx = e.clientX - c.look.x, dy = e.clientY - c.look.y; c.look = { x: e.clientX, y: e.clientY };
       const eul = new THREE.Euler().setFromQuaternion(c.camera.quaternion, 'YXZ');
@@ -299,60 +497,104 @@ export default function View3D(props) {
       c.camera.quaternion.setFromEuler(eul); c.dirty = true;
       return;
     }
-    if (!c.drag) return;
-    if (!c.drag.moved && c.down && Math.hypot(e.clientX - c.down.x, e.clientY - c.down.y) < 4) return;
-    const { ray: r } = pick(e);
-    const p = planeHit(r, c.drag.planeY);
+    const d = c.drag; if (!d) return;
+    if (!d.moved && c.down && Math.hypot(e.clientX - c.down.x, e.clientY - c.down.y) < 4) return;
+    const p = planeHit(setRay(e), d.planeY);
     if (!p) return;
-    const snap = (n) => Math.round(n * 10) / 10;
-    const x = snap(p.x + c.drag.off.x), y = snap(p.z + c.drag.off.y);
-    c.drag.moved = true; c.drag.last = { x, y };
-    if (c.drag.t.kind === 'aim') { latest.current.onMove(c.drag.t, x, y); return; }
-    // move just this item on screen; the layout is updated once, when you let go
-    c.drag.root.position.x = c.drag.start.x + (x - c.drag.o.x);
-    c.drag.root.position.z = c.drag.start.z + (y - c.drag.o.y);
+    if (d.t.kind === 'aim') { d.moved = true; d.last = { dx: 0, dz: 0 }; latest.current.onMove(d.t, snap(p.x), snap(p.z)); return; }
+    const dx = snap(p.x - d.p0.x), dz = snap(p.z - d.p0.z);
+    if (!d.roots || !d.roots.length) d.roots = rootsFor(d.list); // found once the item is ready (e.g. a table just picked)
+    // move just these items on screen; the layout is updated once, when you let go
+    d.roots.forEach((r) => { r.o.position.x = r.start.x + dx; r.o.position.z = r.start.z + dz; });
+    d.moved = true; d.last = { dx, dz };
+    setLive(d.group ? `Moving ${d.list.length} items · ${fmt(dx)}, ${fmt(dz)} m` : d.o ? `X ${fmt(d.o.x + dx)} · Y ${fmt(d.o.y + dz)} m` : '');
     c.groups.sel.children.forEach((h) => h.update && h.update());
     c.dirty = true;
   }
   function onUp(e) {
     const c = ctx.current; if (!c) return;
+    c.ptrs.delete(e.pointerId);
+    clearLongPress();
+    // right-click without dragging: menu for the item under the pointer
+    if (e.button === 2 && c.rdown) {
+      const moved = Math.hypot(e.clientX - c.rdown.x, e.clientY - c.rdown.y) > 5;
+      c.rdown = null;
+      if (!moved && !c.walk) { const { t } = pick(e); if (t && t.kind !== 'aim' && latest.current.onContext) latest.current.onContext(t, e.clientX, e.clientY); }
+      return;
+    }
     c.look = null;
+    const P = latest.current;
     if (c.drag) {
-      const d = c.drag; c.drag = null; c.controls.enabled = !c.walk;
+      const d = c.drag; c.drag = null; c.controls.enabled = !c.walk; setLive('');
       if (d.moved && d.last) {
-        if (d.t.kind !== 'aim') latest.current.onMove(d.t, d.last.x, d.last.y);
-        latest.current.onCommit(d.t);
+        if (d.t.kind === 'aim') P.onCommit(d.t);
+        else if (d.group) { P.onGroupStart(d.list); P.onGroupMove(d.last.dx, d.last.dz); P.onGroupEnd(); }
+        else if (d.o) { P.onMove(d.t, snap(d.o.x + d.last.dx), snap(d.o.y + d.last.dz)); P.onCommit(d.t); }
+        if (d.roots) resetLater(d.roots);
       }
     } else if (c.down && c.down.empty && Math.hypot(e.clientX - c.down.x, e.clientY - c.down.y) < 4) {
-      latest.current.onSelect(null);
-      if (latest.current.onMulti) latest.current.onMulti([]);
+      P.onSelect(null);
+      if (P.onMulti) P.onMulti([]);
     }
     c.down = null;
   }
   function onDbl(e) {
-    const c = ctx.current; if (!c || c.walk) return;
-    const { hit, any } = pick(e);
-    const target = hit ? new THREE.Box3().setFromObject(rootOf(hit.object)).getCenter(new THREE.Vector3()) : any ? any.point : null;
+    const c = ctx.current; if (!c || c.walk || c.tc.dragging) return;
+    const { hit, t, any } = pick(e);
+    const root = t ? findRoot(t) : null;
+    const target = root ? new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) : hit ? hit.point : any ? any.point : null;
     if (!target) return;
     const dirV = new THREE.Vector3().subVectors(c.camera.position, c.controls.target).normalize();
     c.fly = { t0: performance.now(), p0: c.camera.position.clone(), p1: target.clone().addScaledVector(dirV, hit ? 3.5 : 8), t0v: c.controls.target.clone(), t1: target.clone() };
   }
   const pad = (k, on) => { const c = ctx.current; if (c) c.keys[k] = on; };
 
+  // what the chosen tool can do with what is selected
+  const toolHint = (() => {
+    if (walk) return '';
+    if (multi.length > 1) return `${multi.length} selected: drag one to move them all. Pick one item to rotate, raise or resize it.`;
+    if (!single) return 'Click an item to edit it.';
+    if (toolOk(tool, nums)) {
+      return { move: 'Drag the item to move it. Arrow keys nudge 0.1 m (Shift = 1 m).', rotate: `Drag the ring to turn it (${nums.rotStep}° steps).`, height: 'Drag the green arrow up or down.', scale: nums.panels ? 'Drag a handle: the wall grows by whole panels.' : 'Drag a handle to resize.' }[tool];
+    }
+    if (tool === 'move' && single.kind === 'stage') return 'The stage stays against the upstage wall. Use Scale or Height.';
+    if (tool === 'height') return nums && nums.hang !== undefined ? 'Lights hang under their truss: select the truss and use Height.' : (nums && nums.elevNote) || "This item's height is fixed.";
+    if (tool === 'rotate') return "This item doesn't turn.";
+    if (tool === 'scale') return 'This item has a fixed size.';
+    return '';
+  })();
+
   return (
     <div className="view3d" style={{ display: active ? 'block' : 'none' }}>
-      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerLeave={onUp} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} />
-      <div className="v3-cams">
-        {[['foh', 'FOH'], ['stage', 'Stage'], ['guest', 'Guest'], ['top', 'Top'], ['corner', 'Corner']].map(([id, label]) => <button key={id} className="btn small" onClick={() => preset(id)}>{label}</button>)}
-        <button className={'btn small' + (walk ? ' primary' : '')} onClick={() => setWalkMode(!walk)}>{walk ? 'Stop walking' : '🚶 Walk'}</button>
-      </div>
-      <div className="v3-quality">
-        <div className="seg" role="group" aria-label="3D quality">
-          <button className={quality === 'smooth' ? 'on' : ''} onClick={() => setQuality('smooth')} title="Faster: lower resolution, simpler beams">Smooth</button>
-          <button className={quality === 'best' ? 'on' : ''} onClick={() => setQuality('best')} title="Sharpest picture">Best</button>
+      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} />
+      <div className="v3-overlay">
+        <div className="v3-top">
+          <div className="v3-cams">
+            {[['foh', 'FOH'], ['stage', 'Stage'], ['guest', 'Guest'], ['top', 'Top'], ['corner', 'Corner']].map(([id, label]) => <button key={id} className="btn small" onClick={() => preset(id)}>{label}</button>)}
+            <button className="btn small" onClick={() => fitView(false)} title="Whole room on screen">Fit</button>
+            <button className={'btn small' + (walk ? ' primary' : '')} onClick={() => setWalkMode(!walk)}>{walk ? 'Stop walking' : '🚶 Walk'}</button>
+          </div>
+          <div className="v3-quality">
+            <div className="seg" role="group" aria-label="3D quality">
+              <button className={quality === 'smooth' ? 'on' : ''} onClick={() => setQuality('smooth')} title="Faster: lower resolution, simpler beams">Smooth</button>
+              <button className={quality === 'best' ? 'on' : ''} onClick={() => setQuality('best')} title="Sharpest picture">Best</button>
+            </div>
+            <label className="check small"><input type="checkbox" checked={fpsOn} onChange={(e) => setFpsOn(e.target.checked)} /> FPS</label>
+            {fpsOn && <span className="v3-fps" aria-label="Frames per second">{fps ? `${fps} fps` : 'idle'}</span>}
+          </div>
         </div>
-        <label className="check small"><input type="checkbox" checked={fpsOn} onChange={(e) => setFpsOn(e.target.checked)} /> FPS</label>
-        {fpsOn && <span className="v3-fps" aria-label="Frames per second">{fps ? `${fps} fps` : 'idle'}</span>}
+        {!walk && (
+          <div className="v3-toolbox">
+            <div className="v3-tools" role="toolbar" aria-label="3D tools">
+              {TOOLS.map(([id, label, key]) => (
+                <button key={id} className={tool === id ? 'on' : ''} aria-pressed={tool === id} title={`${label} (${key})`} onClick={() => setTool(id)}>
+                  <ToolIcon id={id} /><span>{label}</span>
+                </button>
+              ))}
+            </div>
+            {(live || toolHint) && <div className={'v3-live' + (live ? ' on' : '')} role="status">{live || toolHint}</div>}
+          </div>
+        )}
       </div>
       {walk && (
         <div className="v3-pad" aria-label="Walk controls">
@@ -361,7 +603,7 @@ export default function View3D(props) {
           ))}
         </div>
       )}
-      <div className="v3-help">{hint || 'Drag = orbit · Right-drag / 2 fingers = pan · Scroll / pinch = zoom · Double-click = fly to item · Drag an item to move it · Shift+click = add to selection'}</div>
+      <div className="v3-help">{hint || 'Drag = orbit · Right-drag / 2 fingers = pan · Scroll / pinch = zoom · Right-click / long-press an item = menu · Double-click = fly to it · Shift+click = add to selection'}</div>
     </div>
   );
 }
