@@ -4,11 +4,11 @@
 // - Phone / iPad: one finger draws the box, two fingers move and zoom.
 // - Click something to select it; drag to move it (snaps to 0.1 m). Double-click / double-tap a light to set its DMX address.
 // - Which things can be edited depends on the department: All = venue items, LX = trusses + fixtures.
-import { useSettings } from '../store/settings.js';
+import { useSettings, mFt } from '../store/settings.js';
 import { useClock } from '../store/clock.js';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { roomPolygon, stageRect } from '../model/project.js';
-import { itemType, itemBox } from '../model/items.js';
+import { roomPolygon, stageRect, stageParts } from '../model/project.js';
+import { itemType, itemBox, itemHeight } from '../model/items.js';
 import { addrLabel } from '../model/lx.js';
 import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
@@ -47,12 +47,15 @@ function PlotCanvas(props) {
 
   const fit = () => {
     const pad = 3;
-    // include the parking rows above the room
-    const top = Math.min(-pad, ...Object.values(lx.placed || {}).map((q) => q.y - 1.2));
-    const W = v.width + pad * 2, L = v.length + pad - top;
+    // include the parking rows above the room, and the venue plan picture while tracing
+    const u = !exportView && v.underlay && v.underlay.show !== false ? v.underlay : null;
+    const x0 = Math.min(-pad, u ? u.x - 1 : 0), x1 = Math.max(v.width + pad, u ? u.x + u.w + 1 : 0);
+    const top = Math.min(-pad, ...Object.values(lx.placed || {}).map((q) => q.y - 1.2), u ? u.y - 1 : 0);
+    const bottom = Math.max(v.length + pad, u ? u.y + u.h + 1 : 0);
+    const W = x1 - x0, L = bottom - top;
     const ratio = size.h / size.w;
     const w = Math.max(W, L / ratio);
-    setView({ x: -pad - (w - W) / 2, y: top - (w * ratio - L) / 2, w });
+    setView({ x: x0 - (w - W) / 2, y: top - (w * ratio - L) / 2, w });
   };
 
   useLayoutEffect(() => {
@@ -99,6 +102,7 @@ function PlotCanvas(props) {
   }, [props.zoomSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   // hold Space and drag to pan (like Photoshop)
   const spaceDown = useRef(false);
+  const [hoverPt, setHoverPt] = useState(null);
   useEffect(() => {
     const typing = (e) => /input|textarea|select/i.test(e.target.tagName);
     const dn = (e) => { if (e.code === 'Space' && !typing(e)) { spaceDown.current = true; if (wrap.current) wrap.current.classList.add('panning'); e.preventDefault(); } };
@@ -153,7 +157,7 @@ function PlotCanvas(props) {
     }
     const p = toM(e);
     // While placing or drawing a cable, every click places, even on top of other things.
-    if (placing) { onPlace(snap(p.x), snap(p.y)); action.current = null; return; }
+    if (placing) { onPlace(snap(p.x), snap(p.y), p); action.current = null; return; }
     // Double-click / double-tap a light: edit its DMX address on the plot.
     if (target && target.kind === 'fixture' && onEditAddr) {
       const now = Date.now();
@@ -245,6 +249,7 @@ function PlotCanvas(props) {
   function move(e) {
     const p = toM(e);
     onCursor(p);
+    if (props.traceDraft) setHoverPt(p);
     if (longPress.current && Math.hypot(e.clientX - longPress.current.x, e.clientY - longPress.current.y) > 8) { clearTimeout(longPress.current.t); longPress.current = null; }
     const prev = pointers.current.get(e.pointerId);
     if (prev) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, px: prev.x, py: prev.y });
@@ -306,6 +311,7 @@ function PlotCanvas(props) {
   const isSel = (kind, id) => (sel && sel.kind === kind && sel.id === id) || multiSet.has(kind + ':' + id);
   const lineW = view.w / 600;
   const gs = appSet.grid.size || 1;
+  const stageH = Number((project.view3d && project.view3d.stageH) ?? 1);
 
   const svgEl = (
       <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} onContextMenu={(e) => e.preventDefault()} role="img" aria-label="Venue plot">
@@ -319,12 +325,21 @@ function PlotCanvas(props) {
         {/* Venue */}
         <g opacity={dimVenue ? 0.45 : 1}>
           <polygon points={poly.map((p) => p.join(',')).join(' ')} fill="#FBFCFD" stroke="#1B2430" strokeWidth={0.15} />
+          {!exportView && v.underlay && v.underlay.show !== false && <image href={v.underlay.src} x={v.underlay.x} y={v.underlay.y} width={v.underlay.w} height={v.underlay.h} opacity={v.underlay.opacity ?? 0.5} preserveAspectRatio="none" pointerEvents="none" />}
           <text x={v.width / 2} y={-0.6} fontSize={fs} textAnchor="middle" fill="#6B7685">{v.width} m</text>
           <text x={-0.6} y={v.length / 2} fontSize={fs} textAnchor="middle" fill="#6B7685" transform={`rotate(-90 ${-0.6} ${v.length / 2})`}>{v.length} m</text>
-          {st && (<g onPointerDown={(e) => (editVenue ? down(e, { kind: 'stage', id: 'stage' }) : null)} style={{ cursor: editVenue ? 'pointer' : 'default' }}><rect x={st.x} y={st.y} width={st.w} height={st.h} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} /><text x={st.x + st.w / 2} y={st.h - 0.4} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">STAGE {st.w} × {st.h} m</text></g>)}
+          {st && (
+            <g onPointerDown={(e) => (editVenue ? down(e, { kind: 'stage', id: 'stage' }) : null)} style={{ cursor: editVenue ? 'pointer' : 'default' }}>
+              {stageParts(v).map((pt, k) => (pt.type === 'circle'
+                ? <circle key={k} cx={pt.cx} cy={pt.cy} r={pt.r} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} />
+                : <rect key={k} x={pt.x} y={pt.y} width={pt.w} height={pt.h} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} />))}
+              <text x={st.x + st.w / 2} y={(v.stage.shape === 'round' ? st.w / 2 : st.h / 2) + fs / 3} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700" pointerEvents="none">STAGE{appSet.dims && !exportView ? '' : ` ${st.w} × ${st.h} m`}</text>
+              {appSet.dims && <StageDims v={v} st={st} fs={fs} stageH={stageH} />}
+            </g>
+          )}
           <text x={v.width / 2} y={(st ? st.h : 0) + 1.2} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">DOWNSTAGE</text>
           <Seating seating={seating} isSel={isSel} editable={editVenue && seating && seating.manual} onDown={(e, id) => down(e, { kind: 'table', id })} />
-          {project.items.map((it) => <Item key={it.id} it={it} fs={fs} editable={editVenue} onDown={(e) => (editVenue ? down(e, { kind: 'item', id: it.id }) : null)} />)}
+          {project.items.map((it) => <Item key={it.id} it={it} fs={fs} on={isSel('item', it.id)} dims={appSet.dims} stageH={stageH} editable={editVenue} onDown={(e) => (editVenue ? down(e, { kind: 'item', id: it.id }) : null)} />)}
         </g>
 
         {/* Sound coverage (under everything else) */}
@@ -472,6 +487,7 @@ function PlotCanvas(props) {
                   {shape}
                   <rect x={-W / 2} y={-0.5} width={W} height={1} fill="transparent" />
                   <text y={-0.45} fontSize={fs * 0.85} textAnchor="middle" fill={on ? '#1F5FD6' : '#5B3FD6'} fontWeight="700" pointerEvents="none">{w.name.toUpperCase()} · {sp.widthM} × {sp.heightM} m · {sp.pxW}×{sp.pxH}</text>
+                  {appSet.dims && <><Dim x1={-W / 2} y1={0.75} x2={W / 2} y2={0.75} text={`W ${sp.widthM} m`} fs={fs * 0.8} color="#7A5AF8" /><text y={0.75 + fs * 1.6} fontSize={fs * 0.8} textAnchor="middle" fill="#7A5AF8" pointerEvents="none">H {sp.heightM} m{Number(w.elev) > 0 ? ` · bottom at ${w.elev} m` : ''}</text></>}
                 </g>
               </g>
             );
@@ -565,6 +581,7 @@ function PlotCanvas(props) {
           );
         })}
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
+        {props.traceDraft && <TraceDraft d={props.traceDraft} cur={hoverPt} fs={fs} lw={lineW} />}
       </svg>
   );
   if (exportView) return svgEl;
@@ -606,26 +623,21 @@ function Selection({ sel, project, lineW, viewW }) {
 
 function Seating({ seating, isSel = () => false, editable, onDown }) {
   if (!seating || !seating.units.length) return null;
-  if (!seating.manual) {
-    const s = seating.size;
-    if (seating.kind === 'round' || seating.kind === 'high') return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <circle key={i} cx={u.x} cy={u.y} r={s / 2} />)}</g>;
-    if (seating.kind === 'chair') return <g fill="#C3CAD4">{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - s / 2} width={s} height={s} />)}</g>;
-    return <g fill="#FFFFFF" stroke="#A9B2BF" strokeWidth={0.05}>{seating.units.map((u, i) => <rect key={i} x={u.x - s / 2} y={u.y - seating.depth / 2} width={s} height={seating.depth} />)}</g>;
-  }
-  // Tables edited by hand: each one has its own size and turn, and can be clicked / dragged.
+  const k = seating.kind, both = (seating.sides || 1) > 1;
+  // Every table / chair with its own size and turn; hand-edited ones can be clicked and dragged.
   return (
     <g>
-      {seating.units.map((u) => {
-        const on = isSel('table', u.id), s = u.size, k = seating.kind;
+      {seating.units.map((u, i) => {
+        const on = !!u.id && isSel('table', u.id), s = u.size ?? seating.size, dep = u.depth ?? seating.depth ?? s;
         const stroke = on ? '#1F5FD6' : '#A9B2BF', sw = on ? 0.1 : 0.05;
         let shape;
-        if (k === 'round' || k === 'high') shape = <circle r={s / 2} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />;
+        if (k === 'round' || k === 'high') shape = <><circle r={s / 2} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} />{seating.arc && <path d={`M${-s / 2 - 0.2} 0.1A${s / 2 + 0.2} ${s / 2 + 0.2} 0 0 0 ${s / 2 + 0.2} 0.1`} fill="none" stroke="#C3CAD4" strokeWidth={0.16} />}</>;
         else if (k === 'chair') shape = <rect x={-s / 2} y={-s / 2} width={s} height={s} fill={on ? '#9DB8EA' : '#C3CAD4'} stroke={on ? stroke : 'none'} strokeWidth={sw} />;
-        else shape = <><rect x={-s / 2} y={-u.depth / 2} width={s} height={u.depth} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} /><path d={`M${-s / 2 + 0.15} ${u.depth / 2 + 0.25}H${s / 2 - 0.15}`} stroke="#C3CAD4" strokeWidth={0.18} /></>;
+        else shape = <><rect x={-s / 2} y={-dep / 2} width={s} height={dep} fill="#FFFFFF" stroke={stroke} strokeWidth={sw} /><path d={`M${-s / 2 + 0.15} ${dep / 2 + 0.25}H${s / 2 - 0.15}`} stroke="#C3CAD4" strokeWidth={0.18} />{both && <path d={`M${-s / 2 + 0.15} ${-dep / 2 - 0.25}H${s / 2 - 0.15}`} stroke="#C3CAD4" strokeWidth={0.18} />}</>;
         return (
-          <g key={u.id} transform={`translate(${u.x} ${u.y}) rotate(${u.rot || 0})`} onPointerDown={editable ? (e) => onDown(e, u.id) : undefined} style={{ cursor: editable ? 'grab' : 'default' }}>
+          <g key={u.id || i} transform={`translate(${u.x} ${u.y}) rotate(${u.rot || 0})`} onPointerDown={editable && u.id ? (e) => onDown(e, u.id) : undefined} style={{ cursor: editable ? 'grab' : 'default' }}>
             {shape}
-            {k === 'round' && <text y={0.12} fontSize={0.34} textAnchor="middle" fill="#98A2B3" pointerEvents="none">{u.seats}</text>}
+            {k === 'round' && seating.manual && <text y={0.12} fontSize={0.34} textAnchor="middle" fill="#98A2B3" pointerEvents="none">{u.seats}</text>}
           </g>
         );
       })}
@@ -633,26 +645,85 @@ function Seating({ seating, isSel = () => false, editable, onDown }) {
   );
 }
 
-function Item({ it, fs, editable, onDown }) {
+function Item({ it, fs, editable, onDown, on, dims, stageH }) {
   const t = itemType(it.type);
   const b = itemBox(it);
   const x = it.x - b.w / 2, y = it.y - b.h / 2;
   const label = it.name || t.label;
+  const stroke = on ? '#1F5FD6' : t.stroke;
   let shape;
   switch (t.shape) {
-    case 'circle': shape = <circle cx={it.x} cy={it.y} r={b.w / 2} fill={t.fill} stroke={t.stroke} strokeWidth={0.06} />; break;
+    case 'circle': shape = <circle cx={it.x} cy={it.y} r={b.w / 2} fill={t.fill} stroke={stroke} strokeWidth={0.06} />; break;
     case 'smoke': shape = (<g><circle cx={it.x} cy={it.y} r={b.w / 2} fill="#FFFFFF" stroke={t.stroke} strokeWidth={0.07} /><circle cx={it.x} cy={it.y} r={0.08} fill={t.stroke} /><circle cx={it.x} cy={it.y} r={2} fill="none" stroke={t.stroke} strokeWidth={0.04} strokeDasharray="0.25 0.2" opacity="0.6" /></g>); break;
     case 'door': shape = (<g transform={`rotate(${it.rot} ${it.x} ${it.y})`}><rect x={it.x - it.w / 2} y={it.y - 0.1} width={it.w} height={0.2} fill="#FFFFFF" /><path d={`M${it.x - it.w / 2} ${it.y} v${it.w} M${it.x - it.w / 2} ${it.y + it.w} A${it.w} ${it.w} 0 0 0 ${it.x + it.w / 2} ${it.y}`} fill="none" stroke={t.stroke} strokeWidth={0.06} /><rect x={it.x - it.w / 2} y={it.y - 0.3} width={it.w} height={it.w + 0.3} fill="transparent" /></g>); break;
-    case 'area': shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={t.stroke} strokeWidth={0.08} strokeDasharray="0.4 0.25" />; break;
+    case 'area': shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={0.08} strokeDasharray="0.4 0.25" />; break;
     case 'text': shape = <rect x={x} y={y} width={b.w} height={b.h} fill="transparent" />; break;
-    default: shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={t.stroke} strokeWidth={0.06} />;
+    case 'steps': {
+      // treads across, arrow pointing up the steps (toward what they lead to)
+      const n = 4;
+      shape = (
+        <g transform={`translate(${it.x} ${it.y}) rotate(${it.rot || 0})`}>
+          <rect x={-it.w / 2} y={-it.h / 2} width={it.w} height={it.h} fill={t.fill} stroke={stroke} strokeWidth={0.06} />
+          {Array.from({ length: n - 1 }, (_, i) => <path key={i} d={`M${-it.w / 2} ${-it.h / 2 + (it.h * (i + 1)) / n}H${it.w / 2}`} stroke="#98A2B3" strokeWidth={0.04} />)}
+          <path d={`M0 ${it.h / 2 - 0.12}V${-it.h / 2 + 0.15}M-0.15 ${-it.h / 2 + 0.32}L0 ${-it.h / 2 + 0.15}L0.15 ${-it.h / 2 + 0.32}`} fill="none" stroke="#3C4757" strokeWidth={0.06} />
+        </g>
+      );
+      break;
+    }
+    default: shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
   }
-  const showName = t.shape === 'area' || t.shape === 'text' || it.name;
+  const showName = t.shape === 'area' || t.shape === 'text' || it.name || (t.group !== 'building' && t.id !== 'steps');
+  const big = t.shape === 'area' || t.shape === 'text';
+  const deck = t.deck && it.type !== 'steps';
   return (
     <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }} className="item">
       {shape}
       <rect x={it.x - Math.max(b.w, 0.9) / 2} y={it.y - Math.max(b.h, 0.9) / 2} width={Math.max(b.w, 0.9)} height={Math.max(b.h, 0.9)} fill="transparent" />
-      {showName && <text x={it.x} y={t.shape === 'area' || t.shape === 'text' ? it.y + fs / 3 : y - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
+      {showName && <text x={it.x} y={big || deck ? it.y + fs / 3 : y - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs * (big ? 1 : 0.8)} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
+      {dims && deck && <text x={it.x} y={it.y + fs * 1.4} fontSize={fs * 0.75} textAnchor="middle" fill="#667085" pointerEvents="none">{t.round ? `⌀ ${it.w} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
+    </g>
+  );
+}
+
+// A size line with end ticks and its measurement in the middle (CAD style).
+function Dim({ x1, y1, x2, y2, text, fs, color = '#475467' }) {
+  const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a) * 0.18, ny = Math.cos(a) * 0.18;
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, deg = (a * 180) / Math.PI;
+  const flip = deg > 90 || deg < -90;
+  return (
+    <g pointerEvents="none" stroke={color} strokeWidth={0.04}>
+      <path d={`M${x1} ${y1}L${x2} ${y2}M${x1 - nx} ${y1 - ny}L${x1 + nx} ${y1 + ny}M${x2 - nx} ${y2 - ny}L${x2 + nx} ${y2 + ny}`} fill="none" />
+      <text x={mx} y={my} dy={-fs * 0.35} fontSize={fs} textAnchor="middle" fill={color} stroke="#FFFFFF" strokeWidth={fs * 0.25} paintOrder="stroke" fontWeight="700" transform={`rotate(${flip ? deg + 180 : deg} ${mx} ${my})`}>{text}</text>
+    </g>
+  );
+}
+
+// Stage size lines: width, depth (and runway) in metres / feet, plus the height.
+function StageDims({ v, st, fs, stageH }) {
+  const f = fs * 0.8, s = v.stage;
+  if (s.shape === 'round') {
+    return <g><Dim x1={st.x} y1={st.w / 2} x2={st.x + st.w} y2={st.w / 2} text={`⌀ ${mFt(st.w)}`} fs={f} /><text x={st.x + st.w / 2} y={st.w / 2 + fs * 1.8} fontSize={f} textAnchor="middle" fill="#475467" pointerEvents="none">H {mFt(stageH)}</text></g>;
+  }
+  return (
+    <g>
+      <Dim x1={st.x} y1={st.h - 0.55} x2={st.x + st.w} y2={st.h - 0.55} text={`W ${mFt(st.w)}`} fs={f} />
+      <Dim x1={st.x + 0.55} y1={0} x2={st.x + 0.55} y2={st.h} text={`D ${mFt(st.h)}`} fs={f} />
+      <text x={st.x + st.w / 2} y={st.h / 2 + fs * 1.6} fontSize={f} textAnchor="middle" fill="#475467" fontWeight="700" pointerEvents="none">H {mFt(stageH)}</text>
+      {s.shape === 'T' && s.runW > 0 && s.runD > 0 && <Dim x1={st.x + st.w / 2 + s.runW / 2 + 0.5} y1={st.h} x2={st.x + st.w / 2 + s.runW / 2 + 0.5} y2={st.h + s.runD} text={`Runway ${mFt(s.runD)} × ${mFt(s.runW)}`} fs={f} />}
+    </g>
+  );
+}
+
+// While setting the scale or tracing the room: the points so far and a line to the pointer.
+function TraceDraft({ d, cur, fs, lw }) {
+  const pts = d.pts || [];
+  const col = d.mode === 'scale' ? '#D92D20' : '#1F5FD6';
+  const all = cur ? [...pts, [cur.x, cur.y]] : pts;
+  return (
+    <g pointerEvents="none">
+      {all.length > 1 && <polyline points={all.map((p) => p.join(',')).join(' ')} fill="none" stroke={col} strokeWidth={lw * 2.2} strokeDasharray={`${lw * 6} ${lw * 3}`} />}
+      {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={lw * (i === 0 && d.mode === 'trace' ? 7 : 4)} fill={i === 0 && d.mode === 'trace' ? '#FFFFFF' : col} stroke={col} strokeWidth={lw * 1.5} />)}
+      {d.hint && cur && <text x={cur.x} y={cur.y} dx={fs * 0.6} dy={-fs * 0.6} fontSize={fs} fill={col} fontWeight="700" stroke="#FFFFFF" strokeWidth={fs * 0.25} paintOrder="stroke">{d.hint}</text>}
     </g>
   );
 }

@@ -432,3 +432,20 @@ html[data-theme='dark'] body { filter: invert(0.92) hue-rotate(180deg); backgrou
 html[data-theme='dark'] img, html[data-theme='dark'] canvas, html[data-theme='dark'] video,
 html[data-theme='dark'] .sl-sw, html[data-theme='dark'] input[type='color'],
 html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
+
+/* ---------- Venue panel: sections, trace, spacing ---------- */
+.venue-panel .section-title { margin-top: 8px; }
+.trace-box { border: 1px dashed #C3CAD4; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
+.trace-box .section-title { margin: 0; }
+.trace-step { display: flex; flex-direction: column; gap: 6px; background: #F3F7FE; border: 1px solid #1F5FD6; border-radius: 8px; padding: 8px; }
+.trace-step input { padding: 6px 8px; border: 1px solid #C3CAD4; border-radius: 6px; font: inherit; width: 100px; }
+.trace-op { display: flex; flex-direction: column; color: #3C4757; }
+.pair.wrap { flex-wrap: wrap; gap: 8px; }
+.linkbtn.danger { color: #B42318; }
+.units-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.field.grow { flex: 1; min-width: 0; }
+.spacing { border: 1px solid #E4E7EC; border-radius: 8px; padding: 6px 8px; margin: 2px 0 8px; }
+.spacing summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.spacing-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.spacing-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #3C4757; }
+.warn-chip { background: #FEF3F2; color: #B42318; border: 1px solid #FDA29B; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }

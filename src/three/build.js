@@ -2,12 +2,13 @@
 // Everything is simple low-poly shapes at real sizes, in a clean "SketchUp" style.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { roomPolygon, stageRect } from '../model/project.js';
+import { roomPolygon, stageRect, stageParts, inStagePart } from '../model/project.js';
 import { itemBox } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
 import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow } from '../model/showlight.js';
-import { riserHeight, wallElev } from '../model/transform.js';
+import { wallElev } from '../model/transform.js';
+import { itemType, itemHeight } from '../model/items.js';
 
 export const DEFAULT_3D = {
   wallH: 6, ceiling: true, stageH: 1.0,
@@ -79,16 +80,18 @@ function disposeGroup(g) {
   g.clear();
 }
 
-// Floor height at a point: the stage deck, a riser, or the room floor.
+// Floor height at a point: the stage, a deck item (riser, round stage, runway, steps), or the room floor.
 export function floorAt(project, s, x, y) {
-  const st = stageRect(project.venue);
-  if (st && x >= st.x && x <= st.x + st.w && y >= st.y && y <= st.y + st.h) return s.stageH;
+  let h = 0;
+  if (stageParts(project.venue).some((p) => inStagePart(p, x, y))) h = s.stageH;
   for (const it of project.items) {
-    if (it.type !== 'riser') continue;
+    const T = itemType(it.type);
+    if (!T.deck) continue;
     const b = itemBox(it);
-    if (Math.abs(x - it.x) <= b.w / 2 && Math.abs(y - it.y) <= b.h / 2) return riserHeight(it);
+    const inside = T.round ? Math.hypot(x - it.x, y - it.y) <= it.w / 2 : Math.abs(x - it.x) <= b.w / 2 && Math.abs(y - it.y) <= b.h / 2;
+    if (inside) h = Math.max(h, itemHeight(it, s.stageH));
   }
-  return 0;
+  return h;
 }
 
 // ---------- Room, stage, building items ----------
@@ -121,24 +124,21 @@ export function buildRoom(g, project, s) {
     ceil.rotation.x = Math.PI / 2; ceil.position.y = s.wallH; // faces down: seen from inside, invisible from above
     g.add(ceil);
   }
-  // stage deck with black skirt, steps both sides, drape behind
+  // main stage (rectangle, T with runway, or round) with black skirt, drape behind
   const st = stageRect(v);
+  stageParts(v).forEach((p, k) => {
+    let deck;
+    if (p.type === 'circle') { deck = edges(cyl(p.r, p.r, s.stageH, s.stageColor, 40), '#55595F'); deck.position.set(p.cx, s.stageH / 2, p.cy); }
+    else {
+      deck = edges(box(p.w, s.stageH, p.h, s.stageColor), '#55595F');
+      deck.position.set(p.x + p.w / 2, s.stageH / 2, p.y + p.h / 2);
+      const skirt = new THREE.Mesh(new THREE.PlaneGeometry(p.w, s.stageH), mat('#0F1012'));
+      skirt.position.set(p.x + p.w / 2, s.stageH / 2, p.y + p.h + 0.01);
+      g.add(skirt);
+    }
+    g.add(k === 0 ? tag(deck, 'stage', 'stage') : tag(deck, 'stage', 'stage'));
+  });
   if (st) {
-    const deck = edges(box(st.w, s.stageH, st.h, s.stageColor), '#55595F');
-    deck.position.set(st.x + st.w / 2, s.stageH / 2, st.y + st.h / 2);
-    g.add(tag(deck, 'stage', 'stage'));
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(st.w, s.stageH), mat('#0F1012'));
-    skirt.position.set(st.x + st.w / 2, s.stageH / 2, st.y + st.h + 0.01);
-    g.add(skirt);
-    const steps = Math.max(2, Math.round(s.stageH / 0.2));
-    [st.x - 0.75, st.x + st.w + 0.75].forEach((sx) => {
-      for (let i = 0; i < steps - 1; i++) {
-        const h = (s.stageH * (i + 1)) / steps;
-        const step = box(1.2, h, 0.3, '#3A3D44');
-        step.position.set(sx, h / 2, st.y + st.h - 0.3 - i * 0.3);
-        g.add(step);
-      }
-    });
     const drape = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(v.width, st.w + 4), s.wallH - 0.2), mat(s.drapeColor));
     drape.position.set(st.x + st.w / 2, (s.wallH - 0.2) / 2, 0.05);
     g.add(drape);
@@ -149,18 +149,33 @@ export function buildRoom(g, project, s) {
       g.add(fold);
     }
   }
-  // building items
+  // items (building, stage area, front of house, food & drinks, tables, backstage)
   for (const it of project.items) {
-    const b = itemBox(it);
+    const b = itemBox(it), T = itemType(it.type);
+    const rot = -((it.rot || 0) * Math.PI) / 180;
+    const hgt = itemHeight(it, s.stageH);
     let o = null;
     switch (it.type) {
       case 'pillar': o = edges(box(b.w, s.wallH, b.h, '#D8D4CC')); o.position.set(it.x, s.wallH / 2, it.y); break;
-      case 'riser': { const rh = riserHeight(it); o = edges(box(b.w, rh, b.h, '#3A3D44')); o.position.set(it.x, rh / 2, it.y); break; }
-      case 'door': { o = box(Math.max(it.w, 0.6), 2.2, 0.08, '#6B4F3A'); o.position.set(it.x, 1.1, it.y); o.rotation.y = -((it.rot || 0) * Math.PI) / 180; break; }
-      case 'console': case 'foyer': { o = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat(it.type === 'console' ? '#3B4A63' : '#C9B98F')); o.rotation.x = -Math.PI / 2; o.position.set(it.x, 0.01, it.y); break; }
+      case 'door': { o = box(Math.max(it.w, 0.6), hgt || 2.2, 0.08, '#6B4F3A'); o.position.set(it.x, (hgt || 2.2) / 2, it.y); o.rotation.y = rot; break; }
       case 'power13': case 'power3p': o = box(0.3, 0.3, 0.15, it.type === 'power3p' ? '#C4320A' : '#F2F2F2'); o.position.set(it.x, 0.4, it.y); break;
       case 'smoke': o = cyl(0.12, 0.12, 0.05, '#FFFFFF'); o.position.set(it.x, s.wallH - 0.03, it.y); break;
-      default: break;
+      case 'label': break;
+      case 'steps': {
+        // stairs going up toward the item's "front" (rotation 0 = climbing toward the top wall)
+        o = new THREE.Group();
+        const n = Math.max(2, Math.round(hgt / 0.2)), run = it.h / n;
+        for (let i = 0; i < n; i++) { const hh = (hgt * (i + 1)) / n; const stp = box(it.w, hh, run, '#3A3D44'); stp.position.set(0, hh / 2, it.h / 2 - run * (i + 0.5)); o.add(stp); }
+        o.position.set(it.x, 0, it.y); o.rotation.y = rot;
+        o = compact(o);
+        break;
+      }
+      default: {
+        if (T.shape === 'area') { o = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat(T.fill === '#E8EFFC' ? '#3B4A63' : T.fill)); o.rotation.x = -Math.PI / 2; o.position.set(it.x, Math.max(0.01, hgt), it.y); break; }
+        const col = T.deck ? '#3A3D44' : T.fill === 'none' ? '#C3CAD4' : T.fill;
+        if (T.round) { o = edges(cyl(it.w / 2, it.w / 2, Math.max(0.02, hgt), col, 32)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
+        else { o = edges(box(b.w, Math.max(0.02, hgt), b.h, col)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
+      }
     }
     if (o) g.add(tag(o, 'item', it.id));
   }
@@ -173,13 +188,22 @@ function unitParts(seating, u) {
   const tops = [], chairs = [], standing = [];
   if (kind === 'round' || kind === 'high') {
     tops.push([0, 0, size / 2, kind === 'high' ? 1.1 : 0.76, 'round']);
-    if (kind === 'round') { const R = size / 2 + 0.35; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; chairs.push([Math.cos(a) * R, Math.sin(a) * R, -a - Math.PI / 2]); } }
+    if (kind === 'round') {
+      const R = size / 2 + 0.35;
+      for (let i = 0; i < n; i++) {
+        // cabaret: chairs only on the far side, so everyone faces the stage
+        const a = seating.arc ? (Math.PI * (0.12 + (0.76 * (i + 0.5)) / n)) : (i / n) * Math.PI * 2;
+        chairs.push([Math.cos(a) * R, Math.sin(a) * R, -a - Math.PI / 2]);
+      }
+    }
     else for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; standing.push([Math.cos(a) * (size / 2 + 0.15), Math.sin(a) * (size / 2 + 0.15), -a - Math.PI / 2]); }
   } else if (kind === 'chair') {
     chairs.push([0, 0, Math.PI]);
   } else {
     tops.push([0, 0, size, 0.76, 'rect', depth]);
-    for (let i = 0; i < n; i++) chairs.push([-size / 2 + (size / Math.max(1, n)) * (i + 0.5), depth / 2 + 0.3, Math.PI]);
+    const both = (seating.sides || 1) > 1, back = both ? Math.ceil(n / 2) : n, front = both ? n - back : 0;
+    for (let i = 0; i < back; i++) chairs.push([-size / 2 + (size / Math.max(1, back)) * (i + 0.5), depth / 2 + 0.3, Math.PI]);
+    for (let i = 0; i < front; i++) chairs.push([-size / 2 + (size / Math.max(1, front)) * (i + 0.5), -depth / 2 - 0.3, 0]);
   }
   return { tops, chairs, standing };
 }

@@ -1,7 +1,7 @@
 // Exact numbers for any item on the plot: position, height, rotation and size.
 // Used by the right panel (typed numbers) and by the 3D Move / Rotate / Height / Scale tools,
 // so both always follow the same rules (90° steps for building items, whole LED panels, etc.).
-import { itemBox, itemType } from './items.js';
+import { itemBox, itemType, itemHeight } from './items.js';
 import { wallSpec, tvWidth } from './led.js';
 import { newId } from './project.js';
 import { hangHeight } from './showlight.js';
@@ -12,10 +12,10 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const deg360 = (n) => ((Math.round(n) % 360) + 360) % 360;
 const step90 = (n) => ((Math.round(n / 90) * 90) % 360 + 360) % 360;
 const INCH_W = 0.0254 * (16 / Math.hypot(16, 9)); // width of a 16:9 screen per inch of diagonal
-export const RESIZABLE_ITEMS = ['pillar', 'riser', 'console', 'foyer', 'label', 'door'];
+
 
 export const stageHeight = (p) => Number((p.view3d && p.view3d.stageH) ?? 1);
-export const riserHeight = (it) => Number(it.height ?? 0.4);
+export const riserHeight = (it, stageH = 1) => itemHeight(it, stageH);
 export function wallElev(w) { return Number(w.elev ?? (w.mount === 'flown' ? 2 : 0)); }
 export function speakerHeight(it, soundLib = []) {
   const lib = soundLib.find((l) => l.id === it.libId);
@@ -58,16 +58,21 @@ export function numbersOf(project, t, { ledLib = [], soundLib = [], fixtures = [
   const v = project.venue;
   if (t.kind === 'stage') {
     if (!v.stage || !v.stage.w) return null;
+    if (v.stage.shape === 'round') return { w: v.stage.w, uniform: true, elev: stageHeight(project), labels: { w: 'Diameter', elev: 'Stage height' }, steps: { w: 0.5 }, min: { w: 1 } };
     return { w: v.stage.w, d: v.stage.d, elev: stageHeight(project), labels: { w: 'Width', d: 'Depth', elev: 'Stage height' }, steps: { w: 0.5, d: 0.5 }, min: { w: 1, d: 1 } };
   }
   if (t.kind === 'item') {
     const it = project.items.find((i) => i.id === t.id); if (!it) return null;
     const b = itemBox(it);
+    const T = itemType(it.type);
     const out = { x: it.x, y: it.y, rot: it.rot || 0, rotStep: 90, labels: {}, steps: {}, min: {} };
     if (it.type === 'door') { out.w = it.w; out.labels.w = 'Door width'; out.steps.w = 0.1; out.min.w = 0.6; }
-    else if (RESIZABLE_ITEMS.includes(it.type)) { out.w = b.w; out.d = b.h; out.steps.w = 0.1; out.steps.d = 0.1; out.min.w = 0.2; out.min.d = 0.2; }
-    if (it.type === 'riser') { out.elev = riserHeight(it); out.labels.elev = 'Riser height'; }
-    out.title = itemType(it.type).label;
+    else if (T.round) { out.w = it.w; out.uniform = true; out.labels.w = 'Diameter'; out.steps.w = 0.1; out.min.w = 0.2; }
+    else if (!T.fixed) { out.w = b.w; out.d = b.h; out.steps.w = 0.1; out.steps.d = 0.1; out.min.w = 0.1; out.min.d = 0.1; }
+    // height: decks (stage, riser, runway, steps) = how high the top is; other things = how tall they are
+    if (T.deck) { out.elev = itemHeight(it, stageHeight(project)); out.labels.elev = it.type === 'steps' ? 'Steps height' : 'Height'; }
+    else if (T.z !== null && T.z !== undefined && T.shape !== 'area') { out.tall = itemHeight(it); out.labels.tall = 'Height'; out.steps.tall = 0.1; out.min.tall = 0.05; }
+    out.title = T.label;
     return out;
   }
   if (t.kind === 'truss') {
@@ -124,8 +129,11 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
     return mapItems((it) => {
       if (field === 'x' || field === 'y') return { ...it, [field]: r1(n) };
       if (field === 'rot') return { ...it, rot: step90(n) };
-      if (field === 'elev' && it.type === 'riser') return { ...it, height: r2(clamp(n, 0.1, 3)) };
+      const T = itemType(it.type);
+      if (field === 'elev' && T.deck) return { ...it, height: r2(clamp(n, 0.05, 4)) };
+      if (field === 'tall') return { ...it, height: r2(clamp(n, 0.01, 30)) };
       if (field === 'w' && it.type === 'door') return { ...it, w: r1(clamp(n, 0.6, 6)) };
+      if (field === 'w' && T.round) return { ...it, w: r2(clamp(n, 0.2, 60)), h: r2(clamp(n, 0.2, 60)) };
       const turned = (it.rot || 0) % 180 !== 0;
       if (field === 'w') return { ...it, [turned ? 'h' : 'w']: r1(clamp(n, 0.2, 200)) };
       if (field === 'd') return { ...it, [turned ? 'w' : 'h']: r1(clamp(n, 0.2, 200)) };

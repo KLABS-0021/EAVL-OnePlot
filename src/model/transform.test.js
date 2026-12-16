@@ -20,9 +20,9 @@ test('building item: rotation snaps to 90°, size follows the footprint after tu
   let p = base();
   const t = { kind: 'item', id: 'r' };
   p = setNumber(p, t, 'rot', 80);
-  assert.equal(p.items[0].rot, 90);
+  assert.equal(p.items.find((i) => i.id === 'r').rot, 90);
   p = setNumber(p, t, 'w', 3); // footprint width of a turned riser = its depth
-  assert.equal(p.items[0].h, 3);
+  assert.equal(p.items.find((i) => i.id === 'r').h, 3);
   assert.equal(numbersOf(p, t).w, 3);
   p = setNumber(p, t, 'elev', 0.6);
   assert.equal(numbersOf(p, t).elev, 0.6);

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 let pdfjsPromise = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = Promise.all([
       import('pdfjs-dist/legacy/build/pdf.min.mjs'),

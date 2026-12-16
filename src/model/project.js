@@ -18,12 +18,22 @@ export const STAGE_PRESETS = [
 ];
 
 export const SEATING = [
-  { id: 'banquet', label: 'Banquet (rounds of 10)' },
+  { id: 'banquet', label: 'Banquet (round tables)' },
+  { id: 'cabaret', label: 'Cabaret (rounds, seats facing the stage)' },
+  { id: 'longbanquet', label: 'Long banquet tables' },
   { id: 'theatre', label: 'Theatre rows' },
   { id: 'classroom', label: 'Classroom' },
+  { id: 'herringbone', label: 'Classroom, angled (herringbone)' },
+  { id: 'ushape', label: 'U-shape' },
+  { id: 'boardroom', label: 'Boardroom' },
   { id: 'cocktail', label: 'Cocktail standing' },
   { id: 'none', label: 'None' },
 ];
+
+export const ROOM_SHAPES = [
+  ['rect', 'Rectangle'], ['L', 'L-shape'], ['T', 'T-shape'], ['U', 'U-shape'], ['round', 'Round / oval'], ['custom', 'Custom (drawn or traced)'],
+];
+export const STAGE_SHAPES = [['rect', 'Rectangle'], ['T', 'T-shape (with runway)'], ['round', 'Round']];
 
 export const DEPARTMENTS = [
   { id: 'all', label: 'Overview', color: '#3C4757' },
@@ -34,7 +44,7 @@ export const DEPARTMENTS = [
 
 export function createProject(info = {}) {
   const now = new Date().toISOString();
-  return {
+  return normalizeProject({
     id: newId('p'),
     version: 1,
     createdAt: now,
@@ -53,24 +63,27 @@ export function createProject(info = {}) {
       length: 20,
       cutWidth: 8, // L-shape: the corner cut out at the back-right
       cutLength: 6,
-      stage: { preset: '12x6', w: 12, d: 6 },
+      stage: { preset: '12x6', w: 12, d: 6, shape: 'rect', runW: 2, runD: 6 },
       seating: 'banquet',
+      lowPoint: '', // lowest thing hanging from the ceiling (chandelier, beam); trusses must stay below it
     },
-    items: [], // building items (pillars, doors, power…)
+    items: [], // building items (pillars, doors, power, stage steps…)
     // Department data arrives in later steps:
     lx: emptyLx(),
     sound: emptySound(),
     led: emptyLed(),
-  };
+  });
 }
 
 // Room outline as a list of corner points (metres).
 export function roomPolygon(venue) {
   const W = venue.width, L = venue.length;
-  if (venue.shape === 'L') {
-    const cw = Math.min(venue.cutWidth, W - 1), cl = Math.min(venue.cutLength, L - 1);
-    return [[0, 0], [W, 0], [W, L - cl], [W - cw, L - cl], [W - cw, L], [0, L]];
-  }
+  const cw = Math.min(venue.cutWidth ?? 8, W - 1), cl = Math.min(venue.cutLength ?? 6, L - 1);
+  if (venue.shape === 'L') return [[0, 0], [W, 0], [W, L - cl], [W - cw, L - cl], [W - cw, L], [0, L]];
+  if (venue.shape === 'T') { const c = Math.min(cw, W / 2 - 1); return [[0, 0], [W, 0], [W, L - cl], [W - c, L - cl], [W - c, L], [c, L], [c, L - cl], [0, L - cl]]; }
+  if (venue.shape === 'U') { const c = Math.min(cw, W - 2); return [[0, 0], [W, 0], [W, L], [(W + c) / 2, L], [(W + c) / 2, L - cl], [(W - c) / 2, L - cl], [(W - c) / 2, L], [0, L]]; }
+  if (venue.shape === 'round') return Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * Math.PI * 2 - Math.PI / 2; return [Math.round((W / 2 + (W / 2) * Math.cos(a)) * 1000) / 1000, Math.round((L / 2 + (L / 2) * Math.sin(a)) * 1000) / 1000]; });
+  if (venue.shape === 'custom' && Array.isArray(venue.points) && venue.points.length >= 3) return venue.points;
   return [[0, 0], [W, 0], [W, L], [0, L]];
 }
 
@@ -90,13 +103,39 @@ export function roomArea(venue) {
   return Math.abs(a / 2);
 }
 
+// The main stage's box (against the top wall, centred). A round stage is w across.
 export function stageRect(venue) {
   const s = venue.stage;
   if (!s || !s.w || !s.d) return null;
-  return { x: (venue.width - s.w) / 2, y: 0, w: s.w, h: s.d };
+  const d = s.shape === 'round' ? s.w : s.d;
+  return { x: (venue.width - s.w) / 2, y: 0, w: s.w, h: d };
+}
+// The main stage as drawable parts: rectangles and circles (a T-stage = deck + runway).
+export function stageParts(venue) {
+  const st = stageRect(venue);
+  if (!st) return [];
+  const s = venue.stage;
+  if (s.shape === 'round') return [{ type: 'circle', cx: st.x + st.w / 2, cy: st.w / 2, r: st.w / 2 }];
+  const parts = [{ type: 'rect', x: st.x, y: st.y, w: st.w, h: st.h }];
+  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) parts.push({ type: 'rect', x: st.x + (st.w - s.runW) / 2, y: st.h, w: s.runW, h: s.runD, runway: true });
+  return parts;
+}
+export const inStagePart = (p, x, y) => (p.type === 'circle' ? Math.hypot(x - p.cx, y - p.cy) <= p.r : x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+
+// Stage steps are normal items you can move; a project gets two (one each side) the first time.
+function ensureSteps(p) {
+  if (p.venue.stepsInit) return p;
+  const st = stageRect(p.venue);
+  const items = [...(p.items || [])];
+  if (st && !items.some((i) => i.type === 'steps')) {
+    [st.x - 0.75, st.x + st.w + 0.75].forEach((x, k) => items.push({ id: newId('i'), type: 'steps', x: Math.round(x * 100) / 100, y: Math.round((st.h - 0.45) * 100) / 100, w: 0.9, h: 1.2, rot: k ? 270 : 90 }));
+  }
+  return { ...p, items, venue: { ...p.venue, stepsInit: true } };
 }
 
 // Older saved projects may miss newer fields: fill them in.
 export function normalizeProject(p) {
-  return { ...p, items: p.items || [], lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) } };
+  const v = p.venue || {};
+  const out = { ...p, venue: { ...v, stage: { shape: 'rect', runW: 2, runD: 6, ...(v.stage || {}) } }, items: p.items || [], lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) } };
+  return ensureSteps(out);
 }

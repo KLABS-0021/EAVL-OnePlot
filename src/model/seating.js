@@ -1,24 +1,49 @@
 // Auto seating: fills the room with tables or chairs for the typed pax.
 // Keeps clear of the stage, walls, and "blocking" items (pillars, console area, risers).
-import { roomPolygon, pointInPolygon, stageRect } from './project.js';
+import { roomPolygon, pointInPolygon, stageRect, stageParts } from './project.js';
 import { itemBox, itemType } from './items.js';
 
-const LAYOUTS = {
-  // spacing = centre-to-centre distance; size = footprint drawn; seats = people per unit
+// Layouts. dx / dy = centre-to-centre spacing (across / front-to-back), size = table width (or diameter),
+// depth = table depth, seats = people per table. sides: 2 = chairs on both long sides. arc = chairs only facing the stage.
+export const LAYOUTS = {
   banquet: { kind: 'round', dx: 3.0, dy: 3.0, size: 1.8, seats: 10, clear: 0.6 },
+  cabaret: { kind: 'round', dx: 3.0, dy: 3.0, size: 1.8, seats: 6, clear: 0.6, arc: true },
+  longbanquet: { kind: 'desk', dx: 5.4, dy: 3.2, size: 4.8, depth: 1.0, seats: 16, clear: 0.6, sides: 2 },
   theatre: { kind: 'chair', dx: 0.55, dy: 0.95, size: 0.45, seats: 1, clear: 0.05 },
   classroom: { kind: 'desk', dx: 2.1, dy: 1.6, size: 1.8, depth: 0.6, seats: 3, clear: 0.2 },
+  herringbone: { kind: 'desk', dx: 2.3, dy: 1.8, size: 1.8, depth: 0.6, seats: 3, clear: 0.25, angle: 20 },
+  ushape: { kind: 'desk', size: 1.8, depth: 0.75, seats: 3, special: 'u' },
+  boardroom: { kind: 'desk', size: 1.8, depth: 1.2, seats: 6, sides: 2, special: 'board' },
   cocktail: { kind: 'high', dx: 3.5, dy: 3.5, size: 0.8, seats: 10, clear: 0.4 },
 };
 
 const WALL_MARGIN = 1.5; // walkway along the walls
-const STAGE_GAP = 2.5; // space in front of the stage
-const AISLE = 2.0; // centre aisle width
 
-function blockers(project) {
+// The layout with your own spacing (Venue → Seating → Spacing) on top of the defaults.
+export function layoutFor(venue) {
+  const base = LAYOUTS[venue.seating];
+  if (!base) return null;
+  const o = (venue.seatOpts && venue.seatOpts[venue.seating]) || {};
+  const pick = (k) => (Number(o[k]) > 0 || (k === 'aisle' && Number(o[k]) === 0) ? Number(o[k]) : undefined);
+  return {
+    ...base,
+    size: pick('size') ?? base.size,
+    depth: pick('depth') ?? base.depth,
+    seats: pick('seats') ?? base.seats,
+    dx: pick('dx') ?? base.dx,
+    dy: pick('dy') ?? base.dy,
+    aisle: pick('aisle') ?? 2.0,
+    front: pick('front') ?? 2.5,
+  };
+}
+
+function blockers(project, front) {
   const list = [];
-  const st = stageRect(project.venue);
-  if (st) list.push({ x: st.x - 1, y: 0, w: st.w + 2, h: st.h + STAGE_GAP });
+  stageParts(project.venue).forEach((p) => {
+    if (p.type === 'circle') list.push({ x: p.cx - p.r - 1, y: 0, w: p.r * 2 + 2, h: p.cy + p.r + front });
+    else if (p.runway) list.push({ x: p.x - 1, y: p.y, w: p.w + 2, h: p.h + 1 });
+    else list.push({ x: p.x - 1, y: 0, w: p.w + 2, h: p.h + front });
+  });
   project.items.forEach((it) => {
     if (!itemType(it.type).blocks) return;
     const b = itemBox(it);
@@ -32,33 +57,63 @@ function hits(cx, cy, r, rects) {
 }
 
 /**
- * Returns { units: [{x, y}], kind, seatsEach, placedSeats, capacity, fits }.
+ * Returns { units: [{x, y, rot}], kind, size, depth, seatsEach, sides, arc, placedSeats, capacity, fits }.
  * capacity = how many people the room could take in this layout.
  */
 export function autoSeating(project) {
   const v = project.venue;
-  const layoutId = v.seating;
   const pax = Math.max(0, Math.round(project.info.pax || 0));
-  if (layoutId === 'none' || !LAYOUTS[layoutId]) return { units: [], kind: 'none', seatsEach: 0, placedSeats: 0, capacity: 0, fits: true };
-
-  const lay = LAYOUTS[layoutId];
-  const poly = roomPolygon(v);
-  const rects = blockers(project);
-  const r = lay.size / 2 + lay.clear;
+  const lay = layoutFor(v);
+  if (!lay) return { units: [], kind: 'none', seatsEach: 0, placedSeats: 0, capacity: 0, fits: true };
+  const base = { kind: lay.kind, size: lay.size, depth: lay.depth || lay.size, seatsEach: lay.seats, sides: lay.sides || 1, arc: !!lay.arc };
+  const st = stageRect(v);
+  const top = (st ? st.h + lay.front : WALL_MARGIN);
   const mid = v.width / 2;
 
-  // Every spot where a unit could go, front rows first, from the centre aisle outwards.
+  // U-shape and boardroom: one arrangement sized for the pax, in front of the stage.
+  if (lay.special) {
+    const per = lay.seats, want = Math.max(1, Math.ceil(pax / per));
+    const roomW = v.width - WALL_MARGIN * 2, roomD = v.length - top - WALL_MARGIN;
+    // the most tables that fit in the room (a U or a boardroom suits small meetings)
+    const max = lay.special === 'board'
+      ? Math.max(1, Math.floor(roomW / lay.size))
+      : Math.max(3, Math.floor((roomW - lay.depth * 2) / lay.size) + 2 * Math.max(1, Math.floor((roomD - 1) / lay.size)));
+    const n = Math.min(want, max);
+    const units = [];
+    if (lay.special === 'board') {
+      // one long table: tables end to end, chairs both sides
+      const len = n * lay.size;
+      const y = top + lay.depth / 2 + 1;
+      for (let i = 0; i < n; i++) units.push({ x: r2(mid - len / 2 + lay.size * (i + 0.5)), y: r2(y), rot: 0 });
+    } else {
+      // U open toward the stage: base row at the back, two arms coming forward; chairs on the outside
+      const maxArm = Math.max(1, Math.floor((roomD - 1) / lay.size));
+      const arm = Math.min(maxArm, Math.max(1, Math.round(n / 3))), back = Math.max(1, n - arm * 2);
+      const span = back * lay.size, y0 = top + arm * lay.size + 0.6;
+      for (let i = 0; i < back; i++) units.push({ x: r2(mid - span / 2 + lay.size * (i + 0.5)), y: r2(y0), rot: 0 });
+      for (let i = 0; i < arm; i++) {
+        const y = r2(y0 - lay.depth / 2 - lay.size * (i + 0.5));
+        units.push({ x: r2(mid - span / 2 - lay.depth / 2), y, rot: 90 });
+        units.push({ x: r2(mid + span / 2 + lay.depth / 2), y, rot: 270 });
+      }
+    }
+    const capacity = max * per, seats = units.length * per;
+    return { units, ...base, placedSeats: Math.min(pax, seats), capacity, fits: want <= max, short: Math.max(0, pax - capacity) };
+  }
+
+  const poly = roomPolygon(v);
+  const rects = blockers(project, lay.front);
+  const r = Math.max(lay.size, lay.depth || 0) / 2 + lay.clear;
   const spots = [];
-  // Audience starts in front of the stage (never beside it).
-  const st = stageRect(v);
-  const startY = (st ? st.h + STAGE_GAP : WALL_MARGIN) + lay.dy / 2;
+  const startY = top + lay.dy / 2;
   for (let y = startY; y <= v.length - WALL_MARGIN - lay.dy / 2 + 1e-6; y += lay.dy) {
     const row = [];
     for (let x = WALL_MARGIN + lay.dx / 2; x <= v.width - WALL_MARGIN - lay.dx / 2 + 1e-6; x += lay.dx) {
-      if (Math.abs(x - mid) < AISLE / 2 + lay.size / 2) continue; // centre aisle
+      if (lay.aisle > 0 && Math.abs(x - mid) < lay.aisle / 2 + lay.size / 2) continue; // centre aisle
       const inRoom = [[x - r, y - r], [x + r, y - r], [x - r, y + r], [x + r, y + r]].every(([px, py]) => pointInPolygon(px, py, poly));
       if (!inRoom || hits(x, y, r, rects)) continue;
-      row.push({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+      // herringbone: each side angled toward the centre
+      row.push({ x: r2(x), y: r2(y), rot: lay.angle ? (x < mid ? lay.angle : -lay.angle) : 0 });
     }
     row.sort((a, b) => Math.abs(a.x - mid) - Math.abs(b.x - mid));
     spots.push(...row);
@@ -69,10 +124,7 @@ export function autoSeating(project) {
   const units = spots.slice(0, needed);
   return {
     units,
-    kind: lay.kind,
-    size: lay.size,
-    depth: lay.depth || lay.size,
-    seatsEach: lay.seats,
+    ...base,
     placedSeats: Math.min(pax, units.length * lay.seats),
     capacity,
     fits: needed <= spots.length,
@@ -88,13 +140,15 @@ const r2 = (n) => Math.round(n * 100) / 100;
 
 export function tablesFromAuto(project) {
   const s = autoSeating(project);
-  const lay = LAYOUTS[project.venue.seating] || LAYOUTS.banquet;
+  const lay = layoutFor(project.venue) || LAYOUTS.banquet;
   return {
+    sides: s.sides || lay.sides || 1,
+    arc: !!(s.arc || lay.arc),
     kind: s.kind !== 'none' ? s.kind : lay.kind,
     size: s.size || lay.size,
     depth: s.depth || lay.depth || lay.size,
     seats: s.seatsEach || lay.seats,
-    list: s.units.map((u) => ({ id: tid(), x: u.x, y: u.y, rot: 0 })),
+    list: s.units.map((u) => ({ id: tid(), x: u.x, y: u.y, rot: u.rot || 0 })),
   };
 }
 
@@ -102,7 +156,7 @@ export function manualSeating(project) {
   const t = project.tables;
   const units = t.list.map((u) => ({ id: u.id, x: u.x, y: u.y, rot: u.rot || 0, size: u.size ?? t.size, depth: u.depth ?? t.depth, seats: u.seats ?? t.seats }));
   const seats = t.kind === 'high' ? 0 : units.reduce((a, u) => a + (Number(u.seats) || 0), 0);
-  return { manual: true, units, kind: t.kind, size: t.size, depth: t.depth, seatsEach: t.seats, placedSeats: seats, capacity: seats, fits: true, short: 0 };
+  return { manual: true, units, kind: t.kind, sides: t.sides || 1, arc: !!t.arc, size: t.size, depth: t.depth, seatsEach: t.seats, placedSeats: seats, capacity: seats, fits: true, short: 0 };
 }
 
 // The seating the plot shows: hand-edited tables if there are any, otherwise the automatic layout.

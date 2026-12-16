@@ -6,6 +6,8 @@ import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
 import { projectToFile } from '../store/projectFile.js';
+import { loadPlanFile, rotatePlan } from '../store/planImport.js';
+import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { itemType } from '../model/items.js';
@@ -50,6 +52,7 @@ export default function Editor({ initial, onClose }) {
   const [appDialog, setAppDialog] = useState(null); // settings / shortcuts / about (from the OnePlot menu)
   const [zoomSignal, setZoomSignal] = useState(null);
   const clip = useRef([]); // Ctrl+C copies here
+  const [trace, setTrace] = useState(null); // Trace from plan: { mode: 'scale' | 'trace', pts }
   const appSet = useSettings();
   // Switching 2D / 3D always shows the whole room.
   const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
@@ -351,7 +354,21 @@ export default function Editor({ initial, onClose }) {
     commit();
   }
 
-  function place(x, y) {
+  function place(x, y, raw) {
+    if (placing?.type === 'scale' && trace) {
+      const pts = [...trace.pts, [raw.x, raw.y]];
+      setTrace({ ...trace, pts });
+      if (pts.length >= 2) setPlacing(null); // now type the real distance in the Venue panel
+      return;
+    }
+    if (placing?.type === 'trace' && trace) {
+      const prev = trace.pts[trace.pts.length - 1];
+      let pt = snapOrtho(prev, [Math.round(raw.x * 100) / 100, Math.round(raw.y * 100) / 100]);
+      const first = trace.pts[0];
+      if (first && trace.pts.length >= 3 && Math.hypot(pt[0] - first[0], pt[1] - first[1]) < 0.6) { traceApi.finish(trace.pts); return; }
+      setTrace({ ...trace, pts: [...trace.pts, pt] });
+      return;
+    }
     if (placing?.type === 'cable') { setCableDraft((d) => [...(d || []), { x, y }]); return; }
     if (placing?.type === 'tv') {
       const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: 'Stand', x, y, rot: 0 };
@@ -532,6 +549,33 @@ export default function Editor({ initial, onClose }) {
     if (made.length === 1) setSel(made[0]); else { setSelOne(null); setMulti(made); }
   }
 
+  // ---------- Trace from plan ----------
+  const setUnderlay = (patch) => change((p) => ({ ...p, venue: { ...p.venue, underlay: patch === null ? null : { ...p.venue.underlay, ...patch } } }));
+  const traceApi = {
+    state: trace,
+    async load(file, page = 1) {
+      const pic = await loadPlanFile(file, page);
+      change((p) => ({ ...p, venue: { ...p.venue, underlay: newUnderlay(p.venue, pic) } }));
+      traceApi.startScale();
+      setFitSignal((n) => n + 1);
+      return pic;
+    },
+    startScale() { setSel(null); setMulti([]); setTrace({ mode: 'scale', pts: [] }); setPlacing({ type: 'scale' }); },
+    applyScale(m) { const [a, b] = trace.pts; change((p) => ({ ...p, venue: { ...p.venue, underlay: applyScale(p.venue.underlay, a, b, m) } })); setTrace(null); setPlacing(null); setFitSignal((n) => n + 1); },
+    startTrace() { setSel(null); setMulti([]); setTrace({ mode: 'trace', pts: [] }); setPlacing({ type: 'trace' }); },
+    undoPoint() { setTrace((t) => (t ? { ...t, pts: t.pts.slice(0, -1) } : t)); if (trace && trace.mode === 'scale') setPlacing({ type: 'scale' }); },
+    finish(pts = trace && trace.pts) { if (!pts || pts.length < 3) return; change((p) => finishTrace(p, pts)); setTrace(null); setPlacing(null); setFitSignal((n) => n + 1); },
+    cancel() { setTrace(null); setPlacing(null); },
+    set: setUnderlay,
+    remove() { setUnderlay(null); setTrace(null); setPlacing(null); },
+    async rotate() { const u = project.venue.underlay; if (!u) return; const r = await rotatePlan(u.src); setUnderlay({ src: r.src, w: u.h, h: u.w }); },
+  };
+  const traceDraft = trace ? { mode: trace.mode, pts: trace.pts, hint: trace.mode === 'scale' ? (trace.pts.length === 0 ? 'Click one end of a length you know' : trace.pts.length === 1 ? 'Click the other end' : '') : trace.pts.length === 0 ? 'Click the first corner' : trace.pts.length >= 3 ? 'Next corner · click the first corner to finish' : 'Next corner' } : null;
+
+  // Trusses higher than the lowest point of the ceiling (chandeliers, beams)
+  const lowPoint = Number(project.venue.lowPoint) || 0;
+  const tooHigh = lowPoint > 0 ? lx.trusses.filter((t) => Number(t.trim ?? 6) + 0.3 > lowPoint) : [];
+
   // ---------- Exact numbers (right panel) and the 3D Move / Rotate / Height / Scale tools ----------
   const numOpts = { ledLib, soundLib, fixtures };
   function onSet(target, patch) {
@@ -581,7 +625,7 @@ export default function Editor({ initial, onClose }) {
       }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
-      else if (e.key === 'Escape' && !dialog) { setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
+      else if (e.key === 'Escape' && !dialog) { setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -670,6 +714,7 @@ export default function Editor({ initial, onClose }) {
             <button className="btn small" onClick={() => setDialog('library')}>Fixture library</button>
             <button className="btn small primary" onClick={() => setDialog('patch')}>DMX patch</button>
             <span className="sep" />
+            {tooHigh.length > 0 && <span className="warn-chip" title={tooHigh.map((t) => `${t.name}: trim ${t.trim ?? 6} m`).join('\n')}>⚠ {tooHigh.length} truss{tooHigh.length > 1 ? 'es' : ''} above the lowest point ({lowPoint} m)</span>}
             <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle}>{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>
           </>
         )}
@@ -713,7 +758,7 @@ export default function Editor({ initial, onClose }) {
           {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
-          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
+          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
           {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
@@ -732,7 +777,7 @@ export default function Editor({ initial, onClose }) {
             editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
             soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led' || showLightOn}
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
-            fitSignal={fitSignal} zoomSignal={zoomSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
+            fitSignal={fitSignal} zoomSignal={zoomSignal} traceDraft={traceDraft} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => openMenu(target, x, y, false)}
