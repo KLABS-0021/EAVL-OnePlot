@@ -843,6 +843,7 @@ export default function Editor({ initial, onClose }) {
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />SHOW LED</label>
             <label className="check" title="Show a test pattern with each wall's resolution, in the 3D view and front views"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />TEST PATTERN</label>
+            <label className="btn small upload" title="The client's key visual: a picture or a video, shown on every LED wall and screen">{project.led.content || project.led.video ? 'Change key visual' : 'Key visual (picture / video)'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,video/quicktime" onChange={ledApi.uploadContent} /></label>
             <button className="btn small" onClick={() => setDialog('ledpreview')}>Front view</button>
           </>
         )}
@@ -878,7 +879,7 @@ export default function Editor({ initial, onClose }) {
           {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
-          {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
+          {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
           {view !== '3d' && !venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
           {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}

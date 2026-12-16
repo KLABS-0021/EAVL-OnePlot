@@ -756,7 +756,7 @@ function Item({ it, fs, editable, onDown, on, dims, stageH }) {
       {shape}
       <rect x={it.x - Math.max(b.w, 0.9) / 2} y={it.y - Math.max(b.h, 0.9) / 2} width={Math.max(b.w, 0.9)} height={Math.max(b.h, 0.9)} fill="transparent" />
       {showName && <text x={it.x} y={big || deck ? it.y + fs / 3 : y - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs * (big ? 1 : 0.8)} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
-      {dims && (t.id === 'scaffold' || t.id === 'drape') && <text x={it.x} y={y - 0.2 - fs * 0.95} fontSize={fs * 0.65} textAnchor="middle" fill="#667085" pointerEvents="none">{t.id === 'drape' ? `${Math.max(b.w, b.h)} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
+      {dims && (t.id === 'scaffold' || t.id === 'drape') && <text x={t.id === 'drape' && b.w >= b.h ? x + b.w + 0.3 : it.x} y={t.id === 'drape' && b.w >= b.h ? it.y + fs * 0.25 : y - 0.2 - fs * 0.95} fontSize={fs * 0.65} textAnchor={t.id === 'drape' && b.w >= b.h ? 'start' : 'middle'} fill="#667085" pointerEvents="none">{t.id === 'drape' ? `${Math.max(b.w, b.h)} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
       {dims && deck && <text x={it.x} y={it.y + fs * 1.4} fontSize={fs * 0.75} textAnchor="middle" fill="#667085" pointerEvents="none">{t.round ? `⌀ ${it.w} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
     </g>
   );

@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { wallSpec } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
 
-export default function LedPanel({ project, library, ledApi, openLibrary, openPreview, onSelect, placing, setPlacing }) {
+export default function LedPanel({ project, library, ledApi, openLibrary, openPreview, onSelect, placing, setPlacing, videoHere = true }) {
   const { walls, screens } = project.led;
   const specs = walls.map((w) => ({ w, s: wallSpec(w, library) }));
   const totals = {};
@@ -46,7 +46,9 @@ export default function LedPanel({ project, library, ledApi, openLibrary, openPr
       </div>
       <label className="check"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />Test pattern (shows each wall's resolution)</label>
       <label className="btn upload small">{project.led.content || project.led.video ? 'Change key visual' : 'Import key visual (picture or video)'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,video/quicktime" onChange={ledApi.uploadContent} /></label>
-      {project.led.video && <p className="muted small">Video: {project.led.video.name} ({project.led.video.mb} MB) · saved on this device only, plays muted on a loop.</p>}
+      {project.led.video && (videoHere
+        ? <p className="muted small">Video: {project.led.video.name} ({project.led.video.mb} MB) · saved on this device only, plays muted on a loop.</p>
+        : <p className="error small">The video “{project.led.video.name}” was imported on another device, so it isn't on this one. Import it again here to see it.</p>)}
       {(project.led.content || project.led.video) && <button className="linkbtn" onClick={ledApi.clearContent}>Remove the key visual</button>}
 
       {Object.keys(totals).length > 0 && (

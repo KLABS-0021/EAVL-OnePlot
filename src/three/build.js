@@ -587,7 +587,7 @@ export function buildUtil(g, project, s) {
 let contentTex = null, contentSrc = null;
 function content(led) {
   if (!led.content) return null;
-  if (contentSrc !== led.content) { contentSrc = led.content; contentTex = new THREE.TextureLoader().load(led.content); contentTex.colorSpace = THREE.SRGBColorSpace; }
+  if (contentSrc !== led.content) { contentSrc = led.content; contentTex = new THREE.TextureLoader().load(led.content, () => window.dispatchEvent(new Event('oneplot:redraw'))); contentTex.colorSpace = THREE.SRGBColorSpace; }
   return contentTex;
 }
 // TEST PATTERN (model/ledPattern.js) as a texture

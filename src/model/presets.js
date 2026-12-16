@@ -161,7 +161,8 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       if (!p) continue;
       let ax = p.x, aimY = p.pos === 'Floor' ? p.y : Math.min(L - 1, Math.max(p.y + 4, st.h + 3));
       const tr = Object.values(trusses).find((z) => z.name === p.pos);
-      if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx); aimY = p.y; }                     // booms light across the stage
+      if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: light the stage under it
+      else if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx); aimY = p.y; }                     // booms light across the stage
       else if (tr && tr.kind === 'tower' && p.y > st.h) { ax = r1(cx); aimY = r1(y0 + st.d * 0.5); } // front totems light the stage
       else if (tr && tr.kind === 'tower') { ax = r1(cx); aimY = r1(Math.min(L - 1, st.h + 1)); }  // back light / ladders
       else if (p.pos === 'Floor' && p.y < st.h && p.h) aimY = Math.min(L - 1, st.h + 5);          // upstage floor lights point out

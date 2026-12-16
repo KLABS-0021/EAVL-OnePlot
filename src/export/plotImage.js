@@ -19,11 +19,17 @@ function forDept(dept, data) {
 }
 
 // The area to show (metres), fitted to a box with the given width/height ratio.
-export function fitView(venue, ratio) {
-  const W = venue.width + PAD * 2, L = venue.length + PAD * 2;
+// Items outside the room (a foyer next door) are included too.
+export function fitView(venue, ratio, items = []) {
+  let x0 = 0, y0 = 0, x1 = venue.width, y1 = venue.length;
+  items.forEach((it) => {
+    const tw = it.rot % 180 ? it.h : it.w, th = it.rot % 180 ? it.w : it.h;
+    x0 = Math.min(x0, it.x - tw / 2); x1 = Math.max(x1, it.x + tw / 2); y0 = Math.min(y0, it.y - th / 2); y1 = Math.max(y1, it.y + th / 2);
+  });
+  const W = x1 - x0 + PAD * 2, L = y1 - y0 + PAD * 2;
   const w = Math.max(W, L / ratio);
   const h = w * ratio;
-  return { x: -PAD - (w - W) / 2, y: -PAD - (h - L) / 2, w, h };
+  return { x: x0 - PAD - (w - W) / 2, y: y0 - PAD - (h - L) / 2, w, h };
 }
 
 export function plotSvg(dept, data, view, px) {
@@ -63,7 +69,7 @@ export function svgToPng(svgText, w, h) {
 
 // A plot picture for one department, ratio = height / width.
 export async function plotPng(dept, data, ratio, px) {
-  const view = fitView(data.project.venue, ratio);
+  const view = fitView(data.project.venue, ratio, data.project.items || []);
   const h = Math.round(px * ratio);
   return { url: await svgToPng(plotSvg(dept, data, view, px), px, h), view, w: px, h };
 }

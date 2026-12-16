@@ -477,3 +477,10 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .sl-seg.sl-gobos button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-dots { margin-top: 6px; }
 .preset-mounts { margin: 4px 0 6px; }
+/* iPad / small laptop: the top bar wraps instead of cutting off Export / Undo / Redo */
+@media (max-width: 1280px) {
+  .topbar { flex-wrap: wrap; height: auto; min-height: 52px; padding: 6px 12px; row-gap: 6px; }
+}
+/* the department toolbar scrolls sideways when its buttons don't fit (phones, iPad portrait) */
+.toolbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.toolbar > * { flex: none; }

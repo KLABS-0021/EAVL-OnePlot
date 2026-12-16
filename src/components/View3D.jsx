@@ -113,6 +113,8 @@ export default function View3D(props) {
     c.dirty = true;
   }, [quality, appSet.aimDots]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPref('oneplot:fps', fpsOn ? '1' : '0'), [fpsOn]);
+  // a picture finished loading (LED key visual): draw again
+  useEffect(() => { const f = () => dirty(); window.addEventListener('oneplot:redraw', f); return () => window.removeEventListener('oneplot:redraw', f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- rebuild parts only when their own data changes ----------
   const roomKey = JSON.stringify([project.venue, project.items, project.view3d]);
