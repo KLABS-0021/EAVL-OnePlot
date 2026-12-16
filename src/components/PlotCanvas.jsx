@@ -7,7 +7,7 @@
 import { useSettings, mFt } from '../store/settings.js';
 import { useClock } from '../store/clock.js';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { roomPolygon, stageRect, stageParts, runwayX } from '../model/project.js';
+import { roomPolygon, stageRect, stageParts, runwayX, rotPt } from '../model/project.js';
 import { trussKind, trussAngle, trussMid } from '../model/truss.js';
 import { utilType, cableColor } from '../model/util.js';
 import { itemType, itemBox, itemHeight } from '../model/items.js';
@@ -137,7 +137,7 @@ function PlotCanvas(props) {
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
     if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
     if (t.kind === 'uitem') return (project.util.items || []).find((u) => u.id === t.id);
-    if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? { x: runwayX(v), y: s0.front } : { x: s0.x, y: s0.y }; }
+    if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? rotPt(runwayX(v), s0.front, s0.cx, s0.cy, s0.rot) : { x: s0.x, y: s0.y }; }
     return lx.placed[t.id];
   }
 
@@ -339,7 +339,7 @@ function PlotCanvas(props) {
           <text x={v.width / 2} y={-0.6} fontSize={fs} textAnchor="middle" fill="#6B7685">{v.width} m</text>
           <text x={-0.6} y={v.length / 2} fontSize={fs} textAnchor="middle" fill="#6B7685" transform={`rotate(-90 ${-0.6} ${v.length / 2})`}>{v.length} m</text>
           {st && (
-            <g style={{ cursor: editVenue ? 'move' : 'default' }}>
+            <g style={{ cursor: editVenue ? 'move' : 'default' }} transform={st.rot ? `rotate(${st.rot} ${st.cx} ${st.cy})` : undefined}>
               {stageParts(v).map((pt, k) => {
                 // drag the stage to move it; drag the runway to slide it along the stage front
                 const tg = { kind: 'stage', id: pt.runway ? 'runway' : 'stage' };
@@ -385,7 +385,7 @@ function PlotCanvas(props) {
           <g pointerEvents="none">
             <rect x={view.x - 1} y={view.y - 1} width={view.w + 2} height={vh + 2} fill="#04060C" opacity={0.86} />
             <polygon points={poly.map((q) => q.join(',')).join(' ')} fill="none" stroke="#3A4558" strokeWidth={0.12} />
-            {st && <rect x={st.x} y={st.y} width={st.w} height={st.h} fill="none" stroke="#2C3546" strokeWidth={0.06} />}
+            {st && <rect x={st.x} y={st.y} width={st.w} height={st.h} transform={st.rot ? `rotate(${st.rot} ${st.cx} ${st.cy})` : undefined} fill="none" stroke="#2C3546" strokeWidth={0.06} />}
             <defs>
               <mask id="gobo-dots" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{GOBO_DOTS.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.085} fill="#fff" />)}</mask>
               <mask id="gobo-breakup" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={GOBO_BREAKUP} fill="#fff" fillRule="evenodd" /></mask>
@@ -592,17 +592,19 @@ function PlotCanvas(props) {
             })}
             {(project.util.items || []).map((it) => {
               const T = utilType(it.type), on = isSel('uitem', it.id);
-              const turned = (it.rot || 0) % 180 !== 0, w = turned ? it.h : it.w, h = turned ? it.w : it.h;
+              const w = it.w, h = it.h, ang = Number(it.rot) || 0;
               const ceiling = T.z === 'ceiling';
               return (
                 <g key={it.id} onPointerDown={(e) => (props.editUtil ? down(e, { kind: 'uitem', id: it.id }) : null)} style={{ cursor: props.editUtil ? 'grab' : 'default' }}>
+                  <g transform={`rotate(${ang} ${it.x} ${it.y})`}>
                   {T.id === 'exit'
                     ? <rect x={it.x - w / 2} y={it.y - h / 2} width={w} height={h} fill="#D1FADF" stroke={on ? '#1F5FD6' : T.color} strokeWidth={0.08} strokeDasharray="0.3 0.2" />
                     : ceiling ? <circle cx={it.x} cy={it.y} r={Math.max(w, h) / 2} fill="#FFFFFF" stroke={on ? '#1F5FD6' : T.color} strokeWidth={0.08} />
                       : <rect x={it.x - w / 2} y={it.y - h / 2} width={w} height={h} fill={T.color} fillOpacity={T.id === 'ramp' || T.id === 'tray' ? 0.55 : 0.9} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={on ? 0.08 : 0.03} />}
                   {ceiling && <path d={`M${it.x - 0.14} ${it.y - 0.14}L${it.x + 0.14} ${it.y + 0.14}M${it.x + 0.14} ${it.y - 0.14}L${it.x - 0.14} ${it.y + 0.14}`} stroke={T.color} strokeWidth={0.05} />}
                   <rect x={it.x - Math.max(w, 0.8) / 2} y={it.y - Math.max(h, 0.8) / 2} width={Math.max(w, 0.8)} height={Math.max(h, 0.8)} fill="transparent" />
-                  <text x={it.x} y={it.y - Math.max(h, 0.5) / 2 - 0.15} fontSize={fs * 0.7} textAnchor="middle" fill={on ? '#1F5FD6' : T.color} fontWeight="700" pointerEvents="none">{it.name}{it.amps ? ` · ${it.amps}A` : it.kg ? ` · ${it.kg}kg` : ''}</text>
+                  </g>
+                  <text x={it.x} y={it.y - Math.max(w, h, 0.5) / 2 - 0.15} fontSize={fs * 0.7} textAnchor="middle" fill={on ? '#1F5FD6' : T.color} fontWeight="700" pointerEvents="none">{it.name}{it.amps ? ` · ${it.amps}A` : it.kg ? ` · ${it.kg}kg` : ''}</text>
                 </g>
               );
             })}
@@ -683,8 +685,7 @@ function Selection({ sel, project, lineW, viewW }) {
   if (!sel || sel.kind !== 'item') return null;
   const it = project.items.find((i) => i.id === sel.id);
   if (!it) return null;
-  const b = itemBox(it);
-  return <rect x={it.x - b.w / 2 - 0.15} y={it.y - b.h / 2 - 0.15} width={b.w + 0.3} height={b.h + 0.3} fill="none" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${viewW / 150} ${viewW / 250}`} pointerEvents="none" />;
+  return <rect transform={`rotate(${Number(it.rot) || 0} ${it.x} ${it.y})`} x={it.x - it.w / 2 - 0.15} y={it.y - it.h / 2 - 0.15} width={it.w + 0.3} height={it.h + 0.3} fill="none" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${viewW / 150} ${viewW / 250}`} pointerEvents="none" />;
 }
 
 function Seating({ seating, isSel = () => false, editable, onDown }) {
@@ -713,51 +714,55 @@ function Seating({ seating, isSel = () => false, editable, onDown }) {
 
 function Item({ it, fs, editable, onDown, on, dims, stageH }) {
   const t = itemType(it.type);
-  const b = itemBox(it);
-  const x = it.x - b.w / 2, y = it.y - b.h / 2;
+  const b = itemBox(it); // footprint after turning (for label placement)
+  const W = it.w, H = it.h, ang = Number(it.rot) || 0;
+  const x = -W / 2, y = -H / 2; // drawn in the item's own frame, then turned
   const label = it.name || t.label;
   const stroke = on ? '#1F5FD6' : t.stroke;
   let shape;
   switch (t.shape) {
-    case 'circle': shape = <circle cx={it.x} cy={it.y} r={b.w / 2} fill={t.fill} stroke={stroke} strokeWidth={0.06} />; break;
-    case 'smoke': shape = (<g><circle cx={it.x} cy={it.y} r={b.w / 2} fill="#FFFFFF" stroke={t.stroke} strokeWidth={0.07} /><circle cx={it.x} cy={it.y} r={0.08} fill={t.stroke} /><circle cx={it.x} cy={it.y} r={2} fill="none" stroke={t.stroke} strokeWidth={0.04} strokeDasharray="0.25 0.2" opacity="0.6" /></g>); break;
-    case 'door': shape = (<g transform={`rotate(${it.rot} ${it.x} ${it.y})`}><rect x={it.x - it.w / 2} y={it.y - 0.1} width={it.w} height={0.2} fill="#FFFFFF" /><path d={`M${it.x - it.w / 2} ${it.y} v${it.w} M${it.x - it.w / 2} ${it.y + it.w} A${it.w} ${it.w} 0 0 0 ${it.x + it.w / 2} ${it.y}`} fill="none" stroke={t.stroke} strokeWidth={0.06} /><rect x={it.x - it.w / 2} y={it.y - 0.3} width={it.w} height={it.w + 0.3} fill="transparent" /></g>); break;
-    case 'area': shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={0.08} strokeDasharray="0.4 0.25" />; break;
-    case 'text': shape = <rect x={x} y={y} width={b.w} height={b.h} fill="transparent" />; break;
+    case 'circle': shape = <circle cx={0} cy={0} r={W / 2} fill={t.fill} stroke={stroke} strokeWidth={0.06} />; break;
+    case 'smoke': shape = (<g><circle r={W / 2} fill="#FFFFFF" stroke={t.stroke} strokeWidth={0.07} /><circle r={0.08} fill={t.stroke} /><circle r={2} fill="none" stroke={t.stroke} strokeWidth={0.04} strokeDasharray="0.25 0.2" opacity="0.6" /></g>); break;
+    case 'door': shape = (<g><rect x={-W / 2} y={-0.1} width={W} height={0.2} fill="#FFFFFF" /><path d={`M${-W / 2} 0 v${W} M${-W / 2} ${W} A${W} ${W} 0 0 0 ${W / 2} 0`} fill="none" stroke={t.stroke} strokeWidth={0.06} /><rect x={-W / 2} y={-0.3} width={W} height={W + 0.3} fill="transparent" /></g>); break;
+    case 'area': shape = <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={0.08} strokeDasharray="0.4 0.25" />; break;
+    case 'text': shape = <rect x={x} y={y} width={W} height={H} fill="transparent" />; break;
     case 'room': // a space outside the ballroom (foyer): solid walls, floor colour
-      shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={0.15} />; break;
-    case 'scaffold': { // frame with cross bracing, one bay every ~2 m
-      const bays = Math.max(1, Math.round(Math.max(b.w, b.h) / 2)), across = b.w >= b.h;
-      const lines = [];
-      for (let i = 0; i <= bays; i++) lines.push(across ? `M${x + (b.w * i) / bays} ${y}v${b.h}` : `M${x} ${y + (b.h * i) / bays}h${b.w}`);
-      for (let i = 0; i < bays; i++) lines.push(across ? `M${x + (b.w * i) / bays} ${y}L${x + (b.w * (i + 1)) / bays} ${y + b.h}` : `M${x} ${y + (b.h * i) / bays}L${x + b.w} ${y + (b.h * (i + 1)) / bays}`);
-      shape = <g><rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} /><path d={lines.join('')} stroke={stroke} strokeWidth={0.035} fill="none" /></g>;
+      shape = <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={0.15} />; break;
+    case 'scaffold': { // frame with cross bracing, one bay every ~2 m along its width
+      const bays = Math.max(1, Math.round(W / 2)), lines = [];
+      for (let i = 0; i <= bays; i++) lines.push(`M${x + (W * i) / bays} ${y}v${H}`);
+      for (let i = 0; i < bays; i++) lines.push(`M${x + (W * i) / bays} ${y}L${x + (W * (i + 1)) / bays} ${y + H}`);
+      shape = <g><rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} /><path d={lines.join('')} stroke={stroke} strokeWidth={0.035} fill="none" /></g>;
       break;
     }
     case 'steps': {
       // treads across, arrow pointing up the steps (toward what they lead to)
       const n = 4;
       shape = (
-        <g transform={`translate(${it.x} ${it.y}) rotate(${it.rot || 0})`}>
-          <rect x={-it.w / 2} y={-it.h / 2} width={it.w} height={it.h} fill={t.fill} stroke={stroke} strokeWidth={0.06} />
-          {Array.from({ length: n - 1 }, (_, i) => <path key={i} d={`M${-it.w / 2} ${-it.h / 2 + (it.h * (i + 1)) / n}H${it.w / 2}`} stroke="#98A2B3" strokeWidth={0.04} />)}
-          <path d={`M0 ${it.h / 2 - 0.12}V${-it.h / 2 + 0.15}M-0.15 ${-it.h / 2 + 0.32}L0 ${-it.h / 2 + 0.15}L0.15 ${-it.h / 2 + 0.32}`} fill="none" stroke="#3C4757" strokeWidth={0.06} />
+        <g>
+          <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={0.06} />
+          {Array.from({ length: n - 1 }, (_, i) => <path key={i} d={`M${x} ${y + (H * (i + 1)) / n}H${W / 2}`} stroke="#98A2B3" strokeWidth={0.04} />)}
+          <path d={`M0 ${H / 2 - 0.12}V${-H / 2 + 0.15}M-0.15 ${-H / 2 + 0.32}L0 ${-H / 2 + 0.15}L0.15 ${-H / 2 + 0.32}`} fill="none" stroke="#3C4757" strokeWidth={0.06} />
         </g>
       );
       break;
     }
-    default: shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
+    default: shape = <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
   }
   const showName = t.shape === 'area' || t.shape === 'room' || t.shape === 'text' || it.name || (t.group !== 'building' && t.id !== 'steps');
   const big = t.shape === 'area' || t.shape === 'room' || t.shape === 'text';
   const deck = t.deck && it.type !== 'steps';
+  const top = it.y - b.h / 2; // labels stay level and sit above the turned footprint
+  const thin = t.id === 'drape' && b.w >= b.h;
   return (
     <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }} className="item">
-      {shape}
-      <rect x={it.x - Math.max(b.w, 0.9) / 2} y={it.y - Math.max(b.h, 0.9) / 2} width={Math.max(b.w, 0.9)} height={Math.max(b.h, 0.9)} fill="transparent" />
-      {showName && <text x={it.x} y={big || deck ? it.y + fs / 3 : y - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs * (big ? 1 : 0.8)} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
-      {dims && (t.id === 'scaffold' || t.id === 'drape') && <text x={t.id === 'drape' && b.w >= b.h ? x + b.w + 0.3 : it.x} y={t.id === 'drape' && b.w >= b.h ? it.y + fs * 0.25 : y - 0.2 - fs * 0.95} fontSize={fs * 0.65} textAnchor={t.id === 'drape' && b.w >= b.h ? 'start' : 'middle'} fill="#667085" pointerEvents="none">{t.id === 'drape' ? `${Math.max(b.w, b.h)} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
-      {dims && deck && <text x={it.x} y={it.y + fs * 1.4} fontSize={fs * 0.75} textAnchor="middle" fill="#667085" pointerEvents="none">{t.round ? `⌀ ${it.w} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
+      <g transform={`translate(${it.x} ${it.y}) rotate(${ang})`}>
+        {shape}
+        <rect x={-Math.max(W, 0.9) / 2} y={-Math.max(H, 0.9) / 2} width={Math.max(W, 0.9)} height={Math.max(H, 0.9)} fill="transparent" />
+      </g>
+      {showName && <text x={it.x} y={big || deck ? it.y + fs / 3 : top - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs * (big ? 1 : 0.8)} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
+      {dims && (t.id === 'scaffold' || t.id === 'drape') && <text x={thin ? it.x + b.w / 2 + 0.3 : it.x} y={thin ? it.y + fs * 0.25 : top - 0.2 - fs * 0.95} fontSize={fs * 0.65} textAnchor={thin ? 'start' : 'middle'} fill="#667085" pointerEvents="none">{t.id === 'drape' ? `${W} m` : `${W} × ${H} m`} · H {itemHeight(it, stageH)} m</text>}
+      {dims && deck && <text x={it.x} y={it.y + fs * 1.4} fontSize={fs * 0.75} textAnchor="middle" fill="#667085" pointerEvents="none">{t.round ? `⌀ ${W} m` : `${W} × ${H} m`} · H {itemHeight(it, stageH)} m</text>}
     </g>
   );
 }

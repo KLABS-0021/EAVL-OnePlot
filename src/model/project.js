@@ -114,17 +114,25 @@ export function stageRect(venue) {
   // The stage sits centred on the back wall unless you moved it (stage.x / stage.y = its back-left corner).
   const x = s.x !== undefined && s.x !== null ? Number(s.x) : (venue.width - s.w) / 2;
   const y = s.y !== undefined && s.y !== null ? Number(s.y) : 0;
-  return { x, y, w: s.w, h: d, front: y + d };
+  return { x, y, w: s.w, h: d, front: y + d, rot: Number(s.rot) || 0, cx: x + s.w / 2, cy: y + d / 2 };
+}
+/** Turn a point (x, y) by `deg` degrees around (cx, cy). */
+export function rotPt(x, y, cx, cy, deg) {
+  if (!deg) return { x, y };
+  const a = (deg * Math.PI) / 180, dx = x - cx, dy = y - cy;
+  return { x: cx + dx * Math.cos(a) - dy * Math.sin(a), y: cy + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 // The main stage as drawable parts: rectangles and circles (a T-stage = deck + runway).
 export function stageParts(venue) {
   const st = stageRect(venue);
   if (!st) return [];
   const s = venue.stage;
-  if (s.shape === 'round') return [{ type: 'circle', cx: st.x + st.w / 2, cy: st.y + st.w / 2, r: st.w / 2 }];
-  const parts = [{ type: 'rect', x: st.x, y: st.y, w: st.w, h: st.h }];
+  // parts are in the stage's own frame; rot / px / py turn them around the stage centre (any angle)
+  const turn = { rot: st.rot, px: st.cx, py: st.cy };
+  if (s.shape === 'round') return [{ type: 'circle', cx: st.x + st.w / 2, cy: st.y + st.w / 2, r: st.w / 2, ...turn }];
+  const parts = [{ type: 'rect', x: st.x, y: st.y, w: st.w, h: st.h, ...turn }];
   // the runway comes off the front of the stage; runX slides it left / right (0 = centre)
-  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) parts.push({ type: 'rect', x: runwayX(venue), y: st.front, w: s.runW, h: s.runD, runway: true });
+  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) parts.push({ type: 'rect', x: runwayX(venue), y: st.front, w: s.runW, h: s.runD, runway: true, ...turn });
   return parts;
 }
 /** Left edge of the T-stage runway (it can slide along the stage front). */
@@ -135,7 +143,18 @@ export function runwayX(venue) {
   const x = st.x + (st.w - rw) / 2 + off;
   return Math.max(st.x, Math.min(st.x + st.w - rw, x));
 }
-export const inStagePart = (p, x, y) => (p.type === 'circle' ? Math.hypot(x - p.cx, y - p.cy) <= p.r : x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+export const inStagePart = (p, x0, y0) => {
+  const { x, y } = p.rot ? rotPt(x0, y0, p.px, p.py, -p.rot) : { x: x0, y: y0 };
+  return p.type === 'circle' ? Math.hypot(x - p.cx, y - p.cy) <= p.r : x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
+};
+/** The box (lined up with the room) around a stage part after it is turned. */
+export function partBox(p) {
+  const pts = p.type === 'circle' ? [[p.cx - p.r, p.cy - p.r], [p.cx + p.r, p.cy - p.r], [p.cx - p.r, p.cy + p.r], [p.cx + p.r, p.cy + p.r]] : [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.h], [p.x + p.w, p.y + p.h]];
+  const q = pts.map(([a, b]) => rotPt(a, b, p.px, p.py, p.rot || 0));
+  if (p.type === 'circle') { const c = rotPt(p.cx, p.cy, p.px, p.py, p.rot || 0); return { x: c.x - p.r, y: c.y - p.r, w: p.r * 2, h: p.r * 2 }; }
+  const xs = q.map((v) => v.x), ys = q.map((v) => v.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
 
 // Stage steps are normal items you can move; a project gets two (one each side) the first time.
 function ensureSteps(p) {

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roomPolygon, stageRect, stageParts, inStagePart } from '../model/project.js';
-import { itemBox } from '../model/items.js';
+import { itemBox, inItem } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
 import { getSettings } from '../store/settings.js';
@@ -91,8 +91,7 @@ export function floorAt(project, s, x, y) {
   for (const it of project.items) {
     const T = itemType(it.type);
     if (!T.deck) continue;
-    const b = itemBox(it);
-    const inside = T.round ? Math.hypot(x - it.x, y - it.y) <= it.w / 2 : Math.abs(x - it.x) <= b.w / 2 && Math.abs(y - it.y) <= b.h / 2;
+    const inside = inItem(it, x, y);
     if (inside) h = Math.max(h, itemHeight(it, s.stageH));
   }
   return h;
@@ -130,18 +129,23 @@ export function buildRoom(g, project, s) {
   }
   // main stage (rectangle, T with runway, or round) with black skirt, drape behind
   const st = stageRect(v);
-  stageParts(v).forEach((p, k) => {
+  // the whole stage turns around its centre (any angle), so it is built in one group placed at the centre
+  const stg = new THREE.Group();
+  if (st) { stg.position.set(st.cx, 0, st.cy); stg.rotation.y = -((st.rot || 0) * Math.PI) / 180; }
+  stageParts(v).forEach((p) => {
     let deck;
-    if (p.type === 'circle') { deck = edges(cyl(p.r, p.r, s.stageH, s.stageColor, 40), '#55595F'); deck.position.set(p.cx, s.stageH / 2, p.cy); }
+    const ox = st ? st.cx : 0, oz = st ? st.cy : 0;
+    if (p.type === 'circle') { deck = edges(cyl(p.r, p.r, s.stageH, s.stageColor, 40), '#55595F'); deck.position.set(p.cx - ox, s.stageH / 2, p.cy - oz); }
     else {
       deck = edges(box(p.w, s.stageH, p.h, s.stageColor), '#55595F');
-      deck.position.set(p.x + p.w / 2, s.stageH / 2, p.y + p.h / 2);
+      deck.position.set(p.x + p.w / 2 - ox, s.stageH / 2, p.y + p.h / 2 - oz);
       const skirt = new THREE.Mesh(new THREE.PlaneGeometry(p.w, s.stageH), mat('#0F1012'));
-      skirt.position.set(p.x + p.w / 2, s.stageH / 2, p.y + p.h + 0.01);
-      g.add(skirt);
+      skirt.position.set(p.x + p.w / 2 - ox, s.stageH / 2, p.y + p.h + 0.01 - oz);
+      stg.add(skirt);
     }
-    g.add(k === 0 ? tag(deck, 'stage', 'stage') : tag(deck, 'stage', 'stage'));
+    stg.add(deck);
   });
+  if (st) g.add(tag(stg, 'stage', 'stage'));
   // the stage drape is a normal item now (Venue → item 'Stage drape'), drawn below
   // items (building, stage area, front of house, food & drinks, tables, backstage)
   for (const it of project.items) {
@@ -150,7 +154,7 @@ export function buildRoom(g, project, s) {
     const hgt = itemHeight(it, s.stageH);
     let o = null;
     switch (it.type) {
-      case 'pillar': o = edges(box(b.w, s.wallH, b.h, '#D8D4CC')); o.position.set(it.x, s.wallH / 2, it.y); break;
+      case 'pillar': o = edges(box(it.w, s.wallH, it.h, '#D8D4CC')); o.position.set(it.x, s.wallH / 2, it.y); break;
       case 'door': { o = box(Math.max(it.w, 0.6), hgt || 2.2, 0.08, '#6B4F3A'); o.position.set(it.x, (hgt || 2.2) / 2, it.y); o.rotation.y = rot; break; }
       case 'power13': case 'power3p': o = box(0.3, 0.3, 0.15, it.type === 'power3p' ? '#C4320A' : '#F2F2F2'); o.position.set(it.x, 0.4, it.y); break;
       case 'smoke': o = cyl(0.12, 0.12, 0.05, '#FFFFFF'); o.position.set(it.x, s.wallH - 0.03, it.y); break;
@@ -165,17 +169,17 @@ export function buildRoom(g, project, s) {
         break;
       }
       case 'drape': { // black drape with folds, any width / height, turned in 90° steps
-        const H = Math.max(0.5, hgt || 3), across = b.w >= b.h, len = Math.max(b.w, b.h);
+        const H = Math.max(0.5, hgt || 3), len = it.w;
         o = new THREE.Group();
         const cloth = new THREE.Mesh(new THREE.PlaneGeometry(len, H), mat(s.drapeColor)); cloth.position.y = H / 2; o.add(cloth);
         for (let x = -len / 2 + 0.25; x < len / 2; x += 0.5) { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.04, H), mat('#0A0A0C')); f.position.set(x, H / 2, 0.01); o.add(f); }
         const pipe = cyl(0.025, 0.025, len, '#9AA1AB', 8); pipe.rotation.z = Math.PI / 2; pipe.position.y = H; o.add(pipe);
-        o.position.set(it.x, 0, it.y); if (!across) o.rotation.y = Math.PI / 2;
+        o.position.set(it.x, 0, it.y);
         o = compact(o);
         break;
       }
       case 'scaffold': { // tube frame: uprights every bay, ledgers every 2 m up, a brace per bay, boards on top
-        const H = Math.max(0.5, hgt || 4), across = b.w >= b.h, len = Math.max(b.w, b.h), dep = Math.min(b.w, b.h);
+        const H = Math.max(0.5, hgt || 4), len = it.w, dep = it.h;
         const bays = Math.max(1, Math.round(len / 2)), lifts = Math.max(1, Math.round(H / 2));
         o = new THREE.Group();
         const tube = (l, col = '#9AA1AB') => cyl(0.024, 0.024, l, col, 6);
@@ -184,23 +188,28 @@ export function buildRoom(g, project, s) {
         for (let i = 0; i <= bays; i++) for (let k = 1; k <= lifts; k++) { const t2 = tube(dep); t2.rotation.x = Math.PI / 2; t2.position.set(-len / 2 + (len * i) / bays, (H * k) / lifts, 0); o.add(t2); }
         for (let i = 0; i < bays; i++) { const bl = len / bays, d = Math.hypot(bl, H); const br = tube(d, '#C4A23A'); br.rotation.z = -Math.atan2(bl, H); br.position.set(-len / 2 + bl * (i + 0.5), H / 2, dep / 2); o.add(br); }
         const deck = box(len, 0.04, dep, '#8A6D2F'); deck.position.y = H; o.add(deck);
-        o.position.set(it.x, 0, it.y); if (!across) o.rotation.y = Math.PI / 2;
+        o.position.set(it.x, 0, it.y);
         o = compact(o);
         break;
       }
       default: {
         if (T.shape === 'room') { // a space outside the room: its own floor and low wall outline
           o = new THREE.Group();
-          const fl = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat('#5E4A3A')); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.005; o.add(fl);
-          [[0, -b.h / 2, b.w, 0.15], [0, b.h / 2, b.w, 0.15], [-b.w / 2, 0, 0.15, b.h], [b.w / 2, 0, 0.15, b.h]].forEach(([x, z, w, d]) => { const wl = box(w, 0.6, d, s.wallColor); wl.position.set(x, 0.3, z); o.add(wl); });
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), mat('#5E4A3A')); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.005; o.add(fl);
+          [[0, -it.h / 2, it.w, 0.15], [0, it.h / 2, it.w, 0.15], [-it.w / 2, 0, 0.15, it.h], [it.w / 2, 0, 0.15, it.h]].forEach(([x, z, w, d]) => { const wl = box(w, 0.6, d, s.wallColor); wl.position.set(x, 0.3, z); o.add(wl); });
           o.position.set(it.x, 0, it.y);
           break;
         }
-        if (T.shape === 'area') { o = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat(T.fill === '#E8EFFC' ? '#3B4A63' : T.fill)); o.rotation.x = -Math.PI / 2; o.position.set(it.x, Math.max(0.01, hgt), it.y); break; }
+        if (T.shape === 'area') { o = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), mat(T.fill === '#E8EFFC' ? '#3B4A63' : T.fill)); o.rotation.x = -Math.PI / 2; o.position.set(it.x, Math.max(0.01, hgt), it.y); break; }
         const col = T.deck ? '#3A3D44' : T.fill === 'none' ? '#C3CAD4' : T.fill;
         if (T.round) { o = edges(cyl(it.w / 2, it.w / 2, Math.max(0.02, hgt), col, 32)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
-        else { o = edges(box(b.w, Math.max(0.02, hgt), b.h, col)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
+        else { o = edges(box(it.w, Math.max(0.02, hgt), it.h, col)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
       }
+    }
+    // turn it to its angle (any angle) around its own centre; doors and steps turn themselves
+    if (o && rot && !T.round && it.type !== 'door' && it.type !== 'steps') {
+      const wrap = new THREE.Group(); wrap.position.set(it.x, 0, it.y);
+      o.position.x -= it.x; o.position.z -= it.y; wrap.add(o); wrap.rotation.y = rot; o = wrap;
     }
     if (o) g.add(tag(o, 'item', it.id));
   }
@@ -564,7 +573,7 @@ export function buildUtil(g, project, s) {
   }
   for (const it of (project.util && project.util.items) || []) {
     const T = utilType(it.type);
-    const turned = (it.rot || 0) % 180 !== 0, w = turned ? it.h : it.w, d = turned ? it.w : it.h;
+    const w = it.w, d = it.h, urot = -((Number(it.rot) || 0) * Math.PI) / 180;
     const fy = floorAt(project, s, it.x, it.y);
     let o;
     if (T.z === 'ceiling') {
@@ -575,9 +584,9 @@ export function buildUtil(g, project, s) {
       o.position.set(it.x, 0, it.y);
       o = compact(o);
     } else if (T.id === 'exit') {
-      o = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat('#12B76A', { transparent: true, opacity: 0.55 })); o.rotation.x = -Math.PI / 2; o.position.set(it.x, fy + 0.015, it.y);
+      o = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat('#12B76A', { transparent: true, opacity: 0.55 })); o.rotation.x = -Math.PI / 2; o.rotation.z = urot; o.position.set(it.x, fy + 0.015, it.y);
     } else {
-      o = edges(box(w, T.z, d, T.color)); o.position.set(it.x, fy + T.z / 2, it.y);
+      o = edges(box(w, T.z, d, T.color)); o.position.set(it.x, fy + T.z / 2, it.y); o.rotation.y = urot;
     }
     g.add(tag(o, 'uitem', it.id));
   }

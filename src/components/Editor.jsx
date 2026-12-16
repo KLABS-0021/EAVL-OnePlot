@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory } from '../store/useHistory.js';
 import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
-import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
+import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
 import { actionFor } from '../store/shortcuts.js';
 import { projectToFile } from '../store/projectFile.js';
@@ -32,6 +32,9 @@ import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
 import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
 import { LedPreviewDialog } from './LedViews.jsx';
+import MusicDialog from './MusicDialog.jsx';
+import { autoLook, cueAt, mmss } from '../model/musicCues.js';
+import { listSongs, songUrl } from '../store/music.js';
 import { saveVideo, videoUrl, removeVideo, MAX_VIDEO_MB } from '../store/media.js';
 import PlotCanvas from './PlotCanvas.jsx';
 import ExportDialog from './ExportDialog.jsx';
@@ -80,7 +83,8 @@ export default function Editor({ initial, onClose }) {
   const groupStart = useRef(null);
   const setSel = (t) => { setMulti([]); setSelOne(t); };
   const [placing, setPlacing] = useState(null);
-  const [ledVideo, setLedVideo] = useState(null); // playable link to the client video saved on this device
+  const [ledVideo, setLedVideo] = useState(null);
+  const [modelInfo, setModelInfo] = useState(null); // SketchUp / 3D model: size and whether it loaded // playable link to the client video saved on this device
   const [cursor, setCursor] = useState(null);
   const [saved, setSaved] = useState('Saved');
   const [fitSignal, setFitSignal] = useState(0);
@@ -353,6 +357,55 @@ export default function Editor({ initial, onClose }) {
   };
   const showLightOn = dept === 'lx' && show.on;
 
+  // ---------- ♫ Music show (Overview): the song plays and SHOW LIGHT follows its cues ----------
+  const [musicShow, setMusicShow] = useState({ on: false, t: 0, len: 0, label: '' });
+  const musicRun = useRef(null); // { audio, raf, before, last }
+  async function startMusicShow() {
+    const m = project.sound.music; if (!m) return;
+    const song = (await listSongs()).find((x) => x.id === m.songId);
+    const url = await songUrl(song);
+    if (!url) { window.alert(`The song “${m.name}” isn't on this device. Add it again in SX → ♫ Music.`); return; }
+    const audio = new Audio(url);
+    audio.currentTime = m.start || 0;
+    const before = { state: show.state, move: show.move, on: show.on, current: show.current };
+    const aims = Object.fromEntries(Object.entries(show.state || {}).map(([k, v]) => [k, { ax: v.ax, ay: v.ay }]));
+    const run = { audio, raf: 0, before, last: -1 };
+    musicRun.current = run;
+    const len = (m.end || m.dur) - (m.start || 0);
+    const lookFor = (c) => {
+      if (c.look === 'auto') return autoLook(c.kind, c.v || 0, fixtures, aims);
+      if (String(c.look).startsWith('kind:')) return autoLook(c.look.slice(5), c.v || 0, fixtures, aims);
+      return (show.looks || []).find((l) => l.id === c.look) || autoLook(c.kind, c.v || 0, fixtures, aims);
+    };
+    const tick = () => {
+      if (musicRun.current !== run) return;
+      const t = Math.max(0, audio.currentTime - (m.start || 0));
+      const k = cueAt(m.cues, t);
+      if (k !== run.last) {
+        run.last = k;
+        const look = lookFor(m.cues[k]);
+        setShow((sh) => ({ ...sh, on: true, state: JSON.parse(JSON.stringify(look.state)), move: { ...sh.move, ...(look.move || {}) }, current: null }), false);
+        setPlaying(true);
+        setMusicShow({ on: true, t, len, label: `${look.name} · ${m.bpm} BPM` });
+      } else setMusicShow((ms) => (Math.abs(ms.t - t) > 0.25 ? { ...ms, t } : ms));
+      if (t >= len || audio.ended) { stopMusicShow(); return; }
+      run.raf = requestAnimationFrame(tick);
+    };
+    try { await audio.play(); } catch { window.alert('Tap ♫ Music show again to start the sound.'); musicRun.current = null; return; }
+    setMusicShow({ on: true, t: 0, len, label: '' });
+    run.raf = requestAnimationFrame(tick);
+  }
+  function stopMusicShow() {
+    const run = musicRun.current; if (!run) return;
+    musicRun.current = null;
+    cancelAnimationFrame(run.raf); run.audio.pause();
+    // put SHOW LIGHT back the way it was before the music show
+    setShow((sh) => ({ ...sh, ...run.before }), false);
+    setMusicShow({ on: false, t: 0, len: 0, label: '' });
+  }
+  useEffect(() => () => { const run = musicRun.current; if (run) { cancelAnimationFrame(run.raf); run.audio.pause(); } }, []);
+  useEffect(() => { if (dept !== 'all' && musicRun.current) stopMusicShow(); }, [dept]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---------- Drag handling for every kind of object ----------
   function onMove(target, x, y) {
     const gsnap = getSettings().grid;
@@ -378,7 +431,8 @@ export default function Editor({ initial, onClose }) {
         const v = p.venue, s0 = stageRect(v);
         if (!s0) return p;
         if (target.id === 'runway') {
-          // slide the runway along the stage front
+          // slide the runway along the stage front (worked out in the stage's own frame when it is turned)
+          x = rotPt(x, y, s0.cx, s0.cy, -s0.rot).x;
           const rw = Number(v.stage.runW) || 2, centre = s0.x + (s0.w - rw) / 2;
           const nx = Math.max(s0.x, Math.min(s0.x + s0.w - rw, x));
           return { ...p, venue: { ...v, stage: { ...v.stage, runX: r1(nx - centre) } } };
@@ -803,7 +857,10 @@ export default function Editor({ initial, onClose }) {
 
       <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
         <b style={{ color: d.color }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
-        {dept === 'all' && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'Everything together. Venue changes the room and stage; LX, SX and LED/Vid add equipment.'}</span>}
+        {dept === 'all' && !venueOpen && (musicShow.on
+          ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
+          : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
+        {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'Everything together. Venue changes the room and stage; LX, SX and LED/Vid add equipment.'}</span>}
         {dept === 'lx' && (
           <>
             <select className="btn small add-select" aria-label="Add truss" value="" onChange={(e) => { if (e.target.value) lxApi.addTruss(e.target.value); }}>
@@ -828,6 +885,7 @@ export default function Editor({ initial, onClose }) {
         {dept === 'sound' && (
           <>
             <button className="btn small" onClick={() => setDialog('sndlib')}>Speaker library</button>
+            <button className="btn small" onClick={() => setDialog('music')}>♫ Music{project.sound.music ? `: ${project.sound.music.name}` : ''}</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={snd.showCoverage} onChange={() => setSnd((sd) => ({ ...sd, showCoverage: !sd.showCoverage }))} />SHOW SOUND</label>
             {snd.showCoverage && <span className="legend"><i style={{ background: '#F04438' }} />loud<i style={{ background: '#FDB022' }} /><i style={{ background: '#12B76A' }} />quieter · estimate</span>}
@@ -874,7 +932,7 @@ export default function Editor({ initial, onClose }) {
             {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
-          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} />}
+          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
           {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
@@ -887,7 +945,7 @@ export default function Editor({ initial, onClose }) {
 
         <main className="center">
           {has3d && (
-            <View3D active={view === '3d'} ledVideo={ledVideo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
+            <View3D active={view === '3d'} ledVideo={ledVideo} onModelInfo={setModelInfo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
               onContext={(target, x, y) => openMenu(target, x, y, true)}
@@ -904,7 +962,7 @@ export default function Editor({ initial, onClose }) {
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} zoomSignal={zoomSignal} traceDraft={traceDraft} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
-            showLight={showLightOn} clock={clock} frozen={view === '3d'}
+            showLight={showLightOn || (dept === 'all' && musicShow.on)} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => openMenu(target, x, y, false)}
             selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
@@ -964,6 +1022,7 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'presets' && <PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
+      {dialog === 'music' && <MusicDialog project={project} change={change} looks={show.looks || []} onClose={() => setDialog(null)} />}
       {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} video={ledVideo} onClose={() => setDialog(null)} />}
       {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
     </div>

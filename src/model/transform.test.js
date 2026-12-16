@@ -16,13 +16,15 @@ const base = () => {
   return p;
 };
 
-test('building item: rotation snaps to 90°, size follows the footprint after turning', () => {
+test('building item: turns to any angle; width / depth are its own', () => {
   let p = base();
   const t = { kind: 'item', id: 'r' };
-  p = setNumber(p, t, 'rot', 80);
-  assert.equal(p.items.find((i) => i.id === 'r').rot, 90);
-  p = setNumber(p, t, 'w', 3); // footprint width of a turned riser = its depth
-  assert.equal(p.items.find((i) => i.id === 'r').h, 3);
+  p = setNumber(p, t, 'rot', 37);
+  assert.equal(p.items.find((i) => i.id === 'r').rot, 37);
+  p = setNumber(p, t, 'rot', -10);
+  assert.equal(p.items.find((i) => i.id === 'r').rot, 350);
+  p = setNumber(p, t, 'w', 3);
+  assert.equal(p.items.find((i) => i.id === 'r').w, 3);
   assert.equal(numbersOf(p, t).w, 3);
   p = setNumber(p, t, 'elev', 0.6);
   assert.equal(numbersOf(p, t).elev, 0.6);
@@ -96,4 +98,28 @@ test('tables by hand: copied from the automatic layout, then Pax no longer moves
   assert.equal(s.placedSeats, (auto.units.length - 1) * 10 + 12);
   const t = newTable(p);
   assert.ok(!p.tables.list.some((u) => Math.hypot(u.x - t.x, u.y - t.y) < 2));
+});
+
+test('stage turns to any angle; steps and drape turn with it; points on the turned stage', async () => {
+  const { createProject, stageParts, inStagePart, stageRect } = await import('./project.js');
+  let p = createProject();
+  const st = stageRect(p.venue);
+  const steps0 = p.items.filter((i) => i.type === 'steps').map((i) => [i.x, i.y]);
+  p = setNumber(p, { kind: 'stage', id: 'stage' }, 'rot', 90);
+  assert.equal(p.venue.stage.rot, 90);
+  assert.equal(numbersOf(p, { kind: 'stage', id: 'stage' }).rot, 90);
+  const steps1 = p.items.filter((i) => i.type === 'steps').map((i) => [i.x, i.y]);
+  assert.notDeepEqual(steps0, steps1);
+  const parts = stageParts(p.venue);
+  // 12 x 6 stage turned 90°: now 6 wide and 12 deep around the same centre
+  assert.ok(parts.some((q) => inStagePart(q, st.cx, st.cy + 5.5)));
+  assert.ok(!parts.some((q) => inStagePart(q, st.cx + 5.5, st.cy)));
+});
+
+test('items: footprint and hit test at any angle', async () => {
+  const { itemBox, inItem } = await import('./items.js');
+  const it = { type: 'riser', x: 10, y: 10, w: 4, h: 2, rot: 45 };
+  const b = itemBox(it);
+  assert.ok(Math.abs(b.w - 4.24) < 0.02 && Math.abs(b.h - 4.24) < 0.02);
+  assert.ok(inItem(it, 11, 11)); assert.ok(!inItem(it, 11.9, 8.1));
 });

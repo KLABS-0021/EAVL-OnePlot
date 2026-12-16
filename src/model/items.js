@@ -56,10 +56,24 @@ export const movesWithStage = (it) => it.type === 'steps' || !!it.stageDrape;
 
 export const itemType = (id) => ITEM_TYPES.find((t) => t.id === id) || ITEM_TYPES[0];
 
-// Size of an item after rotation (only 90° steps are allowed).
+// Footprint of an item on the plan after it is turned (any angle): the box around it, lined up with the room.
+// item.w × item.h are its own width and depth (before turning).
 export function itemBox(item) {
-  const turned = item.rot % 180 !== 0;
-  return { w: turned ? item.h : item.w, h: turned ? item.w : item.h };
+  const a = (((Number(item.rot) || 0) % 360) * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const r2 = (n) => Math.round(n * 100) / 100;
+  if (itemType(item.type).round) return { w: item.w, h: item.w };
+  return { w: r2(item.w * c + item.h * s), h: r2(item.w * s + item.h * c) };
+}
+/** A plan point in the item's own coordinates (0,0 = its centre, x along its width). */
+export function toItemLocal(item, x, y) {
+  const a = (-(Number(item.rot) || 0) * Math.PI) / 180, dx = x - item.x, dy = y - item.y;
+  return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
+}
+/** Is the plan point on the item? */
+export function inItem(item, x, y) {
+  if (itemType(item.type).round) return Math.hypot(x - item.x, y - item.y) <= item.w / 2;
+  const p = toItemLocal(item, x, y);
+  return Math.abs(p.x) <= item.w / 2 && Math.abs(p.y) <= item.h / 2;
 }
 
 // Height of an item's top (3D). Decks use their own height; steps match what they lead up to.

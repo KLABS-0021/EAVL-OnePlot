@@ -1,7 +1,7 @@
 // Rig presets: one tap puts a whole lighting rig on the plot, sized to your stage and room.
 // Each preset is a recipe (which lights, how many, on which truss), not a fixed drawing.
 // Styles change how the lights are laid out; Shuffle tries another style, colours and movement.
-import { stageRect, runwayX } from './project.js';
+import { stageRect, runwayX, rotPt } from './project.js';
 import { defaultPrefix } from './lx.js';
 import { spreadOn, along } from './truss.js';
 
@@ -170,6 +170,14 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     }
   });
 
+  // a turned stage: build the rig as if it were straight, then turn everything with the stage
+  const rot = st0.rot || 0;
+  if (rot && st0.cx !== undefined) {
+    const T2 = (x, y) => { const q = rotPt(x, y, st0.cx, st0.cy, rot); return { x: r1(q.x), y: r1(q.y) }; };
+    Object.values(trusses).forEach((t) => { Object.assign(t, T2(t.x, t.y)); if (t.kind === 'straight' || t.kind === 'goalpost') { t.angle = (((Number(t.angle) || 0) + rot) % 360 + 360) % 360; t.dir = t.angle % 180 === 90 ? 'v' : 'h'; } });
+    Object.values(placed).forEach((p) => { Object.assign(p, T2(p.x, p.y)); p.rot = (((Number(p.rot) || 0) + rot) % 360 + 360) % 360; });
+    Object.values(state).forEach((q) => { const a = T2(q.ax, q.ay); q.ax = a.x; q.ay = a.y; });
+  }
   return { trusses: Object.values(trusses), groups, placed, state, summary: rigSummary(groups, Object.values(trusses), library) };
 }
 

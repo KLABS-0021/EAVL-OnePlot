@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import PlotCanvas from '../components/PlotCanvas.jsx';
+import { itemBox } from '../model/items.js';
 
 const PAD = 3; // metres of space around the room
 
@@ -23,7 +24,7 @@ function forDept(dept, data) {
 export function fitView(venue, ratio, items = []) {
   let x0 = 0, y0 = 0, x1 = venue.width, y1 = venue.length;
   items.forEach((it) => {
-    const tw = it.rot % 180 ? it.h : it.w, th = it.rot % 180 ? it.w : it.h;
+    const bx = itemBox(it), tw = bx.w, th = bx.h;
     x0 = Math.min(x0, it.x - tw / 2); x1 = Math.max(x1, it.x + tw / 2); y0 = Math.min(y0, it.y - th / 2); y1 = Math.max(y1, it.y + th / 2);
   });
   const W = x1 - x0 + PAD * 2, L = y1 - y0 + PAD * 2;

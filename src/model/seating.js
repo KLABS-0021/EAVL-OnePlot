@@ -1,6 +1,6 @@
 // Auto seating: fills the room with tables or chairs for the typed pax.
 // Keeps clear of the stage, walls, and "blocking" items (pillars, console area, risers).
-import { roomPolygon, pointInPolygon, stageRect, stageParts } from './project.js';
+import { roomPolygon, pointInPolygon, stageRect, stageParts, partBox } from './project.js';
 import { itemBox, itemType } from './items.js';
 
 // Layouts. dx / dy = centre-to-centre spacing (across / front-to-back), size = table width (or diameter),
@@ -40,6 +40,7 @@ export function layoutFor(venue) {
 function blockers(project, front) {
   const list = [];
   stageParts(project.venue).forEach((p) => {
+    if (p.rot) { const b = partBox(p); list.push({ x: b.x - 1, y: b.y - 1, w: b.w + 2, h: b.h + 2 }); return; } // turned stage: keep clear around it
     if (p.type === 'circle') list.push({ x: p.cx - p.r - 1, y: 0, w: p.r * 2 + 2, h: p.cy + p.r + front });
     else if (p.runway) list.push({ x: p.x - 1, y: p.y, w: p.w + 2, h: p.h + 1 });
     else list.push({ x: p.x - 1, y: 0, w: p.w + 2, h: p.h + front });

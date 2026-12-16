@@ -62,3 +62,12 @@ test('presets follow a moved stage', () => {
   assert.ok(us.y > 8 && us.y < 14, `US truss at ${us.y}`);
   assert.ok(us.x >= 2 && us.x + us.len <= 14.1);
 });
+
+test('presets turn with a turned stage', () => {
+  const p = createProject();
+  p.venue.width = 30; p.venue.length = 24;
+  p.venue.stage = { ...p.venue.stage, rot: 90 };
+  const r = buildRig(PRESETS.find((x) => x.id === 'gala'), { venue: p.venue, library: LIB });
+  const us = r.trusses.find((t) => t.name === 'US Truss');
+  assert.equal(us.angle, 90);
+});

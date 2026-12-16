@@ -13,6 +13,7 @@ import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
 import { trussMid } from '../model/truss.js';
 import { useSettings, setSettings } from '../store/settings.js';
+import { loadModel, placeModel } from '../three/refModel.js';
 import { itemType } from '../model/items.js';
 
 const isTouch = () => typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
@@ -77,7 +78,7 @@ export default function View3D(props) {
     const sun = new THREE.DirectionalLight('#FFFFFF', 1.1); sun.position.set(-20, 40, 30);
     scene.add(hemi, sun);
     const groups = {};
-    ['room', 'seating', 'lx', 'sound', 'led', 'util', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
+    ['room', 'model', 'seating', 'lx', 'sound', 'led', 'util', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now(), ptrs: new Set() };
     controls.addEventListener('change', () => { c.dirty = true; });
     // Move / Rotate / Height / Scale handles
@@ -113,6 +114,20 @@ export default function View3D(props) {
     c.dirty = true;
   }, [quality, appSet.aimDots]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPref('oneplot:fps', fpsOn ? '1' : '0'), [fpsOn]);
+  // SketchUp / 3D model as a see-through guide (loaded once, placed again when its settings change)
+  const modelInfo = project.view3d && project.view3d.model;
+  useEffect(() => {
+    const c = ctx.current; if (!c) return undefined;
+    let off = false;
+    if (!modelInfo) { c.groups.model.clear(); dirty(); if (props.onModelInfo) props.onModelInfo(null); return undefined; }
+    loadModel(modelInfo).then((loaded) => {
+      if (off || !ctx.current) return;
+      const r = placeModel(c.groups.model, loaded, modelInfo);
+      if (props.onModelInfo) props.onModelInfo(loaded ? { ...(r || {}), ok: true } : { ok: false, missing: true });
+      dirty();
+    }).catch((err) => { if (!off && props.onModelInfo) props.onModelInfo({ ok: false, error: String(err && err.message || err) }); });
+    return () => { off = true; };
+  }, [JSON.stringify(modelInfo)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a picture finished loading (LED key visual): draw again
   useEffect(() => { const f = () => dirty(); window.addEventListener('oneplot:redraw', f); return () => window.removeEventListener('oneplot:redraw', f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
