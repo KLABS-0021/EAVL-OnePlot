@@ -1,8 +1,14 @@
-export default function Logo() {
+// The OnePlot logo. Click it for the app menu: Settings, Keyboard shortcuts, About.
+import { useState } from 'react';
+import { AppMenu, OnePlotMark } from './AppMenu.jsx';
+
+export default function Logo({ dialog, setDialog }) {
+  const [own, setOwn] = useState(null);
+  const open = setDialog ? dialog : own;
+  const setOpen = setDialog || setOwn;
   return (
-    <div className="logo">
-      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2" y="2" width="18" height="18" /><path d="M2 13h18M8 2v11" /></svg>
-      <span>EAVL OnePlot</span>
-    </div>
+    <AppMenu open={open} setOpen={setOpen}>
+      <span className="logo"><OnePlotMark /><span>OnePlot</span></span>
+    </AppMenu>
   );
 }

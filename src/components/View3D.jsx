@@ -11,6 +11,8 @@ import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
+import { useSettings, setSettings } from '../store/settings.js';
+import { itemType } from '../model/items.js';
 
 const isTouch = () => typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 const getPref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
@@ -38,7 +40,12 @@ export default function View3D(props) {
   const [hint, setHint] = useState('');
   const [tool, setTool] = useState('move');
   const [live, setLive] = useState(''); // numbers shown while a tool is being dragged
-  const [quality, setQuality] = useState(() => getPref('oneplot:3dquality', isTouch() ? 'smooth' : 'best'));
+  const appSet = useSettings();
+  const quality = appSet.quality3d || getPref('oneplot:3dquality', isTouch() ? 'smooth' : 'best');
+  const setQuality = (q) => setSettings({ quality3d: q });
+  const [menuOpen, setMenuOpen] = useState(null); // 'view' | 'gear'
+  const [hover, setHover] = useState(null); // { x, y, text } tag under the mouse
+  const [focused, setFocused] = useState(''); // name of the item the camera is locked on
   const [fpsOn, setFpsOn] = useState(() => getPref('oneplot:fps', '0') === '1');
   const [fps, setFps] = useState(0);
   const s = settings3d(project);
@@ -254,6 +261,46 @@ export default function View3D(props) {
     }));
   }
 
+  // floor grid (Settings → Grid)
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    if (c.grid) { c.scene.remove(c.grid); c.grid.geometry.dispose(); c.grid.material.dispose(); c.grid = null; }
+    if (appSet.grid.show) {
+      const v = project.venue, gs = appSet.grid.size || 1;
+      const size = Math.ceil((Math.max(v.width, v.length) + 4) / gs) * gs;
+      const div = Math.min(400, Math.round(size / gs));
+      const grid = new THREE.GridHelper(size, div, '#AEB6C2', '#CDD3DB');
+      grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false;
+      grid.position.set(v.width / 2, 0.012, v.length / 2);
+      c.scene.add(grid); c.grid = grid;
+    }
+    c.dirty = true;
+  }, [appSet.grid.show, appSet.grid.size, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Focus: lock the camera on one item (F). It orbits around it and follows it when it moves.
+  const centerOf = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+  function focusOn(t) {
+    const c = ctx.current; if (!c) return;
+    const root = findRoot(t);
+    if (!root) return;
+    if (c.walk) setWalkMode(false);
+    const box = new THREE.Box3().setFromObject(root);
+    const center = box.getCenter(new THREE.Vector3());
+    const r = Math.max(1.2, box.getSize(new THREE.Vector3()).length() / 2);
+    const dirV = new THREE.Vector3().subVectors(c.camera.position, c.controls.target).normalize();
+    c.focus = { t, last: center.clone() };
+    moveCamera(center.clone().addScaledVector(dirV, r * 3), center, false);
+    setFocused(labelOf(t).split(' · ')[0]);
+  }
+  function unfocus() { const c = ctx.current; if (c) c.focus = null; setFocused(''); }
+  function followFocus(c) {
+    const root = findRoot(c.focus.t);
+    if (!root) { c.focus = null; setFocused(''); return; }
+    const center = centerOf(root);
+    const d = center.clone().sub(c.focus.last);
+    if (d.lengthSq() > 1e-6) { c.camera.position.add(d); c.controls.target.add(d); c.focus.last = center; c.dirty = true; }
+  }
+
   // ---------- render loop: runs while 3D is on screen, but only draws when something changed ----------
   useEffect(() => {
     const c = ctx.current; if (!c || !active) return undefined;
@@ -267,6 +314,7 @@ export default function View3D(props) {
         if (k >= 1) c.fly = null;
         c.dirty = true;
       }
+      if (c.focus && !c.fly) followFocus(c);
       if (c.walk) walkStep(c, dt); else c.controls.update();
       if (c.dirty) { c.renderer.render(c.scene, c.camera); c.dirty = false; c.frames += 1; }
       if (now - c.fpsT > 1000) { if (fpsRef.current) setFps(Math.round((c.frames * 1000) / (now - c.fpsT))); c.frames = 0; c.fpsT = now; }
@@ -369,6 +417,7 @@ export default function View3D(props) {
     if (cmd.type === 'walk') setWalkMode(!ctx.current?.walk);
     if (cmd.type === 'fit') fitView(!!cmd.instant);
     if (cmd.type === 'tool') setTool(cmd.name);
+    if (cmd.type === 'focus') { const c = ctx.current; const P = latest.current; if (c && c.focus) unfocus(); else if (P.sel) focusOn(P.sel); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmd]);
 
@@ -381,6 +430,7 @@ export default function View3D(props) {
       const c = ctx.current; if (!c || typing(e)) return;
       c.keys[k(e)] = true;
       if (e.key === 'Escape' && c.walk) setWalkMode(false);
+      if (e.key === 'Escape' && c.focus) unfocus();
       if (c.walk && e.key.startsWith('Arrow')) e.preventDefault();
       if (!c.walk && !e.ctrlKey && !e.metaKey && !e.altKey) { const t = TOOLS.find((x) => x[2].toLowerCase() === k(e)); if (t) setTool(t[0]); }
     };
@@ -438,6 +488,49 @@ export default function View3D(props) {
     if (t.kind === 'aim') return { x: 0, y: 0 };
     return null;
   }
+  // Hover (mouse): outline what is under the pointer and show its name and size
+  function hoverAt(e) {
+    const c = ctx.current;
+    if (!c || e.pointerType !== 'mouse' || e.buttons || c.walk || c.tc.dragging) return;
+    c.hoverEv = { clientX: e.clientX, clientY: e.clientY };
+    if (c.hoverRaf) return;
+    c.hoverRaf = requestAnimationFrame(() => {
+      c.hoverRaf = 0;
+      const ev = c.hoverEv; if (!ev) return;
+      const { t } = pick(ev);
+      const key = t && t.kind !== 'aim' ? t.kind + ':' + t.id : '';
+      if (key !== c.hoverKey) {
+        c.hoverKey = key;
+        if (c.hoverBox) { c.scene.remove(c.hoverBox); c.hoverBox.geometry.dispose(); c.hoverBox = null; }
+        const root = key ? findRoot(t) : null;
+        if (root) { c.hoverBox = new THREE.BoxHelper(root, '#8FB2F0'); c.scene.add(c.hoverBox); }
+        c.dirty = true;
+      }
+      const r = wrap.current.getBoundingClientRect();
+      setHover(key ? { x: ev.clientX - r.left, y: ev.clientY - r.top, text: labelOf(t) } : null);
+    });
+  }
+  function clearHover() {
+    const c = ctx.current; if (!c) return;
+    c.hoverEv = null; c.hoverKey = '';
+    if (c.hoverBox) { c.scene.remove(c.hoverBox); c.hoverBox.geometry.dispose(); c.hoverBox = null; c.dirty = true; }
+    setHover(null);
+  }
+  // name and size of an item, for the hover tag
+  function labelOf(t) {
+    const P = latest.current, p = P.project;
+    const n = numbersOf(p, t, P.numOpts) || {};
+    const f2 = (x) => fmt(x);
+    if (t.kind === 'fixture') { const f = P.fixtures.find((z) => z.key === t.id); return f ? `${f.name} · ${f.type || ''}`.trim() : 'Light'; }
+    if (t.kind === 'truss') { const tr = p.lx.trusses.find((z) => z.id === t.id); return tr ? `${tr.name} · ${f2(tr.len)} m · trim ${f2(n.elev)} m` : 'Truss'; }
+    if (t.kind === 'sitem') { const it = p.sound.items.find((z) => z.id === t.id); return it ? `${it.name || it.kind}${n.elev !== undefined ? ` · ${f2(n.elev)} m high` : ''}` : 'Sound'; }
+    if (t.kind === 'wall') { const w = p.led.walls.find((z) => z.id === t.id); return w ? `${w.name} · ${f2(n.w)} × ${f2(n.tall)} m` : 'LED wall'; }
+    if (t.kind === 'screen') { const sc = p.led.screens.find((z) => z.id === t.id); return sc ? `${sc.name} · ${sc.size}"` : 'Screen'; }
+    if (t.kind === 'item') { const it = p.items.find((z) => z.id === t.id); return it ? `${itemType(it.type).label}${n.w !== undefined ? ` · ${f2(n.w)}${n.d !== undefined ? ` × ${f2(n.d)}` : ''} m` : ''}` : 'Item'; }
+    if (t.kind === 'table') return `Table · ${f2(n.w)} m${n.seats !== undefined ? ` · ${n.seats} seats` : ''}`;
+    if (t.kind === 'stage') return `Stage · ${f2(n.w)} × ${f2(n.d)} m · ${f2(n.elev)} m high`;
+    return '';
+  }
   function cancelDrag() {
     const c = ctx.current; if (!c || !c.drag) return;
     (c.drag.roots || []).forEach((r) => r.o.position.copy(r.start));
@@ -447,6 +540,7 @@ export default function View3D(props) {
 
   function onDown(e) {
     const c = ctx.current; if (!c) return;
+    if (menuOpen) setMenuOpen(null);
     c.ptrs.add(e.pointerId);
     if (c.ptrs.size > 1) { clearLongPress(); cancelDrag(); c.down = null; return; } // two fingers = pan / zoom
     if (c.walk) { c.look = { x: e.clientX, y: e.clientY }; return; }
@@ -497,7 +591,9 @@ export default function View3D(props) {
       c.camera.quaternion.setFromEuler(eul); c.dirty = true;
       return;
     }
-    const d = c.drag; if (!d) return;
+    const d = c.drag;
+    if (!d) { hoverAt(e); return; }
+    if (hover) setHover(null);
     if (!d.moved && c.down && Math.hypot(e.clientX - c.down.x, e.clientY - c.down.y) < 4) return;
     const p = planeHit(setRay(e), d.planeY);
     if (!p) return;
@@ -563,24 +659,45 @@ export default function View3D(props) {
     if (tool === 'scale') return 'This item has a fixed size.';
     return '';
   })();
+  const toolWarn = walk || !single || multi.length > 1 || toolOk(tool, nums) ? '' : toolHint; // only say what can't be done
 
   return (
     <div className="view3d" style={{ display: active ? 'block' : 'none' }}>
-      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} />
+      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={(e) => { onUp(e); clearHover(); }} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} />
       <div className="v3-overlay">
         <div className="v3-top">
           <div className="v3-cams">
-            {[['foh', 'FOH'], ['stage', 'Stage'], ['guest', 'Guest'], ['top', 'Top'], ['corner', 'Corner']].map(([id, label]) => <button key={id} className="btn small" onClick={() => preset(id)}>{label}</button>)}
-            <button className="btn small" onClick={() => fitView(false)} title="Whole room on screen">Fit</button>
+            <div className="v3-drop">
+              <button className="btn small" aria-haspopup="menu" aria-expanded={menuOpen === 'view'} onClick={() => setMenuOpen(menuOpen === 'view' ? null : 'view')}>View ▾</button>
+              {menuOpen === 'view' && (
+                <div className="v3-menu" role="menu" onClick={() => setMenuOpen(null)}>
+                  <button role="menuitem" onClick={() => fitView(false)}>Whole room<span>0</span></button>
+                  {[['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
+                </div>
+              )}
+            </div>
             <button className={'btn small' + (walk ? ' primary' : '')} onClick={() => setWalkMode(!walk)}>{walk ? 'Stop walking' : '🚶 Walk'}</button>
+            {!walk && single && <button className={'btn small' + (focused ? ' primary' : '')} onClick={() => (focused ? unfocus() : focusOn(single))} title="Lock the camera on the selected item (F)">{focused ? `◉ ${focused}` : '◎ Focus'}</button>}
+            {!walk && !single && focused && <button className="btn small primary" onClick={unfocus}>◉ {focused}</button>}
           </div>
           <div className="v3-quality">
-            <div className="seg" role="group" aria-label="3D quality">
-              <button className={quality === 'smooth' ? 'on' : ''} onClick={() => setQuality('smooth')} title="Faster: lower resolution, simpler beams">Smooth</button>
-              <button className={quality === 'best' ? 'on' : ''} onClick={() => setQuality('best')} title="Sharpest picture">Best</button>
-            </div>
-            <label className="check small"><input type="checkbox" checked={fpsOn} onChange={(e) => setFpsOn(e.target.checked)} /> FPS</label>
             {fpsOn && <span className="v3-fps" aria-label="Frames per second">{fps ? `${fps} fps` : 'idle'}</span>}
+            <div className="v3-drop">
+              <button className="btn small icon" aria-label="3D settings" aria-expanded={menuOpen === 'gear'} onClick={() => setMenuOpen(menuOpen === 'gear' ? null : 'gear')}>⚙</button>
+              {menuOpen === 'gear' && (
+                <div className="v3-menu right" role="menu">
+                  <div className="v3-menu-row"><span>Quality</span>
+                    <div className="seg" role="group" aria-label="3D quality">
+                      <button className={quality === 'smooth' ? 'on' : ''} onClick={() => setQuality('smooth')} title="Faster: lower resolution, simpler beams">Smooth</button>
+                      <button className={quality === 'best' ? 'on' : ''} onClick={() => setQuality('best')} title="Sharpest picture">Best</button>
+                    </div>
+                  </div>
+                  <label className="check small"><input type="checkbox" checked={fpsOn} onChange={(e) => setFpsOn(e.target.checked)} /> Show FPS</label>
+                  <label className="check small"><input type="checkbox" checked={appSet.grid.show} onChange={(e) => setSettings({ grid: { show: e.target.checked } })} /> Floor grid</label>
+                </div>
+              )}
+            </div>
+            <button className="btn small icon" aria-label="Help and keyboard shortcuts" title="Help (?)" onClick={() => props.onHelp && props.onHelp()}>?</button>
           </div>
         </div>
         {!walk && (
@@ -592,7 +709,7 @@ export default function View3D(props) {
                 </button>
               ))}
             </div>
-            {(live || toolHint) && <div className={'v3-live' + (live ? ' on' : '')} role="status">{live || toolHint}</div>}
+            {(live || toolWarn) && <div className={'v3-live' + (live ? ' on' : '')} role="status">{live || toolWarn}</div>}
           </div>
         )}
       </div>
@@ -603,7 +720,8 @@ export default function View3D(props) {
           ))}
         </div>
       )}
-      <div className="v3-help">{hint || 'Drag = orbit · Right-drag / 2 fingers = pan · Scroll / pinch = zoom · Right-click / long-press an item = menu · Double-click = fly to it · Shift+click = add to selection'}</div>
+      {hint && <div className="v3-help">{hint}</div>}
+      {hover && !live && <div className="v3-tag" style={{ left: hover.x + 14, top: hover.y + 16 }}>{hover.text}</div>}
     </div>
   );
 }

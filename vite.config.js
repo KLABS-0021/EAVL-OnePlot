@@ -10,7 +10,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'EAVL OnePlot',
+        name: 'OnePlot',
         short_name: 'OnePlot',
         description: 'One venue plot for lighting, sound and LED.',
         theme_color: '#1F5FD6',

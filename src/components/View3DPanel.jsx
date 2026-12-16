@@ -1,4 +1,5 @@
 // Left panel in 3D: building settings (heights, colours, ceiling, people, haze).
+import Range from './Range.jsx';
 import NumInput from './NumInput.jsx';
 import { settings3d } from '../three/build.js';
 import { TablesBox } from './VenuePanel.jsx';
@@ -26,7 +27,7 @@ export default function View3DPanel({ project, change, tablesApi, seating }) {
       <label className="check"><input type="checkbox" checked={s.ceiling} onChange={(e) => set({ ceiling: e.target.checked })} /> Ceiling (seen from inside)</label>
       <label className="check"><input type="checkbox" checked={s.people} onChange={(e) => set({ people: e.target.checked })} /> People at the tables</label>
       <label className="check"><input type="checkbox" checked={s.edges} onChange={(e) => set({ edges: e.target.checked })} /> SketchUp-style edges</label>
-      <label className="check"><input type="checkbox" checked={s.labels} onChange={(e) => set({ labels: e.target.checked })} /> Names on lights, speakers, trusses, LED</label>
+      <label className="check"><input type="checkbox" checked={s.labels} onChange={(e) => set({ labels: e.target.checked })} /> Names above items</label>
       {tablesApi && seating && project.venue.seating !== 'none' && <><h4>Tables</h4><TablesBox tablesApi={tablesApi} seating={seating} /></>}
       <h4>Floor / carpet</h4>
       <Swatches list={FLOORS} value={s.floorColor} field="floorColor" />
@@ -35,7 +36,7 @@ export default function View3DPanel({ project, change, tablesApi, seating }) {
       <h4>Drape behind stage</h4>
       <Swatches list={[['#16171A', 'Black'], ['#2B2140', 'Purple'], ['#3B1212', 'Red'], ['#F2F2F2', 'White']]} value={s.drapeColor} field="drapeColor" />
       <h4>SHOW LIGHT haze <span className="muted">{Math.round(s.haze * 100)}%</span></h4>
-      <input className="sl-range" type="range" min="0" max="1" step="0.05" aria-label="Haze" value={s.haze} onChange={(e) => set({ haze: Number(e.target.value) }, false)} />
+      <Range min="0" max="1" step="0.05" aria-label="Haze" value={s.haze} onChange={(e) => set({ haze: Number(e.target.value) }, false)} />
       <p className="hint small">Heights: click a truss, stage, riser, flown speaker or LED wall, then use Height (or type it on the right). Lights hang under their truss.</p>
     </div>
   );

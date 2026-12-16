@@ -26,10 +26,10 @@ export const SEATING = [
 ];
 
 export const DEPARTMENTS = [
-  { id: 'all', label: 'All', color: '#3C4757' },
+  { id: 'all', label: 'Overview', color: '#3C4757' },
   { id: 'lx', label: 'LX', color: '#1F5FD6' },
-  { id: 'sound', label: 'Sound', color: '#0E9384' },
-  { id: 'led', label: 'LED / Video', color: '#7A5AF8' },
+  { id: 'sound', label: 'SX', color: '#0E9384' },
+  { id: 'led', label: 'LED/Vid', color: '#7A5AF8' },
 ];
 
 export function createProject(info = {}) {

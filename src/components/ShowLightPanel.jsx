@@ -1,5 +1,6 @@
 // SHOW LIGHT controls (left panel while SHOW LIGHT is on).
 // Settings apply to the selected lights, or to every light when nothing is selected.
+import Range from './Range.jsx';
 import { useState } from 'react';
 import { SWATCHES, GOBOS, MOVES } from '../model/showlight.js';
 
@@ -25,11 +26,11 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
       </div>
 
       <h4>Intensity <span className="muted">{current.mixed.intensity ? 'mixed' : `${current.intensity}%`}</span></h4>
-      <input className="sl-range" type="range" min="0" max="100" step="1" aria-label="Intensity" value={current.intensity}
+      <Range min="0" max="100" step="1" aria-label="Intensity" value={current.intensity}
         onChange={(e) => api.apply({ intensity: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} onKeyUp={() => api.commit()} />
 
       <h4>Beam width (zoom) <span className="muted">{current.mixed.width ? 'mixed' : `${Math.max(current.zoom[0], Math.min(current.zoom[1], current.width))}°`} · range {current.zoom[0]}–{current.zoom[1]}°</span></h4>
-      <input className="sl-range" type="range" min={current.zoom[0]} max={Math.max(current.zoom[1], current.zoom[0] + 1)} step={current.zoom[1] <= 6 ? 0.5 : 1} aria-label="Beam width" value={Math.max(current.zoom[0], Math.min(current.zoom[1], current.width))}
+      <Range min={current.zoom[0]} max={Math.max(current.zoom[1], current.zoom[0] + 1)} step={current.zoom[1] <= 6 ? 0.5 : 1} aria-label="Beam width" value={Math.max(current.zoom[0], Math.min(current.zoom[1], current.width))}
         onChange={(e) => api.apply({ width: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} onKeyUp={() => api.commit()} />
       <div className="sl-scale small muted"><span>Narrow</span><span>Wide</span></div>
 
@@ -77,10 +78,10 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
       </div>
       <div className="sl-grid">
         <label>Speed <span className="muted">{move.speed}×</span>
-          <input className="sl-range" type="range" min="0.2" max="4" step="0.1" aria-label="Movement speed" value={move.speed} onChange={(e) => api.setMove({ speed: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} />
+          <Range min="0.2" max="4" step="0.1" aria-label="Movement speed" value={move.speed} onChange={(e) => api.setMove({ speed: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} />
         </label>
         <label>Size <span className="muted">{move.size} m</span>
-          <input className="sl-range" type="range" min="0.5" max="10" step="0.5" aria-label="Movement size" value={move.size} onChange={(e) => api.setMove({ size: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} />
+          <Range min="0.5" max="10" step="0.5" aria-label="Movement size" value={move.size} onChange={(e) => api.setMove({ size: Number(e.target.value) }, false)} onPointerUp={() => api.commit()} />
         </label>
       </div>
       <button className={'btn' + (playing ? '' : ' primary')} onClick={() => setPlaying(!playing)}>{playing ? '❚❚ Pause' : '▶ Play (movement + spin)'}</button>

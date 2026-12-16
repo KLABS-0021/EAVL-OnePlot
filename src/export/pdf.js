@@ -193,7 +193,7 @@ export async function buildPdf(input, opts = {}) {
   }
   data = { ...data, lxImgs };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: `${project.info.event} - EAVL OnePlot`, creator: 'EAVL OnePlot' });
+  doc.setProperties({ title: `${project.info.event} - OnePlot`, creator: 'OnePlot' });
 
   const plots = [['plot-all', 'all', 'Combined plot'], ['plot-lx', 'lx', 'Lighting plot'], ['plot-sound', 'sound', 'Sound plot'], ['plot-led', 'led', 'LED / video plot']];
   let first = true;
@@ -290,7 +290,7 @@ export async function buildPdf(input, opts = {}) {
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
-    doc.text(`EAVL OnePlot  ·  Page ${i} of ${n}`, PW - M - (i <= plan.filter((p) => p.startsWith('plot')).length ? 0 : 4), PH - M + (i <= plan.filter((p) => p.startsWith('plot')).length ? -2 : 2), { align: 'right' });
+    doc.text(`OnePlot  ·  Page ${i} of ${n}`, PW - M - (i <= plan.filter((p) => p.startsWith('plot')).length ? 0 : 4), PH - M + (i <= plan.filter((p) => p.startsWith('plot')).length ? -2 : 2), { align: 'right' });
   }
   const titles = Array.from({ length: n }, (_, i) => (doc.__titles || [])[i] || `Page ${i + 1}`);
   return { blob: doc.output('blob'), titles };
@@ -314,7 +314,7 @@ export function dataUrlToBlob(url) {
 export async function buildLooksPdf(input, looks, opts = {}) {
   const data = { ...input, fixtures: rigged(input.fixtures) };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  doc.setProperties({ title: `${data.project.info.event} - SHOW LIGHT looks`, creator: 'EAVL OnePlot' });
+  doc.setProperties({ title: `${data.project.info.event} - SHOW LIGHT looks`, creator: 'OnePlot' });
   const lxImgs = {};
   for (const f of data.fixtures) {
     if (lxImgs[f.libId] !== undefined) continue;
@@ -330,7 +330,7 @@ export async function buildLooksPdf(input, looks, opts = {}) {
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
-    doc.text(`EAVL OnePlot  ·  SHOW LIGHT  ·  Page ${i} of ${n}`, PW - M, PH - M - 2, { align: 'right' });
+    doc.text(`OnePlot  ·  SHOW LIGHT  ·  Page ${i} of ${n}`, PW - M, PH - M - 2, { align: 'right' });
   }
   return doc.output('blob');
 }

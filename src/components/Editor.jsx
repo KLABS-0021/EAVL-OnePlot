@@ -4,6 +4,8 @@ import { useHistory } from '../store/useHistory.js';
 import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
+import { useSettings, getSettings, setSettings } from '../store/settings.js';
+import { projectToFile } from '../store/projectFile.js';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { itemType } from '../model/items.js';
@@ -45,6 +47,10 @@ export default function Editor({ initial, onClose }) {
   const [has3d, setHas3d] = useState(false);     // 3D stays loaded after the first time, so switching is instant
   const [cmd3d, setCmd3d] = useState(null);
   const [walk3d, setWalk3d] = useState(false);
+  const [appDialog, setAppDialog] = useState(null); // settings / shortcuts / about (from the OnePlot menu)
+  const [zoomSignal, setZoomSignal] = useState(null);
+  const clip = useRef([]); // Ctrl+C copies here
+  const appSet = useSettings();
   // Switching 2D / 3D always shows the whole room.
   const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
   const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
@@ -307,6 +313,8 @@ export default function Editor({ initial, onClose }) {
 
   // ---------- Drag handling for every kind of object ----------
   function onMove(target, x, y) {
+    const gsnap = getSettings().grid;
+    if (gsnap.snap && target.kind !== 'aim') { const g = gsnap.size || 1; x = Math.round(Math.round(x / g) * g * 100) / 100; y = Math.round(Math.round(y / g) * g * 100) / 100; }
     if (target.kind === 'aim') {
       // Move this light's aim; if it is part of a selection of lights, move all their aims by the same amount.
       setLx((l) => {
@@ -386,6 +394,8 @@ export default function Editor({ initial, onClose }) {
     };
   }
   function onGroupMove(dx, dy) {
+    const gsnap = getSettings().grid;
+    if (gsnap.snap) { const q = gsnap.size || 1; dx = Math.round(dx / q) * q; dy = Math.round(dy / q) * q; }
     const g = groupStart.current;
     if (!g) return;
     const at = (list) => new Map(list.map(([id, x, y]) => [id, { x: r1(x + dx), y: r1(y + dy) }]));
@@ -498,6 +508,30 @@ export default function Editor({ initial, onClose }) {
     setSel(null);
   }
 
+  // Single-key shortcuts (see the Keyboard shortcuts list in the OnePlot menu)
+  function plainKey(e) {
+    const k = e.key;
+    if (k === '?') { setAppDialog('shortcuts'); return true; }
+    if (k.toLowerCase() === 'v') { openVenue(); return true; }
+    if (k >= '1' && k <= String(DEPARTMENTS.length)) { switchDept(DEPARTMENTS[Number(k) - 1].id); return true; }
+    if (k.toLowerCase() === 't') { show3d(view !== '3d'); return true; }
+    if (k.toLowerCase() === 'g') { setSettings({ grid: { show: !getSettings().grid.show } }); return true; }
+    if (k === '0') { if (view === '3d') setCmd3d({ type: 'fit', n: Date.now() }); else setFitSignal((n) => n + 1); return true; }
+    if ((k === '+' || k === '=' || k === '-') && view !== '3d') { setZoomSignal({ dir: k === '-' ? -1 : 1, n: Date.now() }); return true; }
+    if (k.toLowerCase() === 'f' && view === '3d') { setCmd3d({ type: 'focus', n: Date.now() }); return true; }
+    return false;
+  }
+  function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }
+  function saveProjectFile() { saveFile(new Blob([projectToFile(project)], { type: 'application/json' }), `${safeName(project.info.event)}.oneplot.json`); }
+  function pasteClip() {
+    let p = project; const made = [];
+    clip.current.forEach((t) => { const r = duplicateOf(p, t); if (r.target !== t) { p = r.project; made.push(r.target); } });
+    if (!made.length) return;
+    change(() => p);
+    clip.current = made; // paste again = another copy next to this one
+    if (made.length === 1) setSel(made[0]); else { setSelOne(null); setMulti(made); }
+  }
+
   // ---------- Exact numbers (right panel) and the 3D Move / Rotate / Height / Scale tools ----------
   const numOpts = { ledLib, soundLib, fixtures };
   function onSet(target, patch) {
@@ -535,6 +569,11 @@ export default function Editor({ initial, onClose }) {
         else makeGroup(multi);
       }
       else if (mod && e.key.toLowerCase() === 'd' && !typing && !dialog && sel) { e.preventDefault(); duplicateTarget(sel); }
+      else if (mod && e.key.toLowerCase() === 'c' && !typing && !dialog && (sel || multi.length)) { const l = multi.length > 1 ? multi : [sel]; clip.current = l.filter((t) => CAN_DUPLICATE.includes(t.kind)); }
+      else if (mod && e.key.toLowerCase() === 'v' && !typing && !dialog && clip.current.length) { e.preventDefault(); pasteClip(); }
+      else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProjectFile(); }
+      else if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); setPlacing(null); setDialog('export'); }
+      else if (!mod && !e.altKey && !typing && !dialog && !appDialog && !(view === '3d' && walk3d) && plainKey(e)) { /* handled */ }
       else if (e.key.startsWith('Arrow') && !(view === '3d' && walk3d) && !typing && !dialog && (sel || multi.length > 1)) {
         e.preventDefault();
         const st = e.shiftKey ? 1 : 0.1;
@@ -591,13 +630,14 @@ export default function Editor({ initial, onClose }) {
   return (
     <div className="editor">
       <header className="topbar">
-        <Logo />
+        <Logo dialog={appDialog} setDialog={setAppDialog} />
         <button className="btn ghost" onClick={onClose}>← Projects</button>
         <div className="title">{project.info.event}<span className="muted"> · {project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
         <div className="grow" />
-        <div className="seg" role="tablist" aria-label="Department">
+        <div className="seg dept-seg" role="tablist" aria-label="Department">
+          <button role="tab" aria-selected={venueOpen} className={venueOpen ? 'on' : ''} onClick={openVenue} title="Room, stage, seating and building items (V)">Venue</button>
           {DEPARTMENTS.map((x) => (
-            <button key={x.id} role="tab" aria-selected={dept === x.id} className={dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)}>
+            <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)}>
               {x.id !== 'all' && <i style={{ background: x.color }} />}{x.label}
             </button>
           ))}
@@ -607,7 +647,6 @@ export default function Editor({ initial, onClose }) {
           <button role="tab" aria-selected={view === '3d'} className={view === '3d' ? 'on' : ''} onClick={() => show3d(true)}>3D</button>
         </div>
         <div className="grow" />
-        <button className={'btn' + (venueOpen ? ' primary' : '')} aria-pressed={venueOpen} onClick={() => { setVenueOpen((v) => !v); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }} title="Room, stage, seating and building items">Venue</button>
         <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
         <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
         <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
@@ -615,8 +654,8 @@ export default function Editor({ initial, onClose }) {
       </header>
 
       <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
-        <b style={{ color: d.color }}>{dept === 'all' ? 'ALL · VENUE' : d.label.toUpperCase()}</b>
-        {dept === 'all' && <span className="muted">Everything together. Tap Venue (top right) to change the room, stage or seating; pick LX, Sound or LED to add equipment.</span>}
+        <b style={{ color: d.color }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
+        {dept === 'all' && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'Everything together. Venue changes the room and stage; LX, SX and LED/Vid add equipment.'}</span>}
         {dept === 'lx' && (
           <>
             <button className="btn small" onClick={() => lxApi.addTruss('h')}>+ Truss</button>
@@ -684,6 +723,7 @@ export default function Editor({ initial, onClose }) {
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
               onContext={(target, x, y) => openMenu(target, x, y, true)}
+              onHelp={() => setAppDialog('shortcuts')}
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
@@ -692,7 +732,7 @@ export default function Editor({ initial, onClose }) {
             editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
             soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led' || showLightOn}
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
-            fitSignal={fitSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
+            fitSignal={fitSignal} zoomSignal={zoomSignal} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => openMenu(target, x, y, false)}

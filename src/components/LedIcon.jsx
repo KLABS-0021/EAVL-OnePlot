@@ -9,7 +9,7 @@ export function LedIcon({ size = 20 }) {
 }
 
 // Test pattern drawn to any size (w × h in the parent's units): colour bars, a frame, crosshair and a label.
-export function TestPattern({ w, h, label = 'EAVL OnePlot · TEST' }) {
+export function TestPattern({ w, h, label = 'OnePlot · TEST' }) {
   const bars = ['#FFFFFF', '#FFD60A', '#00E5FF', '#00E676', '#FF4081', '#FF1744', '#2962FF'];
   const bw = w / bars.length;
   return (

@@ -272,7 +272,11 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .sl-sw.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }
 .sl-any { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
 .sl-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.sl-range { width: 100%; }
+.sl-range { width: 100%; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(to right, #1F5FD6 0 var(--p, 0%), #D0D5DD var(--p, 0%) 100%); outline: none; margin: 10px 0; }
+.sl-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid #1F5FD6; box-shadow: 0 1px 3px rgba(0,0,0,.25); cursor: pointer; }
+.sl-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid #1F5FD6; cursor: pointer; }
+.sl-range::-moz-range-track { background: transparent; }
+.sl-range:focus-visible { box-shadow: 0 0 0 3px rgba(31,95,214,.3); }
 .sl-scale { display: flex; justify-content: space-between; margin-top: -2px; }
 .sl-seg { display: flex; width: 100%; }
 .sl-seg button { flex: 1; }
@@ -379,3 +383,52 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 /* Project files on the start page */
 .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .card-actions { display: flex; gap: 6px; }
+
+/* ---------- OnePlot menu, settings, shortcuts ---------- */
+.app-menu { position: relative; }
+.app-menu-btn { display: flex; align-items: center; gap: 4px; background: none; border: 0; padding: 4px 6px; border-radius: 6px; cursor: pointer; color: inherit; font: inherit; }
+.app-menu-btn:hover { background: #EEF2F7; }
+.app-menu-btn .caret { font-size: 10px; color: #667085; }
+.app-menu-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 220px; background: #fff; border: 1px solid #E4E7EC; border-radius: 10px; box-shadow: 0 8px 24px rgba(16,24,40,.16); padding: 4px; display: flex; flex-direction: column; }
+.app-menu-list button { display: flex; justify-content: space-between; text-align: left; padding: 9px 12px; border: 0; background: none; border-radius: 6px; font: inherit; cursor: pointer; color: #1B2430; }
+.app-menu-list button:hover { background: #F2F4F7; }
+.app-menu-list button span { color: #98A2B3; }
+.settings { display: flex; flex-direction: column; gap: 10px; }
+.set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.set-row > span { display: flex; flex-direction: column; font-weight: 600; font-size: 14px; }
+.set-row small { font-weight: 400; color: #667085; font-size: 12px; }
+.settings-seg button { white-space: nowrap; }
+.dialog.wide { max-width: 760px; width: calc(100vw - 32px); }
+.shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px 22px; max-height: 60vh; overflow: auto; }
+.shortcuts h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #667085; }
+.sc-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; font-size: 13px; }
+.sc-row kbd { flex: 0 0 auto; min-width: 92px; font: 600 12px ui-monospace, Menlo, monospace; background: #F2F4F7; border: 1px solid #D0D5DD; border-bottom-width: 2px; border-radius: 5px; padding: 2px 6px; }
+.about-logo { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.about-logo div { display: flex; flex-direction: column; }
+.about-logo b { font-size: 20px; }
+.about dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.about dt { color: #667085; }
+.about dd { margin: 0; font-weight: 600; }
+.dept-seg button { white-space: nowrap; }
+.canvas-wrap.panning, .canvas-wrap.panning .plot { cursor: grab; }
+
+/* ---------- cleaner 3D overlay ---------- */
+.v3-drop { position: relative; }
+.v3-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 170px; background: #fff; border: 1px solid #E4E7EC; border-radius: 9px; box-shadow: 0 8px 20px rgba(16,24,40,.18); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.v3-menu.right { left: auto; right: 0; padding: 8px 10px; gap: 8px; min-width: 210px; }
+.v3-menu > button { display: flex; justify-content: space-between; padding: 7px 10px; border: 0; background: none; border-radius: 6px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.v3-menu > button:hover { background: #F2F4F7; }
+.v3-menu > button span { color: #98A2B3; }
+.v3-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.btn.icon { min-width: 30px; justify-content: center; }
+.v3-tools button { min-width: 48px; min-height: 40px; padding: 4px 3px; font-size: 10px; }
+.v3-tools button svg { width: 15px; height: 15px; }
+.v3-tag { position: absolute; z-index: 5; pointer-events: none; background: rgba(27,36,48,.92); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+
+/* ---------- Dark mode (Settings → Appearance) ---------- */
+/* The whole app is flipped to dark; pictures, 3D and colour swatches are flipped back so they keep their real colours. */
+html[data-theme='dark'] { background: #111418; }
+html[data-theme='dark'] body { filter: invert(0.92) hue-rotate(180deg); background: #EDEFF2; }
+html[data-theme='dark'] img, html[data-theme='dark'] canvas, html[data-theme='dark'] video,
+html[data-theme='dark'] .sl-sw, html[data-theme='dark'] input[type='color'],
+html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }

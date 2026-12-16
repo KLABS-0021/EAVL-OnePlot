@@ -4,6 +4,7 @@
 // - Phone / iPad: one finger draws the box, two fingers move and zoom.
 // - Click something to select it; drag to move it (snaps to 0.1 m). Double-click / double-tap a light to set its DMX address.
 // - Which things can be edited depends on the department: All = venue items, LX = trusses + fixtures.
+import { useSettings } from '../store/settings.js';
 import { useClock } from '../store/clock.js';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { roomPolygon, stageRect } from '../model/project.js';
@@ -19,6 +20,7 @@ const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
 
 function PlotCanvas(props) {
+  const appSet = useSettings();
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
@@ -89,6 +91,22 @@ function PlotCanvas(props) {
     return () => el.removeEventListener('wheel', onWheel);
   });
 
+  // keyboard zoom (+ / −) from the editor
+  useEffect(() => {
+    if (!props.zoomSignal || !view) return;
+    const vhh = view.w * (size.h / size.w);
+    zoomAt({ x: view.x + view.w / 2, y: view.y + vhh / 2 }, props.zoomSignal.dir > 0 ? 1 / 1.25 : 1.25);
+  }, [props.zoomSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // hold Space and drag to pan (like Photoshop)
+  const spaceDown = useRef(false);
+  useEffect(() => {
+    const typing = (e) => /input|textarea|select/i.test(e.target.tagName);
+    const dn = (e) => { if (e.code === 'Space' && !typing(e)) { spaceDown.current = true; if (wrap.current) wrap.current.classList.add('panning'); e.preventDefault(); } };
+    const up = (e) => { if (e.code === 'Space') { spaceDown.current = false; if (wrap.current) wrap.current.classList.remove('panning'); } };
+    window.addEventListener('keydown', dn); window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); };
+  }, []);
+
   if (!view) return <div ref={wrap} className="canvas-wrap" />;
   const vh = exportView ? exportView.h : view.w * (size.h / size.w);
 
@@ -123,6 +141,8 @@ function PlotCanvas(props) {
       if (target && onContext && target.kind !== 'aim' && target.kind !== 'cable') onContext(target, e.clientX, e.clientY);
       return;
     }
+    // Space+drag or middle button: pan the plan
+    if (!exportView && (spaceDown.current || e.button === 1)) { action.current = { type: 'pan', sx: e.clientX, sy: e.clientY, view }; return; }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (longPress.current) { clearTimeout(longPress.current.t); longPress.current = null; }
     if (pointers.current.size === 2) { setBox(null); action.current = { type: 'pinch' }; return; }
@@ -285,15 +305,16 @@ function PlotCanvas(props) {
   const multiSet = new Set(multi.map((m) => m.kind + ':' + m.id));
   const isSel = (kind, id) => (sel && sel.kind === kind && sel.id === id) || multiSet.has(kind + ':' + id);
   const lineW = view.w / 600;
+  const gs = appSet.grid.size || 1;
 
   const svgEl = (
       <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} onContextMenu={(e) => e.preventDefault()} role="img" aria-label="Venue plot">
         <defs>
-          <pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#EEF0F3" strokeWidth="0.03" /></pattern>
-          <pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="url(#g1)" /><path d="M5 0H0V5" fill="none" stroke="#DDE2E8" strokeWidth="0.05" /></pattern>
+          <pattern id="g1" width={gs} height={gs} patternUnits="userSpaceOnUse"><path d={`M${gs} 0H0V${gs}`} fill="none" stroke="#EEF0F3" strokeWidth={0.03 * Math.min(1, gs * 2)} /></pattern>
+          <pattern id="g5" width={gs * 5} height={gs * 5} patternUnits="userSpaceOnUse"><rect width={gs * 5} height={gs * 5} fill="url(#g1)" /><path d={`M${gs * 5} 0H0V${gs * 5}`} fill="none" stroke="#DDE2E8" strokeWidth="0.05" /></pattern>
         </defs>
         <rect x={view.x - 1} y={view.y - 1} width={view.w + 2} height={vh + 2} fill="#FFFFFF" />
-        <rect x={-200} y={-200} width={400 + v.width} height={400 + v.length} fill="url(#g5)" />
+        {appSet.grid.show && <rect x={-200} y={-200} width={400 + v.width} height={400 + v.length} fill="url(#g5)" />}
 
         {/* Venue */}
         <g opacity={dimVenue ? 0.45 : 1}>
