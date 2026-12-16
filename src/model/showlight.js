@@ -19,7 +19,45 @@ export const SWATCHES = [
 
 export const GOBOS = [
   { id: 'open', label: 'Open' }, { id: 'dots', label: 'Dots' }, { id: 'breakup', label: 'Breakup' }, { id: 'stripes', label: 'Stripes' },
+  { id: 'star', label: 'Star' }, { id: 'triangles', label: 'Triangles' }, { id: 'flower', label: 'Flower' }, { id: 'rings', label: 'Rings' },
+  { id: 'sun', label: 'Sun rays' }, { id: 'cross', label: 'Cross' }, { id: 'bubbles', label: 'Bubbles' }, { id: 'window', label: 'Window' },
 ];
+
+// The newer gobos as SVG paths in a 0..1 box (used for the 2D plan and the 3D beams).
+const f3 = (n) => Math.round(n * 1000) / 1000;
+const circ = (cx, cy, r) => `M${f3(cx - r)} ${f3(cy)}a${f3(r)} ${f3(r)} 0 1 0 ${f3(r * 2)} 0a${f3(r)} ${f3(r)} 0 1 0 ${f3(-r * 2)} 0Z`;
+const poly = (pts) => 'M' + pts.map(([x, y]) => `${f3(x)} ${f3(y)}`).join('L') + 'Z';
+const starPts = (cx, cy, r1, r2, n) => Array.from({ length: n * 2 }, (_, i) => { const a = (i / (n * 2)) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? r2 : r1; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+export const GOBO_SHAPES = {
+  star: poly(starPts(0.5, 0.52, 0.46, 0.19, 5)),
+  triangles: [0, 1, 2].map((k) => { const a = (k / 3) * Math.PI * 2 - Math.PI / 2, cx = 0.5 + Math.cos(a) * 0.24, cy = 0.5 + Math.sin(a) * 0.24; return poly([[cx, cy - 0.17], [cx + 0.15, cy + 0.1], [cx - 0.15, cy + 0.1]]); }).join(''),
+  flower: Array.from({ length: 6 }, (_, k) => { const a = (k / 6) * Math.PI * 2; return circ(0.5 + Math.cos(a) * 0.24, 0.5 + Math.sin(a) * 0.24, 0.15); }).join('') + circ(0.5, 0.5, 0.1),
+  rings: circ(0.5, 0.5, 0.48) + circ(0.5, 0.5, 0.38) + circ(0.5, 0.5, 0.28) + circ(0.5, 0.5, 0.18) + circ(0.5, 0.5, 0.08),
+  sun: Array.from({ length: 12 }, (_, k) => { const a = (k / 12) * Math.PI * 2, b = a + 0.12; return poly([[0.5, 0.5], [0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5], [0.5 + Math.cos(b) * 0.5, 0.5 + Math.sin(b) * 0.5]]); }).join(''),
+  cross: poly([[0.4, 0], [0.6, 0], [0.6, 0.4], [1, 0.4], [1, 0.6], [0.6, 0.6], [0.6, 1], [0.4, 1], [0.4, 0.6], [0, 0.6], [0, 0.4], [0.4, 0.4]]),
+  bubbles: [[0.3, 0.3, 0.12], [0.62, 0.24, 0.08], [0.72, 0.55, 0.14], [0.4, 0.66, 0.1], [0.22, 0.56, 0.06], [0.55, 0.85, 0.07], [0.82, 0.32, 0.05], [0.5, 0.45, 0.05]].map(([x, y, r]) => circ(x, y, r)).join(''),
+  window: [[0.12, 0.12], [0.53, 0.12], [0.12, 0.53], [0.53, 0.53]].map(([x, y]) => poly([[x, y], [x + 0.35, y], [x + 0.35, y + 0.35], [x, y + 0.35]])).join(''),
+};
+
+// Each light can have its own movement (set for a selection of lights); otherwise the show's movement.
+// Lights with the same movement move together (their own count and centre, so a fan opens around their middle).
+export function movePlan(list, show) {
+  const groups = new Map();
+  list.forEach((b, idx) => {
+    const own = show.state && show.state[b.f.key] && show.state[b.f.key].move;
+    const mv = own || show.move || { type: 'none' };
+    const k = JSON.stringify(mv);
+    if (!groups.has(k)) groups.set(k, { mv, idx: [] });
+    groups.get(k).idx.push(idx);
+  });
+  const out = new Array(list.length);
+  groups.forEach(({ mv, idx }) => {
+    const c = { x: idx.reduce((a, i) => a + list[i].ax, 0) / idx.length, y: idx.reduce((a, i) => a + list[i].ay, 0) / idx.length };
+    idx.forEach((i, j) => { out[i] = { move: mv, i: j, n: idx.length, c }; });
+  });
+  return out;
+}
+export const anyMove = (show) => (show.move && show.move.type !== 'none') || Object.values(show.state || {}).some((s) => s && s.move && s.move.type !== 'none');
 
 export const MOVES = [
   { id: 'none', label: 'Still' }, { id: 'sweep', label: 'Sweep ↔' }, { id: 'circle', label: 'Circle' },

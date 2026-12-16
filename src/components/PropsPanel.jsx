@@ -11,12 +11,14 @@ import { wallSpec, STRIP_SIDES, TV_USES, TV_MOUNTS, tvWidth } from '../model/led
 import { WallFront } from './LedViews.jsx';
 import NumInput from './NumInput.jsx';
 import { numbersOf } from '../model/transform.js';
+import { CABLE_TYPES, cableColor, utilType } from '../model/util.js';
 
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 
 export default function PropsPanel(props) {
   const { project, change, sel, onSelect, seating, fixtures, patch, lxApi, soundLib = [], delays = {}, soundApi, ledLib = [], ledApi, onSet, numOpts, duplicate, tablesApi } = props;
   const place = (skip) => (sel && onSet ? <PlaceFields project={project} target={sel} onSet={onSet} numOpts={numOpts || { ledLib, soundLib, fixtures }} skip={skip} /> : null);
+  if (sel?.kind === 'uitem') return <UtilProps project={project} change={change} id={sel.id} place={place()} duplicate={() => duplicate(sel)} onSelect={onSelect} />;
   if (sel?.kind === 'stage') return <StageProps place={place()} onSelect={onSelect} />;
   if (sel?.kind === 'table') return <TableProps project={project} id={sel.id} place={place()} duplicate={() => duplicate(sel)} onDelete={() => { change((p) => ({ ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } })); onSelect(null); }} tablesApi={tablesApi} />;
   if (sel?.kind === 'wall') return <WallProps project={project} id={sel.id} ledLib={ledLib} ledApi={ledApi} onSelect={onSelect} place={place()} />;
@@ -68,11 +70,11 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi, place }) {
   const on = fixtures.filter((f) => f.placed && f.placed.pos === t.name);
   return (
     <div className="panel-body">
-      <div className="badge-row"><span className="badge">{t.dir === 'h' ? 'TRUSS' : 'BOOM / VERTICAL'}</span></div>
+      <div className="badge-row"><span className="badge">{{ tower: 'TOWER', circle: 'CIRCLE TRUSS', goalpost: 'GOALPOST' }[t.kind] || 'TRUSS'}</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => lxApi.setTruss(t.id, { name: e.target.value })} /></label>
       {place}
       <div className="row2">
-        <button className="btn" onClick={() => lxApi.setTruss(t.id, { dir: t.dir === 'h' ? 'v' : 'h' })}>Rotate 90°</button>
+        {(!t.kind || t.kind === 'straight' || t.kind === 'goalpost') && <button className="btn" onClick={() => { const a = (((t.angle ?? (t.dir === 'v' ? 90 : 0)) + 90) % 360); lxApi.setTruss(t.id, { angle: a, dir: a % 180 === 90 ? 'v' : 'h' }); }}>Rotate 90°</button>}
         <button className="btn danger" onClick={() => { lxApi.removeTruss(t.id); onSelect(null); }}>Delete</button>
       </div>
       <div className="section-title">ON THIS TRUSS ({on.length})</div>
@@ -191,8 +193,9 @@ function CableProps({ project, id, soundApi, onSelect }) {
   if (!c) return null;
   return (
     <div className="panel-body">
-      <div className="badge-row"><span className="badge" style={{ background: '#DC6803' }}>CABLE RUN</span></div>
+      <div className="badge-row"><span className="badge" style={{ background: cableColor(c.type) }}>CABLE RUN</span></div>
       <label className="field">Name<input value={c.name} onChange={(e) => soundApi.setCable(id, { name: e.target.value })} placeholder="e.g. Multicore FOH → stage" /></label>
+      <label className="field">Type<select value={c.type || 'audio'} onChange={(e) => soundApi.setCable(id, { type: e.target.value })}>{CABLE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <dl className="summary"><dt>Length on plan</dt><dd><b>{c.len} m</b></dd><dt>Points</dt><dd>{c.points.length}</dd></dl>
       <p className="muted small">Add extra for rises, drops and loops when choosing the cable.</p>
       <button className="btn danger" onClick={() => { soundApi.removeCable(id); onSelect(null); }}>Delete cable</button>
@@ -347,6 +350,29 @@ function TableProps({ project, id, place, duplicate, onDelete, tablesApi }) {
       </div>
       {tablesApi && <button className="btn small" onClick={tablesApi.add}>+ Add another table</button>}
       <p className="muted small">Tables are edited by hand, so Pax no longer moves them. Venue → Seating → "Back to automatic" puts the automatic layout back.</p>
+    </div>
+  );
+}
+
+function UtilProps({ project, change, id, place, duplicate, onSelect }) {
+  const it = (project.util.items || []).find((i) => i.id === id);
+  if (!it) return null;
+  const T = utilType(it.type), f = T.fields || [];
+  const set = (patch) => change((p) => ({ ...p, util: { ...p.util, items: p.util.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) } }));
+  return (
+    <div className="panel-body">
+      <div className="badge-row"><span className="badge" style={{ background: T.color }}>{T.label.toUpperCase()}</span></div>
+      <label className="field">Name<input value={it.name || ''} onChange={(e) => set({ name: e.target.value })} /></label>
+      {f.includes('amps') && <label className="field">Rating (A)<NumInput aria-label="Amps" min="1" presets={[13, 16, 32, 63, 125, 200, 400]} value={it.amps ?? ''} onChange={(e) => set({ amps: Number(e.target.value) || '' })} /></label>}
+      {f.includes('phase') && <label className="field">Phase<select value={it.phase || '3'} onChange={(e) => set({ phase: e.target.value })}><option value="1">Single phase</option><option value="3">Three phase</option></select></label>}
+      {f.includes('kva') && <label className="field">Size (kVA)<NumInput aria-label="kVA" min="1" presets={[20, 45, 60, 100, 200, 500]} value={it.kva ?? ''} onChange={(e) => set({ kva: Number(e.target.value) || '' })} /></label>}
+      {f.includes('kg') && <label className="field">Load (kg)<NumInput aria-label="Load in kg" min="0" presets={[250, 500, 1000, 2000]} value={it.kg ?? ''} onChange={(e) => set({ kg: Number(e.target.value) || 0 })} /></label>}
+      <label className="field">Notes<input value={it.notes || ''} onChange={(e) => set({ notes: e.target.value })} placeholder="e.g. from hotel DB room B" /></label>
+      {place}
+      <div className="row2">
+        <button className="btn" onClick={duplicate}>Duplicate</button>
+        <button className="btn danger" onClick={() => { change((p) => ({ ...p, util: { ...p.util, items: p.util.items.filter((i) => i.id !== id) } })); onSelect(null); }}>Delete</button>
+      </div>
     </div>
   );
 }

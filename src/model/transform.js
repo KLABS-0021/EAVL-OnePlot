@@ -5,6 +5,8 @@ import { itemBox, itemType, itemHeight } from './items.js';
 import { wallSpec, tvWidth } from './led.js';
 import { newId } from './project.js';
 import { hangHeight } from './showlight.js';
+import { utilType } from './util.js';
+import { nearTruss, trussKind, trussAngle, isLinear } from './truss.js';
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -25,8 +27,8 @@ export function speakerHeight(it, soundLib = []) {
 // Snap a light onto a truss when it is dropped near one (otherwise it stands on the floor).
 export function snapToTruss(x, y, trusses) {
   for (const t of trusses) {
-    if (t.dir === 'h' && Math.abs(y - t.y) < 0.6 && x >= t.x - 0.3 && x <= t.x + t.len + 0.3) return { x, y: t.y, pos: t.name };
-    if (t.dir === 'v' && Math.abs(x - t.x) < 0.6 && y >= t.y - 0.3 && y <= t.y + t.len + 0.3) return { x: t.x, y, pos: t.name };
+    const p = nearTruss(t, x, y);
+    if (p) return { x: p.x, y: p.y, pos: t.name };
   }
   return { x, y, pos: 'Floor' };
 }
@@ -41,7 +43,12 @@ export function setTruss(lx, id, patch) {
   Object.entries(lx.placed).forEach(([k, p]) => {
     if (p.pos !== t.name) { placed[k] = p; return; }
     let q = { ...p, pos: next.name, x: r1(p.x + dx), y: r1(p.y + dy) };
-    if (patch.dir && patch.dir !== t.dir) q = next.dir === 'h' ? { ...q, x: r1(next.x + (p.y - t.y)), y: next.y } : { ...q, x: next.x, y: r1(next.y + (p.x - t.x)) };
+    // turning the truss: its lights turn with it, around the start point
+    const a0 = trussAngle(t), a1 = trussAngle(next);
+    if (a0 !== a1 && isLinear(t)) {
+      const d = ((a1 - a0) * Math.PI) / 180, rx = p.x - t.x, ry = p.y - t.y;
+      q = { ...q, x: r1(next.x + rx * Math.cos(d) - ry * Math.sin(d)), y: r1(next.y + rx * Math.sin(d) + ry * Math.cos(d)) };
+    }
     placed[k] = q;
   });
   return { ...lx, trusses: lx.trusses.map((x) => (x.id === id ? next : x)), placed };
@@ -77,7 +84,10 @@ export function numbersOf(project, t, { ledLib = [], soundLib = [], fixtures = [
   }
   if (t.kind === 'truss') {
     const tr = project.lx.trusses.find((x) => x.id === t.id); if (!tr) return null;
-    return { x: tr.x, y: tr.y, rot: tr.dir === 'v' ? 90 : 0, rotStep: 90, w: tr.len, elev: Number(tr.trim ?? 6), labels: { w: 'Length', elev: 'Trim height', x: 'Start X', y: 'Start Y' }, steps: { w: 0.5 }, min: { w: 0.5 } };
+    const k = trussKind(tr), trim = Number(tr.trim ?? 6);
+    if (k === 'tower') return { x: tr.x, y: tr.y, elev: trim, labels: { elev: 'Tower height' }, steps: {}, min: {} };
+    if (k === 'circle') return { x: tr.x, y: tr.y, w: tr.len, uniform: true, elev: trim, labels: { w: 'Diameter', elev: 'Trim height', x: 'Centre X', y: 'Centre Y' }, steps: { w: 0.5 }, min: { w: 1 } };
+    return { x: tr.x, y: tr.y, rot: trussAngle(tr), rotStep: 15, w: tr.len, elev: trim, labels: { w: 'Length', elev: 'Trim height', x: 'Start X', y: 'Start Y', rot: 'Angle' }, steps: { w: 0.5 }, min: { w: 0.5 } };
   }
   if (t.kind === 'fixture') {
     const f = fixtures.find((z) => z.key === t.id);
@@ -100,6 +110,11 @@ export function numbersOf(project, t, { ledLib = [], soundLib = [], fixtures = [
   if (t.kind === 'screen') {
     const s = project.led.screens.find((x) => x.id === t.id); if (!s) return null;
     return { x: s.x, y: s.y, rot: s.rot || 0, rotStep: 15, w: tvWidth(s.size), labels: { w: 'Screen width' }, steps: { w: INCH_W }, min: { w: 10 * INCH_W }, uniform: true };
+  }
+  if (t.kind === 'uitem') {
+    const it = (project.util.items || []).find((i) => i.id === t.id); if (!it) return null;
+    const turned = (it.rot || 0) % 180 !== 0;
+    return { x: it.x, y: it.y, rot: it.rot || 0, rotStep: 90, w: turned ? it.h : it.w, d: turned ? it.w : it.h, labels: {}, steps: { w: 0.1, d: 0.1 }, min: { w: 0.1, d: 0.1 }, title: utilType(it.type).label };
   }
   if (t.kind === 'table') {
     const tb = project.tables && project.tables.list.find((u) => u.id === t.id); if (!tb) return null;
@@ -145,7 +160,7 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
     if (field === 'x' || field === 'y') return { ...project, lx: setTruss(lx, t.id, { [field]: r1(n) }) };
     if (field === 'w') return { ...project, lx: setTruss(lx, t.id, { len: r1(clamp(n, 0.5, 200)) }) };
     if (field === 'elev') return { ...project, lx: setTruss(lx, t.id, { trim: r2(clamp(n, 0, 30)) }) };
-    if (field === 'rot') return { ...project, lx: setTruss(lx, t.id, { dir: step90(n) % 180 ? 'v' : 'h' }) };
+    if (field === 'rot') { const a = deg360(n); return { ...project, lx: setTruss(lx, t.id, { angle: a, dir: a % 180 === 90 ? 'v' : 'h' }) }; }
     return project;
   }
   if (t.kind === 'fixture') {
@@ -186,6 +201,13 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
     if (field === 'w') return set((s) => ({ ...s, size: clamp(Math.round(n / INCH_W), 10, 150) }));
     return project;
   }
+  if (t.kind === 'uitem') {
+    const set = (fn) => ({ ...project, util: { ...project.util, items: project.util.items.map((i) => (i.id === t.id ? fn(i) : i)) } });
+    if (field === 'x' || field === 'y') return set((i) => ({ ...i, [field]: r1(n) }));
+    if (field === 'rot') return set((i) => ({ ...i, rot: step90(n) }));
+    if (field === 'w' || field === 'd') return set((i) => { const turned = (i.rot || 0) % 180 !== 0; const key = (field === 'w') !== turned ? 'w' : 'h'; return { ...i, [key]: r2(clamp(n, 0.1, 100)) }; });
+    return project;
+  }
   if (t.kind === 'table') {
     if (!project.tables) return project;
     const set = (fn) => ({ ...project, tables: { ...project.tables, list: project.tables.list.map((u) => (u.id === t.id ? fn(u) : u)) } });
@@ -200,7 +222,7 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
 }
 
 // Kinds that can be copied with Duplicate.
-export const CAN_DUPLICATE = ['item', 'truss', 'sitem', 'wall', 'screen', 'table'];
+export const CAN_DUPLICATE = ['item', 'truss', 'sitem', 'wall', 'screen', 'table', 'uitem'];
 
 /** Copy an item next to the original. Returns { project, target } (target = the copy). */
 export function duplicateOf(project, t) {
@@ -211,7 +233,8 @@ export function duplicateOf(project, t) {
   }
   if (t.kind === 'truss') {
     const tr = project.lx.trusses.find((x) => x.id === t.id); if (!tr) return { project, target: t };
-    const copy = { ...tr, id: newId('t'), name: tr.name + ' copy', x: tr.dir === 'v' ? r1(tr.x + 1) : tr.x, y: tr.dir === 'h' ? r1(tr.y + 1) : tr.y };
+    const a = (trussAngle(tr) * Math.PI) / 180, off = trussKind(tr) === 'circle' ? tr.len + 1 : 1;
+    const copy = { ...tr, id: newId('t'), name: tr.name + ' copy', x: r1(tr.x - Math.sin(a) * off), y: r1(tr.y + Math.cos(a) * off) };
     return { project: { ...project, lx: { ...project.lx, trusses: [...project.lx.trusses, copy] } }, target: { kind: 'truss', id: copy.id } };
   }
   if (t.kind === 'sitem') {
@@ -228,6 +251,11 @@ export function duplicateOf(project, t) {
     const s = project.led.screens.find((x) => x.id === t.id); if (!s) return { project, target: t };
     const copy = { ...s, id: newId('tv'), name: s.name + ' copy', x: r1(s.x + 1), y: s.y };
     return { project: { ...project, led: { ...project.led, screens: [...project.led.screens, copy] } }, target: { kind: 'screen', id: copy.id } };
+  }
+  if (t.kind === 'uitem') {
+    const it = project.util.items.find((i) => i.id === t.id); if (!it) return { project, target: t };
+    const copy = { ...it, id: newId('u'), name: it.name + ' copy', x: r1(it.x + 1), y: r1(it.y + 1) };
+    return { project: { ...project, util: { ...project.util, items: [...project.util.items, copy] } }, target: { kind: 'uitem', id: copy.id } };
   }
   if (t.kind === 'table' && project.tables) {
     const u = project.tables.list.find((x) => x.id === t.id); if (!u) return { project, target: t };

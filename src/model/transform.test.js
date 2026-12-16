@@ -35,7 +35,7 @@ test('truss: length, trim, and turning keeps its lights on it', () => {
   assert.equal(p.lx.trusses[0].trim, 7.5);
   p = setNumber(p, t, 'rot', 90);
   assert.equal(p.lx.trusses[0].dir, 'v');
-  assert.deepEqual([p.lx.placed['g:0'].x, p.lx.placed['g:0'].y], [10, 5]);
+  assert.deepEqual([p.lx.placed['g:0'].x, p.lx.placed['g:0'].y], [10, 5]); // the light turned with the truss
   p = setNumber(p, t, 'x', 11);
   assert.equal(p.lx.placed['g:0'].x, 11);
 });

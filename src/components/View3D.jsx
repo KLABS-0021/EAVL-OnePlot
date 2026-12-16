@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildBeams, hideBeams, settings3d, floorAt, wallBottom } from '../three/build.js';
+import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
+import { trussMid } from '../model/truss.js';
 import { useSettings, setSettings } from '../store/settings.js';
 import { itemType } from '../model/items.js';
 
@@ -76,7 +77,7 @@ export default function View3D(props) {
     const sun = new THREE.DirectionalLight('#FFFFFF', 1.1); sun.position.set(-20, 40, 30);
     scene.add(hemi, sun);
     const groups = {};
-    ['room', 'seating', 'lx', 'sound', 'led', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
+    ['room', 'seating', 'lx', 'sound', 'led', 'util', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now(), ptrs: new Set() };
     controls.addEventListener('change', () => { c.dirty = true; });
     // Move / Rotate / Height / Scale handles
@@ -123,6 +124,8 @@ export default function View3D(props) {
   useEffect(() => { const c = ctx.current; if (c) { buildLx(c.groups.lx, project, fixtures, s); dirty(); } }, [lxKey, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildSound(c.groups.sound, project, soundLib, s); dirty(); } }, [project.sound, soundLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildLed(c.groups.led, project, ledLib, s); dirty(); } }, [project.led, ledLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { buildUtil(c.groups.util, project, s); dirty(); } }, [project.util, project.sound.cables, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { c.groups.util.visible = !!props.showUtil; dirty(); } }, [props.showUtil]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // names above lights, speakers, trusses and LED walls
   useEffect(() => {
@@ -145,7 +148,7 @@ export default function View3D(props) {
       g.add(sp);
     };
     fixtures.forEach((f) => { if (f.placed && f.placed.pos !== 'Parking') { const h = hangHeight(f, project.lx.trusses); add(f.name, f.placed.x, h < 1 ? floorAt(project, s, f.placed.x, f.placed.y) + 1.0 : h - 1.0, f.placed.y, '#1F5FD6'); } });
-    project.lx.trusses.forEach((t) => add(t.name, t.x + (t.dir === 'h' ? t.len / 2 : 0), (Number(t.trim) || 6) + 0.4, t.y + (t.dir === 'h' ? 0 : t.len / 2)));
+    project.lx.trusses.forEach((t) => { const m = trussMid(t); add(t.name, m.x, (Number(t.trim) || 6) + (t.kind === 'circle' ? 0.4 : 0.4), m.y + (t.kind === 'circle' ? -t.len / 2 : 0)); });
     project.sound.items.filter((it) => it.kind === 'speaker' || it.kind === 'console').forEach((it) => add(it.name || (it.kind === 'console' ? 'FOH' : 'Speaker'), it.x, it.mount === 'flown' ? (Number(it.height) || 8) + 0.5 : 2.6, it.y, '#0E9384'));
     project.led.walls.forEach((w) => { const sp = wallSpec(w, ledLib); add(`${w.name} · ${sp.widthM}×${sp.heightM} m`, w.x, wallBottom(project, s, w) + (sp.heightM || 1) + 0.4, w.y, '#7A5AF8'); });
     dirty();
@@ -170,12 +173,12 @@ export default function View3D(props) {
     const c = ctx.current; if (!c) return;
     c.groups.sel.clear();
     const ids = new Set([...(sel ? [sel.kind + ':' + sel.id] : []), ...multi.map((m) => m.kind + ':' + m.id)]);
-    ['lx', 'sound', 'led', 'room', 'seating'].forEach((k) => c.groups[k].children.forEach((o) => {
+    ['lx', 'sound', 'led', 'room', 'seating', 'util'].forEach((k) => c.groups[k].children.forEach((o) => {
       const p = o.userData.pick;
       if (p && ids.has(p.kind + ':' + p.id)) c.groups.sel.add(new THREE.BoxHelper(o, '#1F5FD6'));
     }));
     dirty();
-  }, [sel, multi, lxKey, project.sound, project.led, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, multi, lxKey, project.sound, project.led, project.util, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- the handles of the chosen tool, on the selected item ----------
   const single = sel && !(multi.length > 1) ? sel : null;
@@ -193,7 +196,7 @@ export default function View3D(props) {
     else if (tool === 'rotate') { tc.setMode('rotate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setRotationSnap(THREE.MathUtils.degToRad(nums.rotStep || 15)); }
     else { tc.setMode('scale'); tc.setSpace('local'); tc.showX = nums.w !== undefined; tc.showY = nums.tall !== undefined; tc.showZ = nums.d !== undefined; }
     c.dirty = true;
-  }, [single && single.kind, single && single.id, tool, walk, active, lxKey, project.sound, project.led, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [single && single.kind, single && single.id, tool, walk, active, lxKey, project.sound, project.led, project.util, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function tcStart() {
     const c = ctx.current, P = latest.current, o = c.tc.object; if (!o) return;
@@ -452,6 +455,7 @@ export default function View3D(props) {
     const c = ctx.current;
     const rayObj = setRay(e);
     const list = [c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
+    if (c.groups.util.visible) list.push(c.groups.util);
     if (latest.current.seating && latest.current.seating.manual) list.push(c.groups.seating);
     const hits = ray.current.intersectObjects(list, true);
     for (const h of hits) {
@@ -465,7 +469,7 @@ export default function View3D(props) {
   const planeHit = (rayObj, y) => { const pt = new THREE.Vector3(); return rayObj.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), pt) ? pt : null; };
   function findRoot(t) {
     const c = ctx.current; if (!c || !t) return null;
-    for (const k of ['lx', 'sound', 'led', 'room', 'seating']) for (const o of c.groups[k].children) { const p = o.userData.pick; if (p && p.kind === t.kind && p.id === t.id) return o; }
+    for (const k of ['lx', 'sound', 'led', 'room', 'seating', 'util']) for (const o of c.groups[k].children) { const p = o.userData.pick; if (p && p.kind === t.kind && p.id === t.id) return o; }
     return null;
   }
   // lights riding on a truss move with it
@@ -485,6 +489,7 @@ export default function View3D(props) {
     if (t.kind === 'truss') { const w = p.lx.trusses.find((z) => z.id === t.id); return w ? { x: w.x, y: w.y } : null; }
     if (t.kind === 'item') { const it = p.items.find((z) => z.id === t.id); return it ? { x: it.x, y: it.y } : null; }
     if (t.kind === 'table') { const u = P.seating && P.seating.units.find((z) => z.id === t.id); return u ? { x: u.x, y: u.y } : null; }
+    if (t.kind === 'uitem') { const u = (p.util.items || []).find((z) => z.id === t.id); return u ? { x: u.x, y: u.y } : null; }
     if (t.kind === 'aim') return { x: 0, y: 0 };
     return null;
   }
@@ -528,6 +533,7 @@ export default function View3D(props) {
     if (t.kind === 'screen') { const sc = p.led.screens.find((z) => z.id === t.id); return sc ? `${sc.name} · ${sc.size}"` : 'Screen'; }
     if (t.kind === 'item') { const it = p.items.find((z) => z.id === t.id); return it ? `${itemType(it.type).label}${n.w !== undefined ? ` · ${f2(n.w)}${n.d !== undefined ? ` × ${f2(n.d)}` : ''} m` : ''}` : 'Item'; }
     if (t.kind === 'table') return `Table · ${f2(n.w)} m${n.seats !== undefined ? ` · ${n.seats} seats` : ''}`;
+    if (t.kind === 'uitem') { const u = (p.util.items || []).find((z) => z.id === t.id); return u ? `${u.name}${u.amps ? ` · ${u.amps} A` : u.kg ? ` · ${u.kg} kg` : ''}` : 'Utility'; }
     if (t.kind === 'stage') return `Stage · ${f2(n.w)} × ${f2(n.d)} m · ${f2(n.elev)} m high`;
     return '';
   }

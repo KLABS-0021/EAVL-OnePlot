@@ -150,3 +150,18 @@ src/
 ```
 
 Data is saved in the browser on this device only. Clearing browser data deletes it.
+
+## December update: batches 1–3
+
+- **OnePlot menu** (click the logo): Settings (dark mode, stage units m / ft, grid size and snap, size lines, 3D quality), Keyboard shortcuts (or press ?), About.
+- **Tabs:** Venue · Overview · LX · SX · LED/Vid · Utilities (keys V, 1–5; T switches 2D / 3D).
+- **Trace from plan** (Venue): load a PDF or photo of the venue plan, click both ends of a known length and type the real metres, then click the room corners.
+- **Room shapes:** rectangle, L, T, U, round, custom (traced). Ceiling height and lowest point (trusses above it get a warning).
+- **Stage:** rectangle, T with runway, or round; W × D × H in m or ft; size lines on the plot show both. Steps are movable items.
+- **Items:** six groups (building, stage area, front of house, food & drinks, tables, backstage), each with W × D × H.
+- **Seating:** spacing controls; cabaret, long banquet, herringbone, U-shape and boardroom layouts.
+- **Trusses:** straight at any angle, goalpost, tower, circle.
+- **Rig presets** (LX): 15 rigs with styles (Even, Grouped, V-shape, Staggered) and Shuffle; shows lights, trusses, DMX universes, weight and power before Apply.
+- **SHOW LIGHT:** 12 gobos, a separate movement per selected group, and Play looks (steps through saved looks).
+- **Utilities:** power DBs, generators, power drops, cable ramps and trays, hang points and motors, intercom, network, Wi-Fi, fire exits and extinguishers; cable runs typed Power / DMX / Audio / Video / Network. Hidden in LX / SX / LED/Vid.
+- **3D:** View and ⚙ menus, hover tags with name and size, F = Focus on the selected item, floor grid.

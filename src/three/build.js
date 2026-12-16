@@ -6,9 +6,10 @@ import { roomPolygon, stageRect, stageParts, inStagePart } from '../model/projec
 import { itemBox } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
-import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow } from '../model/showlight.js';
+import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 import { wallElev } from '../model/transform.js';
 import { itemType, itemHeight } from '../model/items.js';
+import { utilType, cableColor } from '../model/util.js';
 
 export const DEFAULT_3D = {
   wallH: 6, ceiling: true, stageH: 1.0,
@@ -317,26 +318,54 @@ function fixtureModel(f) {
 export function buildLx(g, project, fixtures, s) {
   disposeGroup(g);
   const lx = project.lx;
-  for (const t of lx.trusses) {
-    const trim = Number(t.trim) || 6;
+  const metal = { metalness: 0.6, roughness: 0.35 };
+  // a straight box truss `len` long along local +x, centred on its own axis
+  const boxTruss = (len, sz = 0.29) => {
     const T = new THREE.Group();
-    const len = t.len, sz = 0.29;
-    const along = t.dir === 'h';
     [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
-      const chord = cyl(0.024, 0.024, len, '#C7CCD3', 8, { metalness: 0.6, roughness: 0.35 });
+      const chord = cyl(0.024, 0.024, len, '#C7CCD3', 8, metal);
       chord.rotation.z = Math.PI / 2; chord.position.set(len / 2, (a * sz) / 2, (b * sz) / 2); T.add(chord);
     });
-    // lacing (zig-zag) as one set of lines
     const pts = [], hs = sz / 2;
     for (let x = 0; x < len - 1e-6; x += 0.5) {
       const x2 = Math.min(len, x + 0.5);
       [[-hs, -hs, -hs, hs], [hs, -hs, hs, hs], [-hs, -hs, hs, -hs], [-hs, hs, hs, hs]].forEach(([y1, z1, y2, z2]) => { pts.push(new THREE.Vector3(x, y1, z1), new THREE.Vector3(x2, y2, z2)); });
     }
     T.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#9AA1AA' })));
-    T.position.set(t.x, trim, t.y);
-    if (!along) T.rotation.y = -Math.PI / 2;
-    tag(T, 'truss', t.id);
-    g.add(compact(T));
+    return T;
+  };
+  // an upright tower from the floor to `h`, with a base plate
+  const tower = (h) => {
+    const T = boxTruss(h);
+    T.rotation.z = Math.PI / 2; // stand it up
+    const G = new THREE.Group(); G.add(T);
+    const plate = box(0.8, 0.02, 0.8, '#3A3D44'); plate.position.set(0, 0.01, 0); G.add(plate);
+    return G;
+  };
+  for (const t of lx.trusses) {
+    const trim = Number(t.trim) || 6, k = t.kind || 'straight';
+    const root = new THREE.Group();
+    if (k === 'tower') {
+      const tw = tower(trim); root.add(tw);
+      root.position.set(t.x, 0, t.y);
+    } else if (k === 'circle') {
+      const R = t.len / 2, sz = 0.29;
+      [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(R + (b * sz) / 2, 0.024, 6, 64), mat('#C7CCD3', metal));
+        ring.rotation.x = Math.PI / 2; ring.position.y = (a * sz) / 2; root.add(ring);
+      });
+      const n = Math.max(12, Math.round((Math.PI * t.len) / 0.5)), pts = [];
+      for (let i = 0; i < n; i++) { const a1 = (i / n) * Math.PI * 2, a2 = ((i + 1) / n) * Math.PI * 2; [[R - sz / 2, R + sz / 2]].forEach(([r0, r2]) => { pts.push(new THREE.Vector3(Math.cos(a1) * r0, -sz / 2, Math.sin(a1) * r0), new THREE.Vector3(Math.cos(a2) * r2, sz / 2, Math.sin(a2) * r2)); }); }
+      root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#9AA1AA' })));
+      root.position.set(t.x, trim, t.y);
+    } else {
+      root.add(boxTruss(t.len));
+      if (k === 'goalpost') [0, t.len].forEach((x) => { const tw = tower(trim - 0.15); tw.position.set(x, -trim, 0); root.add(tw); });
+      root.position.set(t.x, trim, t.y); // origin on the truss itself, so the Height handle sits on it
+      root.rotation.y = -((Number(t.angle ?? (t.dir === 'v' ? 90 : 0))) * Math.PI) / 180;
+    }
+    tag(root, 'truss', t.id);
+    g.add(compact(root));
   }
   for (const f of fixtures) {
     if (!f.placed || f.placed.pos === 'Parking') continue;
@@ -366,6 +395,7 @@ function goboTexture(kind) {
   if (kind === 'dots') { [[64, 64], [64, 28], [64, 100], [33, 46], [95, 46], [33, 82], [95, 82]].forEach(([a, b]) => { x.beginPath(); x.arc(a, b, 11, 0, Math.PI * 2); x.fill(); }); }
   else if (kind === 'stripes') { for (let i = 0; i < 5; i++) x.fillRect(4 + i * 26, 0, 14, 128); }
   else if (kind === 'breakup') { x.beginPath(); x.ellipse(50, 50, 30, 18, 0.5, 0, Math.PI * 2); x.ellipse(86, 84, 26, 16, -0.4, 0, Math.PI * 2); x.ellipse(40, 92, 14, 10, 0.2, 0, Math.PI * 2); x.ellipse(92, 38, 12, 9, 0, 0, Math.PI * 2); x.fill(); }
+  else if (GOBO_SHAPES[kind]) { x.save(); x.scale(128, 128); x.fill(new Path2D(GOBO_SHAPES[kind]), 'evenodd'); x.restore(); }
   else { x.fillRect(0, 0, 128, 128); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   goboTex[kind] = t;
@@ -403,8 +433,9 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
   const c = { x: list.reduce((a, b) => a + b.ax, 0) / n, y: list.reduce((a, b) => a + b.ay, 0) / n };
   const haze = Math.max(0, Math.min(1, Number(s.haze)));
   const dir = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
+  const plan = movePlan(list, show);
   list.forEach((b, i) => {
-    const m = t !== null && t !== undefined ? moveAim(show.move || {}, t, i, list.length, { x: b.ax, y: b.ay }, c) : { x: b.ax, y: b.ay };
+    const m = t !== null && t !== undefined ? moveAim(plan[i].move, t, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
     const h = hangHeight(b.f, project.lx.trusses);
     const onFloor = h < 1;
     const srcY = onFloor ? floorAt(project, s, b.f.placed.x, b.f.placed.y) + 0.75 : h - 0.82;
@@ -497,9 +528,33 @@ export function buildSound(g, project, soundLib, s) {
     tag(o, 'sitem', it.id);
     g.add(compact(o));
   }
+}
+
+// ---------- Utilities: cable runs (coloured by type), power, rigging, crew, safety ----------
+export function buildUtil(g, project, s) {
+  disposeGroup(g);
   for (const cb of project.sound.cables) {
     const pts = cb.points.map((p) => new THREE.Vector3(p.x, floorAt(project, s, p.x, p.y) + 0.03, p.y));
-    if (pts.length > 1) g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#DC6803' })));
+    if (pts.length > 1) g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: cableColor(cb.type) })));
+  }
+  for (const it of (project.util && project.util.items) || []) {
+    const T = utilType(it.type);
+    const turned = (it.rot || 0) % 180 !== 0, w = turned ? it.h : it.w, d = turned ? it.w : it.h;
+    const fy = floorAt(project, s, it.x, it.y);
+    let o;
+    if (T.z === 'ceiling') {
+      // hang point / motor: a small block under the ceiling with a chain down
+      o = new THREE.Group();
+      const blk = box(0.3, 0.35, 0.3, T.color); blk.position.y = s.wallH - 0.6; o.add(blk);
+      const chain = cyl(0.015, 0.015, 0.4, '#8A8F96'); chain.position.y = s.wallH - 0.2; o.add(chain);
+      o.position.set(it.x, 0, it.y);
+      o = compact(o);
+    } else if (T.id === 'exit') {
+      o = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat('#12B76A', { transparent: true, opacity: 0.55 })); o.rotation.x = -Math.PI / 2; o.position.set(it.x, fy + 0.015, it.y);
+    } else {
+      o = edges(box(w, T.z, d, T.color)); o.position.set(it.x, fy + T.z / 2, it.y);
+    }
+    g.add(tag(o, 'uitem', it.id));
   }
 }
 

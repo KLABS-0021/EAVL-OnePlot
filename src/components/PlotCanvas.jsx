@@ -8,13 +8,15 @@ import { useSettings, mFt } from '../store/settings.js';
 import { useClock } from '../store/clock.js';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { roomPolygon, stageRect, stageParts } from '../model/project.js';
+import { trussKind, trussAngle, trussMid } from '../model/truss.js';
+import { utilType, cableColor } from '../model/util.js';
 import { itemType, itemBox, itemHeight } from '../model/items.js';
 import { addrLabel } from '../model/lx.js';
 import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
-import { beamOf, moveAim, emptyShow, beamShapes, hangHeight, isLit } from '../model/showlight.js';
+import { beamOf, moveAim, emptyShow, beamShapes, hangHeight, isLit, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
@@ -133,6 +135,7 @@ function PlotCanvas(props) {
     if (t.kind === 'wall') return led.walls.find((i) => i.id === t.id);
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
     if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
+    if (t.kind === 'uitem') return (project.util.items || []).find((u) => u.id === t.id);
     return lx.placed[t.id];
   }
 
@@ -220,12 +223,15 @@ function PlotCanvas(props) {
     if (editVenue) project.items.forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
     if (editVenue && seating && seating.manual) seating.units.forEach((u) => out.push({ kind: 'table', id: u.id, x: u.x, y: u.y }));
     if (editLx || all) {
-      lx.trusses.forEach((t) => out.push({ kind: 'truss', id: t.id, x: t.dir === 'h' ? t.x + t.len / 2 : t.x, y: t.dir === 'h' ? t.y : t.y + t.len / 2 }));
+      lx.trusses.forEach((t) => { const m = trussMid(t); out.push({ kind: 'truss', id: t.id, x: m.x, y: m.y }); });
       fixtures.filter((f) => f.placed).forEach((f) => out.push({ kind: 'fixture', id: f.key, x: f.placed.x, y: f.placed.y }));
     }
     if (editSound || all) {
       snd.items.forEach((it) => out.push({ kind: 'sitem', id: it.id, x: it.x, y: it.y }));
+    }
+    if (props.editUtil && props.showUtil) {
       snd.cables.forEach((c) => out.push({ kind: 'cable', id: c.id, pts: c.points }));
+      (project.util.items || []).forEach((u) => out.push({ kind: 'uitem', id: u.id, x: u.x, y: u.y }));
     }
     if (editLed || all) {
       led.walls.forEach((w) => out.push({ kind: 'wall', id: w.id, x: w.x, y: w.y }));
@@ -300,8 +306,9 @@ function PlotCanvas(props) {
     const list = fixtures.filter(isLit).map((f) => ({ f, ...beamOf(f, show.state, v) }));
     const n = list.length || 1;
     const c = { x: list.reduce((t, b) => t + b.ax, 0) / n, y: list.reduce((t, b) => t + b.ay, 0) / n };
+    const plan = movePlan(list, show);
     return list.map((b, i) => {
-      const m = showTime !== null && showTime !== undefined ? moveAim(show.move || {}, showTime, i, list.length, { x: b.ax, y: b.ay }, c) : { x: b.ax, y: b.ay };
+      const m = showTime !== null && showTime !== undefined ? moveAim(plan[i].move, showTime, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
       const full = { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
       return { ...full, draw: beamShapes(full, b.f, showTime || 0, hangHeight(b.f, lx.trusses)) };
     });
@@ -373,6 +380,7 @@ function PlotCanvas(props) {
             <defs>
               <mask id="gobo-dots" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{GOBO_DOTS.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.085} fill="#fff" />)}</mask>
               <mask id="gobo-breakup" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={GOBO_BREAKUP} fill="#fff" fillRule="evenodd" /></mask>
+              {Object.entries(GOBO_SHAPES).map(([gid, d]) => <mask key={gid} id={`gobo-${gid}`} maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={d} fill="#fff" fillRule="evenodd" /></mask>)}
               <mask id="gobo-stripes" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{[0.08, 0.28, 0.48, 0.68, 0.88].map((x) => <rect key={x} x={x - 0.06} y={0} width={0.11} height={1} fill="#fff" />)}</mask>
               {beams.map((b) => {
                 const id = b.key.replace(/[^\w-]/g, '_');
@@ -428,18 +436,7 @@ function PlotCanvas(props) {
 
         {/* LX: trusses then fixtures */}
         <g opacity={dimLx ? 0.3 : 1}>
-          {lx.trusses.map((t) => {
-            const h = t.dir === 'h';
-            const on = isSel('truss', t.id);
-            return (
-              <g key={t.id} onPointerDown={(e) => (editLx ? down(e, { kind: 'truss', id: t.id }) : null)} style={{ cursor: editLx ? 'grab' : 'default' }}>
-                <rect x={h ? t.x : t.x - 0.15} y={h ? t.y - 0.15 : t.y} width={h ? t.len : 0.3} height={h ? 0.3 : t.len} fill={on ? '#D6E3FA' : '#FFFFFF'} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={0.05} />
-                <path d={trussZigzag(t)} fill="none" stroke={on ? '#1F5FD6' : '#8A94A3'} strokeWidth={0.025} />
-                <rect x={h ? t.x : t.x - 0.5} y={h ? t.y - 0.5 : t.y} width={h ? t.len : 1} height={h ? 1 : t.len} fill="transparent" />
-                <text x={h ? t.x + t.len + 0.3 : t.x} y={h ? t.y + fs / 3 : t.y - 0.35} fontSize={fs * 0.85} textAnchor={h ? 'start' : 'middle'} fill={on ? '#1F5FD6' : '#3C4757'} fontWeight="700" pointerEvents="none">{t.name.toUpperCase()}</text>
-              </g>
-            );
-          })}
+          {lx.trusses.map((t) => <TrussShape key={t.id} t={t} on={isSel('truss', t.id)} fs={fs} editable={editLx} onDown={(e) => (editLx ? down(e, { kind: 'truss', id: t.id }) : null)} />)}
 
           {fixtures.filter((f) => f.placed).map((f) => {
             const pl = f.placed, on = isSel('fixture', f.key);
@@ -509,17 +506,6 @@ function PlotCanvas(props) {
 
         {/* Sound: cables, then speakers and gear */}
         <g opacity={dimSound ? (showLight ? 0.12 : 0.3) : 1}>
-          {snd.cables.map((c) => {
-            const on = isSel('cable', c.id);
-            const mid = c.points[Math.floor((c.points.length - 1) / 2)];
-            return (
-              <g key={c.id} onPointerDown={(e) => (editSound ? down(e, { kind: 'cable', id: c.id }) : null)} style={{ cursor: editSound ? 'pointer' : 'default' }}>
-                <polyline points={c.points.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke={on ? '#1F5FD6' : '#DC6803'} strokeWidth={0.1} strokeDasharray="0.4 0.25" />
-                <polyline points={c.points.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="transparent" strokeWidth={0.8} />
-                <text x={mid.x + 0.3} y={mid.y - 0.25} fontSize={fs * 0.75} fill="#B54708" fontWeight="700" pointerEvents="none">{c.name} · {c.len} m</text>
-              </g>
-            );
-          })}
           {snd.items.map((it) => {
             const on = isSel('sitem', it.id);
             const l = it.kind === 'speaker' ? soundLib.find((x) => x.id === it.libId) : null;
@@ -566,7 +552,7 @@ function PlotCanvas(props) {
         {!exportView && plotGroups.map((g) => {
           const pts = g.members.map((m) => {
             if (m.kind === 'fixture') { const f = fixtures.find((z) => z.key === m.id); return f && f.placed ? [f.placed.x, f.placed.y] : null; }
-            if (m.kind === 'truss') { const t = lx.trusses.find((z) => z.id === m.id); return t ? [t.x + (t.dir === 'h' ? t.len / 2 : 0), t.y + (t.dir === 'h' ? 0 : t.len / 2)] : null; }
+            if (m.kind === 'truss') { const t = lx.trusses.find((z) => z.id === m.id); if (!t) return null; const c = trussMid(t); return [c.x, c.y]; }
             return null;
           }).filter(Boolean);
           if (pts.length < 2) return null;
@@ -581,6 +567,38 @@ function PlotCanvas(props) {
           );
         })}
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
+        {/* Utilities: cable runs, power, rigging, crew, safety (hidden in LX / SX / LED) */}
+        {props.showUtil && (
+          <g>
+          {snd.cables.map((c) => {
+              const on = isSel('cable', c.id);
+              const mid = c.points[Math.floor((c.points.length - 1) / 2)];
+              return (
+                <g key={c.id} onPointerDown={(e) => (props.editUtil ? down(e, { kind: 'cable', id: c.id }) : null)} style={{ cursor: props.editUtil ? 'pointer' : 'default' }}>
+                  <polyline points={c.points.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke={on ? '#1F5FD6' : cableColor(c.type)} strokeWidth={0.1} strokeDasharray="0.4 0.25" />
+                  <polyline points={c.points.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="transparent" strokeWidth={0.8} />
+                  <text x={mid.x + 0.3} y={mid.y - 0.25} fontSize={fs * 0.75} fill={cableColor(c.type)} fontWeight="700" pointerEvents="none">{c.name} · {c.len} m</text>
+                </g>
+              );
+            })}
+            {(project.util.items || []).map((it) => {
+              const T = utilType(it.type), on = isSel('uitem', it.id);
+              const turned = (it.rot || 0) % 180 !== 0, w = turned ? it.h : it.w, h = turned ? it.w : it.h;
+              const ceiling = T.z === 'ceiling';
+              return (
+                <g key={it.id} onPointerDown={(e) => (props.editUtil ? down(e, { kind: 'uitem', id: it.id }) : null)} style={{ cursor: props.editUtil ? 'grab' : 'default' }}>
+                  {T.id === 'exit'
+                    ? <rect x={it.x - w / 2} y={it.y - h / 2} width={w} height={h} fill="#D1FADF" stroke={on ? '#1F5FD6' : T.color} strokeWidth={0.08} strokeDasharray="0.3 0.2" />
+                    : ceiling ? <circle cx={it.x} cy={it.y} r={Math.max(w, h) / 2} fill="#FFFFFF" stroke={on ? '#1F5FD6' : T.color} strokeWidth={0.08} />
+                      : <rect x={it.x - w / 2} y={it.y - h / 2} width={w} height={h} fill={T.color} fillOpacity={T.id === 'ramp' || T.id === 'tray' ? 0.55 : 0.9} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={on ? 0.08 : 0.03} />}
+                  {ceiling && <path d={`M${it.x - 0.14} ${it.y - 0.14}L${it.x + 0.14} ${it.y + 0.14}M${it.x + 0.14} ${it.y - 0.14}L${it.x - 0.14} ${it.y + 0.14}`} stroke={T.color} strokeWidth={0.05} />}
+                  <rect x={it.x - Math.max(w, 0.8) / 2} y={it.y - Math.max(h, 0.8) / 2} width={Math.max(w, 0.8)} height={Math.max(h, 0.8)} fill="transparent" />
+                  <text x={it.x} y={it.y - Math.max(h, 0.5) / 2 - 0.15} fontSize={fs * 0.7} textAnchor="middle" fill={on ? '#1F5FD6' : T.color} fontWeight="700" pointerEvents="none">{it.name}{it.amps ? ` · ${it.amps}A` : it.kg ? ` · ${it.kg}kg` : ''}</text>
+                </g>
+              );
+            })}
+          </g>
+        )}
         {props.traceDraft && <TraceDraft d={props.traceDraft} cur={hoverPt} fs={fs} lw={lineW} />}
       </svg>
   );
@@ -603,14 +621,53 @@ function PlotCanvas(props) {
 const GOBO_DOTS = [[0.5, 0.5], [0.5, 0.22], [0.5, 0.78], [0.26, 0.36], [0.74, 0.36], [0.26, 0.64], [0.74, 0.64]];
 const GOBO_BREAKUP = 'M0.2 0.3 Q0.3 0.12 0.45 0.25 T0.62 0.18 Q0.8 0.25 0.7 0.42 T0.84 0.6 Q0.78 0.82 0.6 0.74 T0.38 0.84 Q0.18 0.78 0.28 0.6 T0.14 0.44 Z M0.42 0.42 Q0.5 0.36 0.56 0.46 T0.5 0.58 Q0.4 0.56 0.42 0.42 Z';
 
-function trussZigzag(t) {
-  const h = t.dir === 'h', n = Math.max(1, Math.round(t.len / 0.5));
-  let d = '';
-  for (let i = 0; i <= n; i++) {
-    const s = (t.len * i) / n, side = i % 2 ? 0.13 : -0.13;
-    d += (i ? 'L' : 'M') + (h ? `${t.x + s} ${t.y + side}` : `${t.x + side} ${t.y + s}`);
+// One truss on the plan: straight (any angle), goalpost (with its two towers), tower, or circle.
+function TrussShape({ t, on, fs, editable, onDown }) {
+  const k = trussKind(t);
+  const stroke = on ? '#1F5FD6' : '#1B2430', lace = on ? '#1F5FD6' : '#8A94A3', fill = on ? '#D6E3FA' : '#FFFFFF';
+  const label = <text fontSize={fs * 0.85} fill={on ? '#1F5FD6' : '#3C4757'} fontWeight="700" pointerEvents="none"
+    {...(k === 'circle' ? { x: t.x, y: t.y - t.len / 2 - 0.4, textAnchor: 'middle' } : k === 'tower' ? { x: t.x + 0.5, y: t.y + fs / 3 } : {})}>{t.name.toUpperCase()}</text>;
+  if (k === 'tower') {
+    return (
+      <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }}>
+        <rect x={t.x - 0.5} y={t.y - 0.5} width={1} height={1} fill="none" stroke={lace} strokeWidth={0.03} strokeDasharray="0.12 0.08" />
+        <rect x={t.x - 0.2} y={t.y - 0.2} width={0.4} height={0.4} fill={fill} stroke={stroke} strokeWidth={0.05} />
+        <path d={`M${t.x - 0.2} ${t.y - 0.2}L${t.x + 0.2} ${t.y + 0.2}M${t.x + 0.2} ${t.y - 0.2}L${t.x - 0.2} ${t.y + 0.2}`} stroke={lace} strokeWidth={0.03} />
+        <rect x={t.x - 0.6} y={t.y - 0.6} width={1.2} height={1.2} fill="transparent" />
+        {label}
+      </g>
+    );
   }
-  return d;
+  if (k === 'circle') {
+    const R = t.len / 2, n = Math.max(8, Math.round((Math.PI * t.len) / 0.5));
+    let d = '';
+    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, r = R + (i % 2 ? 0.13 : -0.13); d += (i ? 'L' : 'M') + `${t.x + Math.cos(a) * r} ${t.y + Math.sin(a) * r}`; }
+    return (
+      <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }}>
+        <circle cx={t.x} cy={t.y} r={R} fill="none" stroke={on ? '#D6E3FA' : '#FFFFFF'} strokeWidth={0.3} />
+        <circle cx={t.x} cy={t.y} r={R + 0.15} fill="none" stroke={stroke} strokeWidth={0.05} />
+        <circle cx={t.x} cy={t.y} r={R - 0.15} fill="none" stroke={stroke} strokeWidth={0.05} />
+        <path d={d} fill="none" stroke={lace} strokeWidth={0.025} />
+        <circle cx={t.x} cy={t.y} r={R} fill="none" stroke="transparent" strokeWidth={1} />
+        {label}
+      </g>
+    );
+  }
+  const n = Math.max(1, Math.round(t.len / 0.5));
+  let zz = '';
+  for (let i = 0; i <= n; i++) zz += (i ? 'L' : 'M') + `${(t.len * i) / n} ${i % 2 ? 0.13 : -0.13}`;
+  const ang = trussAngle(t), flip = ang > 90 && ang < 270;
+  return (
+    <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }}>
+      <g transform={`translate(${t.x} ${t.y}) rotate(${ang})`}>
+        <rect x={0} y={-0.15} width={t.len} height={0.3} fill={fill} stroke={stroke} strokeWidth={0.05} />
+        <path d={zz} fill="none" stroke={lace} strokeWidth={0.025} />
+        {k === 'goalpost' && [0, t.len].map((x) => <rect key={x} x={x - 0.35} y={-0.35} width={0.7} height={0.7} fill={fill} stroke={stroke} strokeWidth={0.05} />)}
+        <rect x={0} y={-0.5} width={t.len} height={1} fill="transparent" />
+        <text x={flip ? t.len / 2 : t.len + 0.3} y={flip ? -0.4 : fs / 3} fontSize={fs * 0.85} textAnchor={flip ? 'middle' : 'start'} fill={on ? '#1F5FD6' : '#3C4757'} fontWeight="700" pointerEvents="none" transform={flip ? `rotate(180 ${t.len / 2} ${-0.4 - fs / 3})` : undefined}>{t.name.toUpperCase()}</text>
+      </g>
+    </g>
+  );
 }
 
 function Selection({ sel, project, lineW, viewW }) {

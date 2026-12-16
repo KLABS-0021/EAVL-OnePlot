@@ -8,6 +8,12 @@ import { useSettings, getSettings, setSettings } from '../store/settings.js';
 import { projectToFile } from '../store/projectFile.js';
 import { loadPlanFile, rotatePlan } from '../store/planImport.js';
 import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
+import { anyMove } from '../model/showlight.js';
+import { makeTruss, spreadOn, isLinear, along, TRUSS_KINDS } from '../model/truss.js';
+import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '../model/util.js';
+import UtilPanel from './UtilPanel.jsx';
+import PresetsDialog from './PresetsDialog.jsx';
+import { buildRig } from '../model/presets.js';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { itemType } from '../model/items.js';
@@ -52,7 +58,9 @@ export default function Editor({ initial, onClose }) {
   const [appDialog, setAppDialog] = useState(null); // settings / shortcuts / about (from the OnePlot menu)
   const [zoomSignal, setZoomSignal] = useState(null);
   const clip = useRef([]); // Ctrl+C copies here
-  const [trace, setTrace] = useState(null); // Trace from plan: { mode: 'scale' | 'trace', pts }
+  const [cableType, setCableType] = useState('power');
+  const [trace, setTrace] = useState(null);
+  const [lookPlay, setLookPlay] = useState({ on: false, sec: 6 }); // play the saved looks one after another (client demo) // Trace from plan: { mode: 'scale' | 'trace', pts }
   const appSet = useSettings();
   // Switching 2D / 3D always shows the whole room.
   const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
@@ -100,6 +108,7 @@ export default function Editor({ initial, onClose }) {
             : sel.kind === 'wall' ? project.led.walls.some((w) => w.id === sel.id)
               : sel.kind === 'screen' ? project.led.screens.some((t) => t.id === sel.id)
                 : sel.kind === 'table' ? !!(project.tables && project.tables.list.some((u) => u.id === sel.id))
+                : sel.kind === 'uitem' ? (project.util.items || []).some((u) => u.id === sel.id)
                   : sel.kind === 'stage' ? !!(project.venue.stage && project.venue.stage.w)
             : !!lx.placed[sel.id];
     if (!exists) setSel(null);
@@ -121,21 +130,21 @@ export default function Editor({ initial, onClose }) {
     }),
     spread: (id) => setLx((l) => {
       const t = l.trusses.find((x) => x.id === id);
+      const a = ((t.angle ?? (t.dir === 'v' ? 90 : 0)) * Math.PI) / 180;
       const keys = Object.keys(l.placed).filter((k) => l.placed[k].pos === t.name)
-        .sort((a, b) => (t.dir === 'h' ? l.placed[a].x - l.placed[b].x : l.placed[a].y - l.placed[b].y));
+        .sort((p, q) => ((l.placed[p].x - t.x) * Math.cos(a) + (l.placed[p].y - t.y) * Math.sin(a)) - ((l.placed[q].x - t.x) * Math.cos(a) + (l.placed[q].y - t.y) * Math.sin(a)));
       const placed = { ...l.placed };
+      const spots = isLinear(t) ? null : spreadOn(t, keys.length);
       keys.forEach((k, i) => {
         const s = keys.length === 1 ? t.len / 2 : 0.4 + ((t.len - 0.8) * i) / (keys.length - 1);
-        placed[k] = t.dir === 'h' ? { ...placed[k], x: r1(t.x + s), y: t.y } : { ...placed[k], x: t.x, y: r1(t.y + s) };
+        placed[k] = { ...placed[k], ...(spots ? spots[i] : along(t, s)) };
       });
       return { ...l, placed };
     }),
-    addTruss: (dir) => {
+    addTruss: (kind) => {
       const st = stageRect(project.venue);
       const n = lx.trusses.length + 1;
-      const t = dir === 'h'
-        ? { id: newId('t'), name: n === 1 ? 'US Truss' : `Truss ${n}`, dir: 'h', len: st ? Math.max(4, st.w - 1) : 10, x: st ? r1(st.x + 0.5) : 5, y: st ? r1(Math.max(1, st.h / 2)) : 3 }
-        : { id: newId('t'), name: `Boom ${n}`, dir: 'v', len: 3, x: st ? r1(Math.max(1, st.x - 1.5)) : 3, y: 1.5 };
+      const t = makeTruss(kind === 'h' ? 'straight' : kind === 'v' ? 'boom' : kind, { id: newId('t'), n, st, venue: project.venue });
       setLx((l) => ({ ...l, trusses: [...l.trusses, t] }));
       setSel({ kind: 'truss', id: t.id });
     },
@@ -174,7 +183,7 @@ export default function Editor({ initial, onClose }) {
           const total = already + todo.length;
           todo.forEach((f, i) => {
             const s = total === 1 ? truss.len / 2 : 0.4 + ((truss.len - 0.8) * (already + i)) / (total - 1);
-            placed[f.key] = truss.dir === 'h' ? { x: r1(truss.x + s), y: truss.y, rot: 0, pos: truss.name } : { x: truss.x, y: r1(truss.y + s), rot: 0, pos: truss.name };
+            placed[f.key] = { ...(isLinear(truss) ? along(truss, s) : spreadOn(truss, total)[already + i]), rot: 0, pos: truss.name };
           });
         } else {
           const st = stageRect(project.venue);
@@ -205,7 +214,8 @@ export default function Editor({ initial, onClose }) {
   function startCable() { setSel(null); setPlacing({ type: 'cable' }); setCableDraft([]); }
   function finishCable() {
     if (cableDraft && cableDraft.length >= 2) {
-      const c = { id: newId('c'), name: `Cable ${snd.cables.length + 1}`, points: cableDraft, len: cableLength(cableDraft) };
+      const same = snd.cables.filter((x) => (x.type || 'audio') === cableType).length;
+      const c = { id: newId('c'), type: cableType, name: `${cableLabel(cableType)} ${same + 1}`, points: cableDraft, len: cableLength(cableDraft) };
       setSnd((sd) => ({ ...sd, cables: [...sd.cables, c] }));
       setSel({ kind: 'cable', id: c.id });
     }
@@ -247,6 +257,11 @@ export default function Editor({ initial, onClose }) {
     if (m.length) return { keys: m, label: 'selected' };
     if (sel && sel.kind === 'fixture') return { keys: [sel.id], label: 'selected' };
     return { keys: fixtures.filter((f) => f.placed).map((f) => f.key), label: 'all lights' };
+  })();
+  const slMove = (() => {
+    if (slTargets.label !== 'selected') return show.move;
+    const k = slTargets.keys[0];
+    return (show.state && show.state[k] && show.state[k].move) || show.move;
   })();
   const slCurrent = (() => {
     const fs = slTargets.keys.map((k) => fixtures.find((z) => z.key === k)).filter(Boolean);
@@ -294,7 +309,16 @@ export default function Editor({ initial, onClose }) {
       });
       return { ...sh, state, current: null };
     }),
-    setMove: (patch2, record = true) => setShow((sh) => ({ ...sh, move: { ...sh.move, ...patch2 } }), record),
+    // Movement: for the selected lights only (each group can have its own), or for the whole rig.
+    setMove: (patch2, record = true) => setShow((sh) => {
+      if (slTargets.label === 'selected') {
+        const state = { ...sh.state };
+        slTargets.keys.forEach((k) => { const cur = (state[k] && state[k].move) || sh.move; state[k] = { ...(state[k] || {}), move: { ...cur, ...patch2 } }; });
+        return { ...sh, state };
+      }
+      const state = Object.fromEntries(Object.entries(sh.state || {}).map(([k, v]) => { const { move, ...rest } = v || {}; void move; return [k, rest]; }));
+      return { ...sh, move: { ...sh.move, ...patch2 }, state };
+    }, record),
     saveLook: (name) => setShow((sh) => {
       const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } };
       return { ...sh, looks: [...sh.looks, l], current: l.id };
@@ -335,6 +359,7 @@ export default function Editor({ initial, onClose }) {
       return;
     }
     if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
+    else if (target.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } }), false);
     else if (target.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } } : p), false);
     else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
     else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y } : t)) }), false);
@@ -355,6 +380,12 @@ export default function Editor({ initial, onClose }) {
   }
 
   function place(x, y, raw) {
+    if (placing?.type === 'util') {
+      const it = newUtilItem(placing.id, x, y, (project.util.items || []).filter((i) => i.type === placing.id).length);
+      change((p) => ({ ...p, util: { ...p.util, items: [...(p.util.items || []), it] } }));
+      setSel({ kind: 'uitem', id: it.id });
+      return;
+    }
     if (placing?.type === 'scale' && trace) {
       const pts = [...trace.pts, [raw.x, raw.y]];
       setTrace({ ...trace, pts });
@@ -407,6 +438,7 @@ export default function Editor({ initial, onClose }) {
       walls: project.led.walls.filter((w) => ids('wall').has(w.id)).map((w) => [w.id, w.x, w.y]),
       screens: project.led.screens.filter((t) => ids('screen').has(t.id)).map((t) => [t.id, t.x, t.y]),
       tables: ((project.tables && project.tables.list) || []).filter((u) => ids('table').has(u.id)).map((u) => [u.id, u.x, u.y]),
+      uitems: (project.util.items || []).filter((u) => ids('uitem').has(u.id)).map((u) => [u.id, u.x, u.y]),
       fxSel,
     };
   }
@@ -417,7 +449,7 @@ export default function Editor({ initial, onClose }) {
     if (!g) return;
     const at = (list) => new Map(list.map(([id, x, y]) => [id, { x: r1(x + dx), y: r1(y + dy) }]));
     const mv = (arr, m) => arr.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id) } : o));
-    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens), tables = at(g.tables || []);
+    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens), tables = at(g.tables || []), uitems = at(g.uitems || []);
     const cables = new Map(g.cables.map(([id, pts]) => [id, pts.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))]));
     change((p) => ({
       ...p,
@@ -426,6 +458,7 @@ export default function Editor({ initial, onClose }) {
       sound: { ...p.sound, items: mv(p.sound.items, sit), cables: p.sound.cables.map((c) => (cables.has(c.id) ? { ...c, points: cables.get(c.id) } : c)) },
       led: { ...p.led, walls: mv(p.led.walls, walls), screens: mv(p.led.screens, screens) },
       ...(p.tables && tables.size ? { tables: { ...p.tables, list: mv(p.tables.list, tables) } } : {}),
+      ...(uitems.size ? { util: { ...p.util, items: mv(p.util.items, uitems) } } : {}),
     }), false);
   }
   function onGroupEnd() {
@@ -492,6 +525,7 @@ export default function Editor({ initial, onClose }) {
     const list = [];
     if (dept === 'all') project.items.forEach((i) => list.push({ kind: 'item', id: i.id }));
     if (dept === 'all' && project.tables) project.tables.list.forEach((u) => list.push({ kind: 'table', id: u.id }));
+    if (dept === 'util' || dept === 'all') { (project.util.items || []).forEach((u) => list.push({ kind: 'uitem', id: u.id })); if (dept === 'util') snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
     if (dept === 'all' || dept === 'lx') { lx.trusses.forEach((t) => list.push({ kind: 'truss', id: t.id })); fixtures.filter((f) => f.placed).forEach((f) => list.push({ kind: 'fixture', id: f.key })); }
     if (dept === 'all' || dept === 'sound') { snd.items.forEach((i) => list.push({ kind: 'sitem', id: i.id })); snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
     if (dept === 'all' || dept === 'led') { project.led.walls.forEach((w) => list.push({ kind: 'wall', id: w.id })); project.led.screens.forEach((t) => list.push({ kind: 'screen', id: t.id })); }
@@ -506,6 +540,7 @@ export default function Editor({ initial, onClose }) {
       sound: { ...p.sound, items: p.sound.items.filter((i) => !has('sitem', i.id)), cables: p.sound.cables.filter((c) => !has('cable', c.id)) },
       led: { ...p.led, walls: p.led.walls.filter((w) => !has('wall', w.id)), screens: p.led.screens.filter((t) => !has('screen', t.id)) },
       ...(p.tables ? { tables: { ...p.tables, list: p.tables.list.filter((u) => !has('table', u.id)) } } : {}),
+      util: { ...p.util, items: (p.util.items || []).filter((u) => !has('uitem', u.id)) },
     }));
     setMulti([]);
   }
@@ -520,6 +555,7 @@ export default function Editor({ initial, onClose }) {
     if (sel.kind === 'cable') soundApi.removeCable(sel.id);
     if (sel.kind === 'wall') ledApi.removeWall(sel.id);
     if (sel.kind === 'screen') ledApi.removeScreen(sel.id);
+    if (sel.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.filter((u) => u.id !== sel.id) } }));
     if (sel.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } } : p));
     if (sel.kind === 'stage') return; // the stage is changed in Venue, not deleted here
     setSel(null);
@@ -547,6 +583,20 @@ export default function Editor({ initial, onClose }) {
     change(() => p);
     clip.current = made; // paste again = another copy next to this one
     if (made.length === 1) setSel(made[0]); else { setSelOne(null); setMulti(made); }
+  }
+
+  // ---------- Rig presets ----------
+  function applyPreset(preset, { style, seed, mode }) {
+    const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
+    const r = buildRig(preset, { venue: project.venue, library, style, seed, idBase: newId('rig'), fidStart: mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101 });
+    setLx((l) => {
+      const sh = { ...emptyShow(), ...(l.show || {}) };
+      if (mode === 'add') return { ...l, groups: [...l.groups, ...r.groups], trusses: [...l.trusses, ...r.trusses], placed: { ...l.placed, ...r.placed }, show: { ...sh, on: true, state: { ...sh.state, ...r.state } } };
+      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: { type: 'none', speed: 1, size: 3 }, current: null } };
+    });
+    setDialog(null); setSel(null); setMulti([]);
+    setPlaying(true);
+    setFitSignal((n) => n + 1);
   }
 
   // ---------- Trace from plan ----------
@@ -631,10 +681,23 @@ export default function Editor({ initial, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Look playlist: step through the saved looks every few seconds (a mini show for the client)
+  useEffect(() => {
+    if (!lookPlay.on || !(show.looks && show.looks.length)) return undefined;
+    setPlaying(true);
+    const id = setInterval(() => setShow((sh) => {
+      const n = sh.looks.length; if (!n) return sh;
+      const cur = sh.looks.findIndex((l) => l.id === sh.current);
+      const l = sh.looks[(cur + 1) % n];
+      return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...(l.move || {}) }, current: l.id };
+    }, false), Math.max(2, Number(lookPlay.sec) || 6) * 1000);
+    return () => clearInterval(id);
+  }, [lookPlay.on, lookPlay.sec, show.looks && show.looks.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const anySpin = Object.values(show.state || {}).some((x) => x && x.spin && x.spin !== 'off');
     const anyShow = show.on && (dept === 'lx' || dept === 'all');
-    if (!playing || !anyShow || ((show.move?.type || 'none') === 'none' && !anySpin)) { clock.set(null); return undefined; }
+    if (!playing || !anyShow || (!anyMove(show) && !anySpin)) { clock.set(null); return undefined; }
     let raf = 0, last = 0;
     const t0 = performance.now();
     const tick = (now) => {
@@ -702,8 +765,11 @@ export default function Editor({ initial, onClose }) {
         {dept === 'all' && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'Everything together. Venue changes the room and stage; LX, SX and LED/Vid add equipment.'}</span>}
         {dept === 'lx' && (
           <>
-            <button className="btn small" onClick={() => lxApi.addTruss('h')}>+ Truss</button>
-            <button className="btn small" onClick={() => lxApi.addTruss('v')}>+ Boom</button>
+            <select className="btn small add-select" aria-label="Add truss" value="" onChange={(e) => { if (e.target.value) lxApi.addTruss(e.target.value); }}>
+              <option value="">+ Truss ▾</option>
+              {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <button className="btn small" onClick={() => setDialog('presets')}>Rig presets</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={lx.showLabels} onChange={() => setLx((l) => ({ ...l, showLabels: !l.showLabels }))} />DMX labels</label>
             <div className="seg mini" role="group" aria-label="Fixture view">
@@ -724,10 +790,6 @@ export default function Editor({ initial, onClose }) {
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={snd.showCoverage} onChange={() => setSnd((sd) => ({ ...sd, showCoverage: !sd.showCoverage }))} />SHOW SOUND</label>
             {snd.showCoverage && <span className="legend"><i style={{ background: '#F04438' }} />loud<i style={{ background: '#FDB022' }} /><i style={{ background: '#12B76A' }} />quieter · estimate</span>}
-            <span className="sep" />
-            {cableDraft
-              ? <><span className="hint">Click points for the cable · {cableLength(cableDraft)} m</span><button className="btn small primary" onClick={finishCable} disabled={cableDraft.length < 2}>Finish cable</button><button className="btn small" onClick={() => { setCableDraft(null); setPlacing(null); }}>Cancel</button></>
-              : <button className="btn small" onClick={startCable}>Draw cable run</button>}
           </>
         )}
         {dept === 'led' && (
@@ -739,6 +801,22 @@ export default function Editor({ initial, onClose }) {
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />SHOW LED</label>
             <button className="btn small" onClick={() => setDialog('ledpreview')}>Front view</button>
+          </>
+        )}
+        {dept === 'util' && (
+          <>
+            <select className="btn small add-select" aria-label="Add utility item" value={placing?.type === 'util' ? placing.id : ''} onChange={(e) => { setSel(null); setPlacing(e.target.value ? { type: 'util', id: e.target.value } : null); }}>
+              <option value="">+ Add ▾</option>
+              {UTIL_GROUPS.map(([g, gl]) => <optgroup key={g} label={gl}>{UTIL_TYPES.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
+            </select>
+            {placing?.type === 'util' && <><span className="hint">Tap the plan to place it</span><button className="btn small" onClick={() => setPlacing(null)}>Done</button></>}
+            <span className="sep" />
+            <select className="btn small add-select" aria-label="Cable type" value={cableType} onChange={(e) => setCableType(e.target.value)}>
+              {CABLE_TYPES.map(([id, label]) => <option key={id} value={id}>{label} cable</option>)}
+            </select>
+            {cableDraft
+              ? <><span className="hint">Click points for the cable · {cableLength(cableDraft)} m</span><button className="btn small primary" onClick={finishCable} disabled={cableDraft.length < 2}>Finish cable</button><button className="btn small" onClick={() => { setCableDraft(null); setPlacing(null); }}>Cancel</button></>
+              : <button className="btn small" onClick={startCable}>Draw cable run</button>}
           </>
         )}
         <div className="grow" />
@@ -753,13 +831,14 @@ export default function Editor({ initial, onClose }) {
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
           {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} />}
-          {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
-          {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
-          {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={() => setVenueOpen(true)} />}
+          {view !== '3d' && !venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
+          {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
         <main className="center">
@@ -769,12 +848,14 @@ export default function Editor({ initial, onClose }) {
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
               onContext={(target, x, y) => openMenu(target, x, y, true)}
               onHelp={() => setAppDialog('shortcuts')}
+              showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
             editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
+            editUtil={dept === 'util' || dept === 'all'} showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
             soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led' || showLightOn}
             ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
             fitSignal={fitSignal} zoomSignal={zoomSignal} traceDraft={traceDraft} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
@@ -837,6 +918,7 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'library' && <LibraryDialog library={library} update={updateLibrary} onAddToShow={(l) => { groupsApi.add(l); setDialog(null); setDept('lx'); setTab('dept'); }} onClose={() => setDialog(null)} />}
       {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
+      {dialog === 'presets' && <PresetsDialog venue={project.venue} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
       {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} onClose={() => setDialog(null)} />}
       {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
@@ -970,12 +1052,13 @@ function PlotMenu({ menu, group, selCount, isFixture, nums, actions, onClose }) 
 }
 
 // Left panel in the All view: a short overview instead of the venue settings.
-function Overview({ project, fixtures, onDept, onVenue }) {
+function Overview({ project, fixtures, onDept, onVenue, change }) {
   const v = project.venue;
   const rows = [
     ['lx', 'Lighting', `${fixtures.length} fixtures · ${project.lx.trusses.length} trusses`],
-    ['sound', 'Sound', `${project.sound.items.length} items · ${project.sound.cables.length} cable runs`],
+    ['sound', 'Sound', `${project.sound.items.length} items`],
     ['led', 'LED / Video', `${project.led.walls.length} walls · ${project.led.screens.length} screens`],
+    ['util', 'Utilities', `${(project.util.items || []).length} items · ${project.sound.cables.length} cable runs`],
   ];
   return (
     <div className="panel-body overview">
@@ -985,6 +1068,7 @@ function Overview({ project, fixtures, onDept, onVenue }) {
           <b>{label}</b><span className="muted small">{txt}</span><span className="ov-go">›</span>
         </button>
       ))}
+      <label className="check small"><input type="checkbox" checked={project.util.show !== false} onChange={(e) => change((p) => ({ ...p, util: { ...p.util, show: e.target.checked } }))} /> Show Utilities on the Overview plan</label>
       <button className="btn small" onClick={onVenue}>Edit venue (room, stage, seating)</button>
     </div>
   );

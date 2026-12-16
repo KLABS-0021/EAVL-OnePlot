@@ -4,9 +4,9 @@ import Range from './Range.jsx';
 import { useState } from 'react';
 import { SWATCHES, GOBOS, MOVES } from '../model/showlight.js';
 
-export default function ShowLightPanel({ show, target, current, api, playing, setPlaying }) {
+export default function ShowLightPanel({ show, move: moveProp, target, current, api, playing, setPlaying, lookPlay = { on: false, sec: 6 }, setLookPlay = () => {} }) {
   const [name, setName] = useState('');
-  const move = show.move || { type: 'none', speed: 1, size: 3 };
+  const move = moveProp || show.move || { type: 'none', speed: 1, size: 3 };
   const looks = show.looks || [];
   return (
     <div className="panel-body sl">
@@ -72,7 +72,8 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
         <button className="btn small ghost" onClick={() => api.aimPreset('reset')}>Reset aim</button>
       </div>
 
-      <h4>Movement</h4>
+      <h4>Movement <span className="muted">{target.label === 'selected' ? `for these ${target.count} light${target.count > 1 ? 's' : ''}` : 'for all lights'}</span></h4>
+      <p className="muted small sl-tip">Select a group (e.g. the beams), pick a movement, then select another group and give it its own.</p>
       <div className="sl-moves">
         {MOVES.map((m) => <button key={m.id} className={'btn small' + (move.type === m.id ? ' primary' : '')} onClick={() => { api.setMove({ type: m.id }); if (m.id !== 'none') setPlaying(true); }}>{m.label}</button>)}
       </div>
@@ -87,6 +88,14 @@ export default function ShowLightPanel({ show, target, current, api, playing, se
       <button className={'btn' + (playing ? '' : ' primary')} onClick={() => setPlaying(!playing)}>{playing ? '❚❚ Pause' : '▶ Play (movement + spin)'}</button>
 
       <h4>Looks</h4>
+      {looks.length > 1 && (
+        <div className="sl-playlist">
+          <button className={'btn small' + (lookPlay.on ? ' primary' : '')} onClick={() => setLookPlay({ ...lookPlay, on: !lookPlay.on })}>{lookPlay.on ? '■ Stop looks' : '▶ Play looks'}</button>
+          <label className="small">every
+            <select aria-label="Seconds per look" value={lookPlay.sec} onChange={(e) => setLookPlay({ ...lookPlay, sec: Number(e.target.value) })}>{[3, 4, 6, 8, 10, 15, 20].map((n) => <option key={n} value={n}>{n} s</option>)}</select>
+          </label>
+        </div>
+      )}
       <div className="sl-save">
         <input aria-label="Look name" placeholder={`Look ${looks.length + 1}`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { api.saveLook(name); setName(''); } }} />
         <button className="btn small primary" onClick={() => { api.saveLook(name); setName(''); }}>Save look</button>
