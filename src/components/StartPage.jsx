@@ -1,15 +1,19 @@
 // Start page: recent projects and the New project form.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listProjects, loadProject, saveProject, deleteProject, storageOk } from '../store/storage.js';
 import { createProject } from '../model/project.js';
 import { askConfirm } from './Dialog.jsx';
 import Logo from './Logo.jsx';
 import NumInput from './NumInput.jsx';
+import { projectToFile, projectFromFile } from '../store/projectFile.js';
+import { saveFile, safeName } from '../export/download.js';
 
 export default function StartPage({ onOpen }) {
   const [projects, setProjects] = useState([]);
   const [showNew, setShowNew] = useState(false);
   const [q, setQ] = useState('');
+  const [fileErr, setFileErr] = useState('');
+  const fileRef = useRef(null);
 
   const refresh = () => listProjects().then(setProjects);
   useEffect(() => { refresh(); }, []);
@@ -22,6 +26,22 @@ export default function StartPage({ onOpen }) {
     if (!(await askConfirm(`Delete "${p.event}"? This cannot be undone.`, 'Delete'))) return;
     await deleteProject(p.id);
     refresh();
+  }
+
+  // Open a project file (from email, WhatsApp, Drive…) as a new project on this device
+  async function openFile(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setFileErr('');
+    try {
+      const p = await saveProject(projectFromFile(await f.text()));
+      onOpen(p);
+    } catch (err) { setFileErr(err.message || 'Could not open that file.'); }
+  }
+  async function saveAsFile(meta) {
+    const p = await loadProject(meta.id);
+    if (p) await saveFile(new Blob([projectToFile(p)], { type: 'application/json' }), `${safeName(p.info.event)}.oneplot.json`);
   }
 
   const shown = projects.filter((p) => !q || (p.event + ' ' + p.venue).toLowerCase().includes(q.toLowerCase()));
@@ -39,8 +59,13 @@ export default function StartPage({ onOpen }) {
             <h1>Plan a new event</h1>
             <p>One plot for lighting, sound and LED. Enter the event details and go straight to the plot.</p>
           </div>
-          <button className="btn primary big" onClick={() => setShowNew(true)}>+ New project</button>
+          <div className="hero-actions">
+            <button className="btn primary big" onClick={() => setShowNew(true)}>+ New project</button>
+            <button className="btn big" onClick={() => fileRef.current && fileRef.current.click()}>Open project file</button>
+            <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={openFile} aria-label="Project file" />
+          </div>
         </section>
+        {fileErr && <p className="error">{fileErr}</p>}
         {!storageOk() && <p className="warn">This browser is blocking storage, so projects will be lost when you close the page.</p>}
         <section>
           <h2>Recent projects</h2>
@@ -56,7 +81,10 @@ export default function StartPage({ onOpen }) {
                     <span className="muted">{p.date || 'No date'} · {p.pax || 0} pax</span>
                     <span className="muted small">Edited {new Date(p.updatedAt).toLocaleString()}</span>
                   </button>
-                  <button className="btn small danger" onClick={() => remove(p)}>Delete</button>
+                  <div className="card-actions">
+                    <button className="btn small" onClick={() => saveAsFile(p)} title="Save this project as a file to share or back up">Save file</button>
+                    <button className="btn small danger" onClick={() => remove(p)}>Delete</button>
+                  </div>
                 </div>
               ))}
             </div>

@@ -375,3 +375,7 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
   .v3-cams .btn { padding: 4px 8px; font-size: 12px; }
   .v3-help { font-size: 11px; }
 }
+
+/* Project files on the start page */
+.hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.card-actions { display: flex; gap: 6px; }
