@@ -435,7 +435,7 @@ export default function View3D(props) {
       if (e.key === 'Escape' && c.walk) setWalkMode(false);
       if (e.key === 'Escape' && c.focus) unfocus();
       if (c.walk && e.key.startsWith('Arrow')) e.preventDefault();
-      if (!c.walk && !e.ctrlKey && !e.metaKey && !e.altKey) { const t = TOOLS.find((x) => x[2].toLowerCase() === k(e)); if (t) setTool(t[0]); }
+      // M / R / H / S tools are run by the editor's shortcuts (so changed keys work here too)
     };
     const up = (e) => { const c = ctx.current; if (c) c.keys[k(e)] = false; };
     const blur = () => { const c = ctx.current; if (c) c.keys = {}; };

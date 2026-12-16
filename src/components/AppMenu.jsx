@@ -1,18 +1,9 @@
 // The OnePlot menu (click the logo): Settings, Keyboard shortcuts, About.
 import { useEffect, useRef, useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
+import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 
-export const APP_VERSION = '0.7.0 beta';
-
-export const SHORTCUTS = [
-  ['Departments', [['V', 'Venue'], ['1', 'Overview'], ['2', 'LX'], ['3', 'SX (sound)'], ['4', 'LED / Video'], ['5', 'Utilities'], ['T', 'Switch 2D / 3D']]],
-  ['Editing', [['Ctrl+Z', 'Undo'], ['Ctrl+Y  or  Ctrl+Shift+Z', 'Redo'], ['Ctrl+C / Ctrl+V', 'Copy / paste'], ['Ctrl+D', 'Duplicate'], ['Delete', 'Delete'], ['Ctrl+A', 'Select everything in this department'], ['Esc', 'Deselect / cancel']]],
-  ['Selecting & groups', [['Shift+click', 'Add to / remove from the selection'], ['Alt+click', 'Pick one light inside a group'], ['Ctrl+G', 'Group'], ['Ctrl+Shift+G', 'Ungroup'], ['Double-click a light', 'Set its DMX address'], ['Right-click / long-press', 'Item menu']]],
-  ['Moving', [['Arrow keys', 'Nudge 0.1 m (or one grid step with snap on)'], ['Shift+arrows', 'Nudge 1 m'], ['G', 'Grid on / off']]],
-  ['2D view', [['0', 'Fit the room to the screen'], ['+  /  −', 'Zoom in / out'], ['Space+drag', 'Pan'], ['Shift+scroll', 'Pan left / right'], ['Ctrl+scroll', 'Pan up / down'], ['Shift+Ctrl+scroll', 'Zoom']]],
-  ['3D view', [['M  R  H  S', 'Move · Rotate · Height · Scale'], ['F', 'Focus: lock the camera on the selected item (F or Esc to unlock)'], ['0', 'Fit the room to the screen'], ['W A S D', 'Walk (Shift = faster, Esc = stop)']]],
-  ['Files', [['Ctrl+S', 'Save the project as a file'], ['Ctrl+P', 'Export (PDF / PNG)'], ['?', 'This list']]],
-];
+export const APP_VERSION = '0.7.1 beta';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);
@@ -86,18 +77,59 @@ function SettingsDialog({ onClose }) {
   );
 }
 
+// Keyboard shortcuts: tap Change, press the new keys. Keys already used elsewhere ask before moving.
 export function ShortcutsDialog({ onClose }) {
+  useSettings(); // redraw when keys change
+  const keys = currentKeys();
+  const [capture, setCapture] = useState(null); // action id waiting for keys
+  const [clash, setClash] = useState(null); // { id, combo, other }
+  useEffect(() => {
+    if (!capture) return undefined;
+    const onKey = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') { setCapture(null); return; }
+      const combo = comboOf(e);
+      if (!combo) return; // only a modifier so far
+      const other = conflictFor(combo, capture);
+      if (other) setClash({ id: capture, combo, other });
+      else setActionKeys(capture, [combo]);
+      setCapture(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [capture]);
   return (
-    <Shell title="Keyboard shortcuts" onClose={onClose} wide>
-      <p className="muted small">On a Mac, Ctrl means ⌘ Command.</p>
+    <Shell title="Keyboard shortcuts" onClose={() => { if (!capture) onClose(); }} wide>
+      <p className="muted small">Tap <b>Change</b>, then press the keys you want. On a Mac, Ctrl means ⌘ Command. Your shortcuts are saved on this device.</p>
+      {clash && (
+        <div className="sc-clash" role="alert">
+          <b>{clash.combo}</b> is already used for “{actionLabel(clash.other)}”. Use it for “{actionLabel(clash.id)}” instead?
+          <div className="pair">
+            <button className="btn small primary" onClick={() => { setActionKeys(clash.id, [clash.combo]); setClash(null); }}>Yes, move it</button>
+            <button className="btn small" onClick={() => setClash(null)}>Keep as it is</button>
+          </div>
+        </div>
+      )}
       <div className="shortcuts">
-        {SHORTCUTS.map(([group, list]) => (
+        {ACTIONS.map(([group, list]) => (
           <section key={group}>
             <h4>{group}</h4>
-            {list.map(([k, what]) => <div key={k} className="sc-row"><kbd>{k}</kbd><span>{what}</span></div>)}
+            {list.map(([id, label]) => (
+              <div key={id} className={'sc-row edit' + (capture === id ? ' capturing' : '')}>
+                <span className="sc-keys">{capture === id ? <kbd className="wait">Press keys… (Esc = cancel)</kbd> : keys[id].length ? keys[id].map((k) => <kbd key={k}>{k}</kbd>) : <span className="muted small">none</span>}</span>
+                <span className="grow">{label}</span>
+                <button className="linkbtn" onClick={() => { setClash(null); setCapture(capture === id ? null : id); }}>{capture === id ? 'Cancel' : 'Change'}</button>
+                {isChanged(id) && <button className="linkbtn" title={`Back to ${defaultKeys(id).join(' / ')}`} onClick={() => resetActionKeys(id)}>Reset</button>}
+              </div>
+            ))}
           </section>
         ))}
+        <section>
+          <h4>Mouse & fixed keys</h4>
+          {FIXED.map(([k, what]) => <div key={k} className="sc-row"><kbd>{k}</kbd><span>{what}</span></div>)}
+        </section>
       </div>
+      <button className="linkbtn" onClick={() => { resetAllKeys(); setClash(null); }}>Reset all shortcuts to default</button>
     </Shell>
   );
 }

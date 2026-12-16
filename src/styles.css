@@ -466,3 +466,9 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .preset-sum td { padding: 2px 6px 2px 0; vertical-align: top; }
 .preset-sum hr { border: 0; border-top: 1px solid #E4E7EC; margin: 4px 0; }
 @media (max-width: 700px) { .presets-body { grid-template-columns: 1fr; max-height: none; } }
+.sc-row.edit { align-items: center; }
+.sc-row.edit .sc-keys { display: flex; gap: 4px; flex-wrap: wrap; min-width: 150px; }
+.sc-row.edit .sc-keys kbd { min-width: 0; }
+.sc-row.capturing { background: #F3F7FE; border-radius: 6px; }
+.sc-row kbd.wait { background: #1F5FD6; color: #fff; border-color: #1F5FD6; }
+.sc-clash { background: #FFFAEB; border: 1px solid #FEC84B; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }

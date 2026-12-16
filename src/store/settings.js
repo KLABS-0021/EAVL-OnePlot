@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   grid: { show: true, size: 1, snap: false },
   quality3d: null, // null = automatic (Smooth on phones / tablets, Best on computers)
   dims: true, // size lines on the stage and LED walls
+  keys: {}, // your own keyboard shortcuts (action id → list of key combinations)
 };
 
 const read = () => {

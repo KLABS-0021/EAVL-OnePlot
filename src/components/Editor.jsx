@@ -5,6 +5,7 @@ import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
+import { actionFor } from '../store/shortcuts.js';
 import { projectToFile } from '../store/projectFile.js';
 import { loadPlanFile, rotatePlan } from '../store/planImport.js';
 import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
@@ -562,16 +563,35 @@ export default function Editor({ initial, onClose }) {
   }
 
   // Single-key shortcuts (see the Keyboard shortcuts list in the OnePlot menu)
-  function plainKey(e) {
-    const k = e.key;
-    if (k === '?') { setAppDialog('shortcuts'); return true; }
-    if (k.toLowerCase() === 'v') { openVenue(); return true; }
-    if (k >= '1' && k <= String(DEPARTMENTS.length)) { switchDept(DEPARTMENTS[Number(k) - 1].id); return true; }
-    if (k.toLowerCase() === 't') { show3d(view !== '3d'); return true; }
-    if (k.toLowerCase() === 'g') { setSettings({ grid: { show: !getSettings().grid.show } }); return true; }
-    if (k === '0') { if (view === '3d') setCmd3d({ type: 'fit', n: Date.now() }); else setFitSignal((n) => n + 1); return true; }
-    if ((k === '+' || k === '=' || k === '-') && view !== '3d') { setZoomSignal({ dir: k === '-' ? -1 : 1, n: Date.now() }); return true; }
-    if (k.toLowerCase() === 'f' && view === '3d') { setCmd3d({ type: 'focus', n: Date.now() }); return true; }
+  // Run a keyboard shortcut (keys can be changed in the OnePlot menu → Keyboard shortcuts)
+  function runAction(act, e) {
+    const busy = !!dialog || !!appDialog;
+    const walking = view === '3d' && walk3d;
+    const go = () => { e.preventDefault(); return true; };
+    switch (act) {
+      case 'undo': return busy ? false : (undo(), go());
+      case 'redo': return busy ? false : (redo(), go());
+      case 'selectAll': return busy ? false : (selectAllInDept(), go());
+      case 'group': return busy ? false : (makeGroup(multi), go());
+      case 'ungroup': { if (busy) return false; const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); return go(); }
+      case 'duplicate': return busy || !sel ? false : (duplicateTarget(sel), go());
+      case 'copy': { if (busy || !(sel || multi.length)) return false; const l = multi.length > 1 ? multi : [sel]; clip.current = l.filter((t) => CAN_DUPLICATE.includes(t.kind)); return true; }
+      case 'paste': return busy || !clip.current.length ? false : (pasteClip(), go());
+      case 'delete': return busy || !(sel || multi.length > 1) ? false : (deleteSelected(), go());
+      case 'save': return (saveProjectFile(), go());
+      case 'export': setPlacing(null); setDialog('export'); return go();
+      case 'help': setAppDialog('shortcuts'); return go();
+      default: break;
+    }
+    if (busy || walking) return false;
+    if (act === 'venue') { openVenue(); return go(); }
+    if (act.startsWith('dept')) { const d = DEPARTMENTS[Number(act.slice(4)) - 1]; if (d) switchDept(d.id); return go(); }
+    if (act === 'toggle3d') { show3d(view !== '3d'); return go(); }
+    if (act === 'grid') { setSettings({ grid: { show: !getSettings().grid.show } }); return go(); }
+    if (act === 'fit') { if (view === '3d') setCmd3d({ type: 'fit', n: Date.now() }); else setFitSignal((n) => n + 1); return go(); }
+    if ((act === 'zoomIn' || act === 'zoomOut') && view !== '3d') { setZoomSignal({ dir: act === 'zoomOut' ? -1 : 1, n: Date.now() }); return go(); }
+    if (act === 'focus' && view === '3d') { setCmd3d({ type: 'focus', n: Date.now() }); return go(); }
+    if (act.startsWith('tool') && view === '3d') { setCmd3d({ type: 'tool', name: act.slice(4).toLowerCase(), n: Date.now() }); return go(); }
     return false;
   }
   function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }
@@ -654,20 +674,8 @@ export default function Editor({ initial, onClose }) {
     const onKey = (e) => {
       const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
-      else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
-      else if (mod && e.key.toLowerCase() === 'a' && !typing && !dialog) { e.preventDefault(); selectAllInDept(); }
-      else if (mod && e.key.toLowerCase() === 'g' && !typing && !dialog) {
-        e.preventDefault();
-        if (e.shiftKey) { const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); }
-        else makeGroup(multi);
-      }
-      else if (mod && e.key.toLowerCase() === 'd' && !typing && !dialog && sel) { e.preventDefault(); duplicateTarget(sel); }
-      else if (mod && e.key.toLowerCase() === 'c' && !typing && !dialog && (sel || multi.length)) { const l = multi.length > 1 ? multi : [sel]; clip.current = l.filter((t) => CAN_DUPLICATE.includes(t.kind)); }
-      else if (mod && e.key.toLowerCase() === 'v' && !typing && !dialog && clip.current.length) { e.preventDefault(); pasteClip(); }
-      else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProjectFile(); }
-      else if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); setPlacing(null); setDialog('export'); }
-      else if (!mod && !e.altKey && !typing && !dialog && !appDialog && !(view === '3d' && walk3d) && plainKey(e)) { /* handled */ }
+      const act = typing ? null : actionFor(e);
+      if (act && runAction(act, e)) { /* handled */ }
       else if (e.key.startsWith('Arrow') && !(view === '3d' && walk3d) && !typing && !dialog && (sel || multi.length > 1)) {
         e.preventDefault();
         const st = e.shiftKey ? 1 : 0.1;
