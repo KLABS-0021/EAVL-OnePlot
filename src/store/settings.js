@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   grid: { show: true, size: 1, snap: false },
   quality3d: null, // null = automatic (Smooth on phones / tablets, Best on computers)
   dims: true, // size lines on the stage and LED walls
+  aimDots: true, // SHOW LIGHT: show the aim points you drag to point lights
   keys: {}, // your own keyboard shortcuts (action id → list of key combinations)
 };
 

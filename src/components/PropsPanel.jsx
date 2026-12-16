@@ -1,8 +1,8 @@
 // Right panel: details of the selected thing (building item, truss or fixture),
 // or the project info and venue summary when nothing is selected.
 import { Fragment } from 'react';
-import { itemType, itemBox } from '../model/items.js';
-import { roomArea, SEATING } from '../model/project.js';
+import { itemType, itemBox, movesWithStage } from '../model/items.js';
+import { roomArea, SEATING, stageRect } from '../model/project.js';
 import { rangeLabel } from '../model/lx.js';
 import { FixtureIcon } from './FixtureIcon.jsx';
 import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
@@ -19,7 +19,7 @@ export default function PropsPanel(props) {
   const { project, change, sel, onSelect, seating, fixtures, patch, lxApi, soundLib = [], delays = {}, soundApi, ledLib = [], ledApi, onSet, numOpts, duplicate, tablesApi } = props;
   const place = (skip) => (sel && onSet ? <PlaceFields project={project} target={sel} onSet={onSet} numOpts={numOpts || { ledLib, soundLib, fixtures }} skip={skip} /> : null);
   if (sel?.kind === 'uitem') return <UtilProps project={project} change={change} id={sel.id} place={place()} duplicate={() => duplicate(sel)} onSelect={onSelect} />;
-  if (sel?.kind === 'stage') return <StageProps place={place()} onSelect={onSelect} />;
+  if (sel?.kind === 'stage') return <StageProps place={place()} onSelect={onSelect} change={change} runway={sel.id === 'runway'} />;
   if (sel?.kind === 'table') return <TableProps project={project} id={sel.id} place={place()} duplicate={() => duplicate(sel)} onDelete={() => { change((p) => ({ ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } })); onSelect(null); }} tablesApi={tablesApi} />;
   if (sel?.kind === 'wall') return <WallProps project={project} id={sel.id} ledLib={ledLib} ledApi={ledApi} onSelect={onSelect} place={place()} />;
   if (sel?.kind === 'screen') return <ScreenProps project={project} id={sel.id} ledApi={ledApi} onSelect={onSelect} place={place(['w'])} />;
@@ -236,7 +236,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect, place }) {
         <label className="field">Mounting<select value={w.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="ground">Ground stack</option><option value="flown">Flown</option></select></label>
       </div>
       {place}
-      <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} /></div>
+      <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} video={project.led.video ? props.ledVideo : null} testPattern={!!project.led.testPattern} /></div>
       <dl className="summary">
         <dt>Size</dt><dd><b>{s.widthM} × {s.heightM} m</b></dd>
         <dt>Resolution</dt><dd><b>{s.pxW} × {s.pxH} px</b></dd>
@@ -319,17 +319,37 @@ function PlaceFields({ project, target, onSet, numOpts, skip = [] }) {
         </div>
       )}
       {has('tall') && <label className="field">{L.tall || 'Height'} (m){n.panels ? ' · whole panels' : ''}<NumInput aria-label={`${L.tall || 'Height'} of the item`} min={n.min.tall} step={fmt(n.steps.tall || 0.1)} value={fmt(n.tall)} onChange={set('tall')} /></label>}
+      {['runX', 'runW', 'runD'].filter(has).map((k) => <label key={k} className="field">{L[k]} (m)<NumInput aria-label={L[k]} min={n.min[k]} step={n.steps[k] || 0.1} value={fmt(n[k])} onChange={set(k)} /></label>)}
       {has('seats') && <label className="field">Seats<NumInput aria-label="Seats" min="0" max="30" presets={[6, 8, 10, 12]} value={n.seats} onChange={set('seats')} /></label>}
     </div>
   );
 }
 
-function StageProps({ place, onSelect }) {
+function StageProps({ place, onSelect, change, runway }) {
+  const backToWall = () => change((p) => {
+    const s = p.venue.stage || {}, d = p.venue.stage.x === undefined && p.venue.stage.y === undefined;
+    if (d) return p;
+    const W = p.venue.width, nx = (W - s.w) / 2, dx = nx - (s.x ?? nx), dy = 0 - (s.y ?? 0);
+    const { x, y, ...rest } = s;
+    return { ...p, venue: { ...p.venue, stage: rest }, items: p.items.map((i) => (movesWithStage(i) ? { ...i, x: Math.round((i.x + dx) * 10) / 10, y: Math.round((i.y + dy) * 10) / 10 } : i)) };
+  });
+  const addSideDrapes = () => change((p) => {
+    const s = stageRect(p.venue); if (!s) return p;
+    const r1 = (n) => Math.round(n * 100) / 100;
+    const mk = (x, k) => ({ id: `i${Date.now().toString(36)}${k}`, type: 'drape', x: r1(x), y: r1(s.y + s.h / 2), w: r1(s.h), h: 0.1, rot: 90, height: 4, name: k ? 'Side drape SL' : 'Side drape SR' });
+    return { ...p, items: [...p.items, mk(s.x - 0.4, 0), mk(s.x + s.w + 0.4, 1)] };
+  });
   return (
     <div className="panel-body">
-      <div className="badge-row"><span className="badge">STAGE</span></div>
+      <div className="badge-row"><span className="badge">{runway ? 'RUNWAY' : 'STAGE'}</span></div>
       {place}
-      <p className="muted small">The stage sits against the top (upstage) wall, centred. In 3D, use Scale to drag its size and Height to raise it.</p>
+      {runway
+        ? <p className="muted small">Drag the runway left or right to slide it along the stage front. Slide 0 = centre.</p>
+        : <>
+            <p className="muted small">Drag the stage to move it anywhere in the room; its steps move with it. X / Y is its back-left corner. US is the back, DS the front by the audience, SL / SR are from the performer's view.</p>
+            <button className="btn small" onClick={backToWall}>Put it back on the top wall, centred</button>
+            <button className="btn small" onClick={addSideDrapes}>+ Side drapes (both sides of the stage)</button>
+          </>}
       <button className="btn" onClick={() => onSelect(null)}>Done</button>
     </div>
   );

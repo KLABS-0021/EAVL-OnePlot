@@ -19,13 +19,15 @@ export const ITEM_TYPES = [
   { id: 'power3p', group: 'building', label: 'Power 3-phase', w: 0.6, h: 0.6, z: null, shape: 'rect', fill: '#C4320A', stroke: '#C4320A', blocks: false, fixed: true },
   { id: 'smoke', group: 'building', label: 'Smoke detector', w: 0.5, h: 0.5, z: null, shape: 'smoke', fill: '#FFFFFF', stroke: '#B42318', blocks: false, fixed: true },
   { id: 'console', group: 'building', label: 'Console area (FOH)', w: 6, h: 3, z: 0.02, shape: 'area', fill: '#E8EFFC', stroke: '#1F5FD6', blocks: true },
-  { id: 'foyer', group: 'building', label: 'Foyer', w: 10, h: 4, z: 0.02, shape: 'area', fill: '#FBF6EA', stroke: '#B54708', blocks: false },
+  { id: 'foyerout', group: 'building', label: 'Foyer (outside the room)', w: 14, h: 8, z: 0.02, shape: 'room', fill: '#FBF6EA', stroke: '#B54708', blocks: false },
+  { id: 'foyer', group: 'building', label: 'Foyer area (inside the room)', w: 10, h: 4, z: 0.02, shape: 'area', fill: '#FBF6EA', stroke: '#B54708', blocks: false },
   { id: 'label', group: 'building', label: 'Text label', w: 3, h: 0.8, z: null, shape: 'text', fill: 'none', stroke: 'none', blocks: false },
   // Stage area (decks: people stand on them, height = how high the top is)
   { id: 'riser', group: 'stage', label: 'Stage deck / riser', w: 4, h: 2, z: 0.4, shape: 'rect', fill: '#F1F3F6', stroke: '#1B2430', blocks: true, deck: true },
   { id: 'roundstage', group: 'stage', label: 'Round stage', w: 4, h: 4, z: 0.6, shape: 'circle', fill: '#F1F3F6', stroke: '#1B2430', blocks: true, deck: true, round: true },
   { id: 'runway', group: 'stage', label: 'Runway / catwalk', w: 2, h: 8, z: 0.6, shape: 'rect', fill: '#F1F3F6', stroke: '#1B2430', blocks: true, deck: true },
   { id: 'steps', group: 'stage', label: 'Stage steps', w: 1.2, h: 0.9, z: null, shape: 'steps', fill: '#E4E7EC', stroke: '#3C4757', blocks: true, deck: true },
+  { id: 'scaffold', group: 'stage', label: 'Scaffolding (for LED / set)', w: 6, h: 1.5, z: 4, shape: 'scaffold', fill: '#F2F4F7', stroke: '#475467', blocks: true },
   { id: 'djbooth', group: 'stage', label: 'DJ booth', w: 2, h: 1, z: 1.1, shape: 'rect', fill: '#2B2D33', stroke: '#1B2430', blocks: true },
   { id: 'rostrum', group: 'stage', label: 'Emcee rostrum / podium', w: 0.7, h: 0.5, z: 1.2, shape: 'rect', fill: '#6B4F3A', stroke: '#3B2A1E', blocks: true },
   { id: 'dancefloor', group: 'stage', label: 'Dance floor', w: 6, h: 6, z: 0.02, shape: 'area', fill: '#EDE7F6', stroke: '#7A5AF8', blocks: true },
@@ -44,10 +46,13 @@ export const ITEM_TYPES = [
   { id: 'oblong', group: 'tables', label: 'Oblong table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true },
   { id: 'roundtable', group: 'tables', label: 'Round table', w: 1.8, h: 1.8, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true },
   // Backstage
-  { id: 'drape', group: 'backstage', label: 'Pipe & drape', w: 3, h: 0.1, z: 3, shape: 'rect', fill: '#1B2430', stroke: '#1B2430', blocks: true },
+  { id: 'drape', group: 'backstage', label: 'Drape (pipe & drape)', w: 3, h: 0.1, z: 3, shape: 'rect', fill: '#1B2430', stroke: '#1B2430', blocks: true },
   { id: 'greenroom', group: 'backstage', label: 'Green room / holding area', w: 5, h: 4, z: 0.02, shape: 'area', fill: '#ECFDF3', stroke: '#039855', blocks: true },
   { id: 'crewtable', group: 'backstage', label: 'Crew table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#F2F4F7', stroke: '#3C4757', blocks: true },
 ];
+
+// Items that move with the main stage when you drag it (its steps and its back drape).
+export const movesWithStage = (it) => it.type === 'steps' || !!it.stageDrape;
 
 export const itemType = (id) => ITEM_TYPES.find((t) => t.id === id) || ITEM_TYPES[0];
 

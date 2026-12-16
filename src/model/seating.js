@@ -67,7 +67,7 @@ export function autoSeating(project) {
   if (!lay) return { units: [], kind: 'none', seatsEach: 0, placedSeats: 0, capacity: 0, fits: true };
   const base = { kind: lay.kind, size: lay.size, depth: lay.depth || lay.size, seatsEach: lay.seats, sides: lay.sides || 1, arc: !!lay.arc };
   const st = stageRect(v);
-  const top = (st ? st.h + lay.front : WALL_MARGIN);
+  const top = (st ? st.front + lay.front : WALL_MARGIN);
   const mid = v.width / 2;
 
   // U-shape and boardroom: one arrangement sized for the pax, in front of the stage.
@@ -172,7 +172,7 @@ export function newTable(project) {
   const free = (x, y) => pointInPolygon(x, y, poly) && !t.list.some((u) => Math.hypot(u.x - x, u.y - y) < Math.min(lay.dx, lay.dy) * 0.9);
   const last = t.list[t.list.length - 1];
   const tries = last ? [[last.x + lay.dx, last.y], [last.x - lay.dx, last.y], [last.x, last.y + lay.dy], [last.x, last.y - lay.dy]] : [];
-  const mid = [v.width / 2, ((st ? st.h : 0) + v.length) / 2];
+  const mid = [v.width / 2, ((st ? st.front : 0) + v.length) / 2];
   for (let k = 0; k < 12; k++) tries.push([mid[0] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * lay.dx, mid[1]]);
   const [x, y] = tries.find(([a, b]) => free(a, b)) || mid;
   return { id: tid(), x: r2(x), y: r2(y), rot: 0 };

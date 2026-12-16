@@ -1,9 +1,9 @@
 // Exact numbers for any item on the plot: position, height, rotation and size.
 // Used by the right panel (typed numbers) and by the 3D Move / Rotate / Height / Scale tools,
 // so both always follow the same rules (90° steps for building items, whole LED panels, etc.).
-import { itemBox, itemType, itemHeight } from './items.js';
+import { itemBox, itemType, itemHeight, movesWithStage } from './items.js';
 import { wallSpec, tvWidth } from './led.js';
-import { newId } from './project.js';
+import { newId, stageRect } from './project.js';
 import { hangHeight } from './showlight.js';
 import { utilType } from './util.js';
 import { nearTruss, trussKind, trussAngle, isLinear } from './truss.js';
@@ -65,8 +65,11 @@ export function numbersOf(project, t, { ledLib = [], soundLib = [], fixtures = [
   const v = project.venue;
   if (t.kind === 'stage') {
     if (!v.stage || !v.stage.w) return null;
-    if (v.stage.shape === 'round') return { w: v.stage.w, uniform: true, elev: stageHeight(project), labels: { w: 'Diameter', elev: 'Stage height' }, steps: { w: 0.5 }, min: { w: 1 } };
-    return { w: v.stage.w, d: v.stage.d, elev: stageHeight(project), labels: { w: 'Width', d: 'Depth', elev: 'Stage height' }, steps: { w: 0.5, d: 0.5 }, min: { w: 1, d: 1 } };
+    if (t.id === 'runway') return { runX: Number(v.stage.runX) || 0, runW: v.stage.runW, runD: v.stage.runD, labels: { runX: 'Slide (0 = centre)', runW: 'Runway width', runD: 'Runway length' }, steps: { runX: 0.5, runW: 0.5, runD: 0.5 }, min: { runW: 0.5, runD: 0.5 } };
+    const sr = stageRect(v);
+    const at = { x: r1(sr.x), y: r1(sr.y) };
+    if (v.stage.shape === 'round') return { ...at, w: v.stage.w, uniform: true, elev: stageHeight(project), labels: { w: 'Diameter', elev: 'Stage height' }, steps: { w: 0.5 }, min: { w: 1 } };
+    return { ...at, w: v.stage.w, d: v.stage.d, elev: stageHeight(project), labels: { w: 'Width', d: 'Depth', elev: 'Stage height' }, steps: { w: 0.5, d: 0.5 }, min: { w: 1, d: 1 } };
   }
   if (t.kind === 'item') {
     const it = project.items.find((i) => i.id === t.id); if (!it) return null;
@@ -136,6 +139,15 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
   if (t.kind === 'stage') {
     const st = project.venue.stage;
     if (field === 'elev') return { ...project, view3d: { ...(project.view3d || {}), stageH: r2(clamp(n, 0, 3)) } };
+    if (field === 'x' || field === 'y') {
+      const sr = stageRect(project.venue), v = project.venue;
+      const nv = field === 'x' ? r1(clamp(n, 0, v.width - sr.w)) : r1(clamp(n, 0, v.length - sr.h));
+      const d = nv - sr[field];
+      return { ...project, venue: { ...v, stage: { ...st, [field]: nv } }, items: (project.items || []).map((i) => (movesWithStage(i) ? { ...i, [field]: r1(i[field] + d) } : i)) };
+    }
+    if (field === 'runX') return { ...project, venue: { ...project.venue, stage: { ...st, runX: r1(n) } } };
+    if (field === 'runW') return { ...project, venue: { ...project.venue, stage: { ...st, runW: r1(clamp(n, 0.5, st.w)) } } };
+    if (field === 'runD') return { ...project, venue: { ...project.venue, stage: { ...st, runD: r1(clamp(n, 0.5, project.venue.length)) } } };
     if (field === 'w') return { ...project, venue: { ...project.venue, stage: { ...st, preset: 'custom', w: r1(clamp(n, 1, project.venue.width)) } } };
     if (field === 'd') return { ...project, venue: { ...project.venue, stage: { ...st, preset: 'custom', d: r1(clamp(n, 1, project.venue.length - 1)) } } };
     return project;

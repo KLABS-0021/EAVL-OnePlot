@@ -6,6 +6,9 @@ import { roomPolygon, stageRect, stageParts, inStagePart } from '../model/projec
 import { itemBox } from '../model/items.js';
 import { TYPE_COLOR } from '../model/lx.js';
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
+import { getSettings } from '../store/settings.js';
+import { ledTestCanvas } from '../model/ledPattern.js';
+import { videoPlayer } from '../store/media.js';
 import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 import { wallElev } from '../model/transform.js';
 import { itemType, itemHeight } from '../model/items.js';
@@ -139,17 +142,7 @@ export function buildRoom(g, project, s) {
     }
     g.add(k === 0 ? tag(deck, 'stage', 'stage') : tag(deck, 'stage', 'stage'));
   });
-  if (st) {
-    const drape = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(v.width, st.w + 4), s.wallH - 0.2), mat(s.drapeColor));
-    drape.position.set(st.x + st.w / 2, (s.wallH - 0.2) / 2, 0.05);
-    g.add(drape);
-    // drape folds
-    for (let x = st.x - 2; x < st.x + st.w + 2; x += 0.5) {
-      const fold = new THREE.Mesh(new THREE.PlaneGeometry(0.04, s.wallH - 0.2), mat('#0A0A0C'));
-      fold.position.set(x, (s.wallH - 0.2) / 2, 0.06);
-      g.add(fold);
-    }
-  }
+  // the stage drape is a normal item now (Venue → item 'Stage drape'), drawn below
   // items (building, stage area, front of house, food & drinks, tables, backstage)
   for (const it of project.items) {
     const b = itemBox(it), T = itemType(it.type);
@@ -171,7 +164,38 @@ export function buildRoom(g, project, s) {
         o = compact(o);
         break;
       }
+      case 'drape': { // black drape with folds, any width / height, turned in 90° steps
+        const H = Math.max(0.5, hgt || 3), across = b.w >= b.h, len = Math.max(b.w, b.h);
+        o = new THREE.Group();
+        const cloth = new THREE.Mesh(new THREE.PlaneGeometry(len, H), mat(s.drapeColor)); cloth.position.y = H / 2; o.add(cloth);
+        for (let x = -len / 2 + 0.25; x < len / 2; x += 0.5) { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.04, H), mat('#0A0A0C')); f.position.set(x, H / 2, 0.01); o.add(f); }
+        const pipe = cyl(0.025, 0.025, len, '#9AA1AB', 8); pipe.rotation.z = Math.PI / 2; pipe.position.y = H; o.add(pipe);
+        o.position.set(it.x, 0, it.y); if (!across) o.rotation.y = Math.PI / 2;
+        o = compact(o);
+        break;
+      }
+      case 'scaffold': { // tube frame: uprights every bay, ledgers every 2 m up, a brace per bay, boards on top
+        const H = Math.max(0.5, hgt || 4), across = b.w >= b.h, len = Math.max(b.w, b.h), dep = Math.min(b.w, b.h);
+        const bays = Math.max(1, Math.round(len / 2)), lifts = Math.max(1, Math.round(H / 2));
+        o = new THREE.Group();
+        const tube = (l, col = '#9AA1AB') => cyl(0.024, 0.024, l, col, 6);
+        for (let i = 0; i <= bays; i++) for (const z of [-dep / 2, dep / 2]) { const u = tube(H); u.position.set(-len / 2 + (len * i) / bays, H / 2, z); o.add(u); }
+        for (let k = 0; k <= lifts; k++) for (const z of [-dep / 2, dep / 2]) { const l = tube(len); l.rotation.z = Math.PI / 2; l.position.set(0, (H * k) / lifts, z); o.add(l); }
+        for (let i = 0; i <= bays; i++) for (let k = 1; k <= lifts; k++) { const t2 = tube(dep); t2.rotation.x = Math.PI / 2; t2.position.set(-len / 2 + (len * i) / bays, (H * k) / lifts, 0); o.add(t2); }
+        for (let i = 0; i < bays; i++) { const bl = len / bays, d = Math.hypot(bl, H); const br = tube(d, '#C4A23A'); br.rotation.z = -Math.atan2(bl, H); br.position.set(-len / 2 + bl * (i + 0.5), H / 2, dep / 2); o.add(br); }
+        const deck = box(len, 0.04, dep, '#8A6D2F'); deck.position.y = H; o.add(deck);
+        o.position.set(it.x, 0, it.y); if (!across) o.rotation.y = Math.PI / 2;
+        o = compact(o);
+        break;
+      }
       default: {
+        if (T.shape === 'room') { // a space outside the room: its own floor and low wall outline
+          o = new THREE.Group();
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat('#5E4A3A')); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.005; o.add(fl);
+          [[0, -b.h / 2, b.w, 0.15], [0, b.h / 2, b.w, 0.15], [-b.w / 2, 0, 0.15, b.h], [b.w / 2, 0, 0.15, b.h]].forEach(([x, z, w, d]) => { const wl = box(w, 0.6, d, s.wallColor); wl.position.set(x, 0.3, z); o.add(wl); });
+          o.position.set(it.x, 0, it.y);
+          break;
+        }
         if (T.shape === 'area') { o = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.h), mat(T.fill === '#E8EFFC' ? '#3B4A63' : T.fill)); o.rotation.x = -Math.PI / 2; o.position.set(it.x, Math.max(0.01, hgt), it.y); break; }
         const col = T.deck ? '#3A3D44' : T.fill === 'none' ? '#C3CAD4' : T.fill;
         if (T.round) { o = edges(cyl(it.w / 2, it.w / 2, Math.max(0.02, hgt), col, 32)); o.position.set(it.x, Math.max(0.02, hgt) / 2, it.y); }
@@ -468,6 +492,7 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
         g.add(plate); pool.extra.push(plate);
       }
     });
+    if (getSettings().aimDots === false) return; // aim points hidden (Show Light → Show aim points)
     const hb = ball(bi++);
     hb.material.color.set(b.color);
     hb.position.set(b.ax, floorAt(project, s, b.ax, b.ay) + 0.15, b.ay);
@@ -565,16 +590,38 @@ function content(led) {
   if (contentSrc !== led.content) { contentSrc = led.content; contentTex = new THREE.TextureLoader().load(led.content); contentTex.colorSpace = THREE.SRGBColorSpace; }
   return contentTex;
 }
-export function buildLed(g, project, ledLib, s) {
+// TEST PATTERN (model/ledPattern.js) as a texture
+const testTex = new Map();
+function testPattern(o) {
+  const key = JSON.stringify(o);
+  if (testTex.has(key)) return testTex.get(key);
+  const t = new THREE.CanvasTexture(ledTestCanvas(o)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  if (testTex.size > 40) { testTex.forEach((v) => v.dispose()); testTex.clear(); }
+  testTex.set(key, t);
+  return t;
+}
+let vidTex = null, vidUrl = null;
+function videoTex(url) {
+  if (!url) return null;
+  if (vidUrl !== url) { if (vidTex) vidTex.dispose(); vidUrl = url; const v = videoPlayer(url); vidTex = new THREE.VideoTexture(v); vidTex.colorSpace = THREE.SRGBColorSpace; }
+  return vidTex;
+}
+
+/** Returns true when a video is playing on the walls (the 3D view then keeps redrawing). */
+export function buildLed(g, project, ledLib, s, video = null) {
   disposeGroup(g);
-  const tex = content(project.led);
+  const test = !!project.led.testPattern;
+  const vt = !test && project.led.video && video ? videoTex(video) : null;
+  const tex = test ? null : vt || content(project.led);
   for (const w of project.led.walls) {
     const sp = wallSpec(w, ledLib);
     const W = sp.widthM || 1, H = sp.heightM || 1;
     const fy = floorAt(project, s, w.x, w.y);
     const bottom = fy + wallElev(w);
     const o = new THREE.Group();
-    const screenMat = tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#10131A', emissive: '#1B2340', emissiveIntensity: 0.5, roughness: 0.4 });
+    const lib0 = ledLib.find((l) => l.id === w.libId);
+    const tp = test ? testPattern({ name: w.name, pxW: sp.pxW, pxH: sp.pxH, widthM: W, heightM: H, panelW: lib0 ? lib0.panelW / 1000 : 0, panelH: lib0 ? lib0.panelH / 1000 : 0, pitch: lib0 ? lib0.pitch : 0 }) : null;
+    const screenMat = tp ? new THREE.MeshBasicMaterial({ map: tp }) : tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#10131A', emissive: '#1B2340', emissiveIntensity: 0.5, roughness: 0.4 });
     screenMat.userData.own = true;
     const curve = Number(w.curve) || 0;
     if (curve > 0) {
@@ -588,7 +635,7 @@ export function buildLed(g, project, ledLib, s) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), screenMat); face.position.set(0, H / 2, 0.001); o.add(face);
       // panel seams
       const lib = ledLib.find((l) => l.id === w.libId);
-      if (lib && !tex) {
+      if (lib && !tex && !tp) {
         const pw = lib.panelW / 1000, ph = lib.panelH / 1000;
         const pts = [];
         for (let x = -W / 2; x <= W / 2 + 1e-6; x += pw) pts.push(new THREE.Vector3(x, 0, 0.004), new THREE.Vector3(x, H, 0.004));
@@ -606,7 +653,8 @@ export function buildLed(g, project, ledLib, s) {
     const fy = floorAt(project, s, t.x, t.y);
     const o = new THREE.Group();
     const centre = t.mount === 'Prompter stand' ? 0.75 : t.mount === 'Wall' ? 2.0 : t.mount === 'Truss' ? 3.5 : 1.5;
-    const sm = tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#0F1218', emissive: '#18223A', emissiveIntensity: 0.6 });
+    const stp = test ? testPattern({ name: `${t.name || 'Screen'} · ${t.size}"`, pxW: 1920, pxH: 1080, widthM: W, heightM: H }) : null;
+    const sm = stp ? new THREE.MeshBasicMaterial({ map: stp }) : tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#0F1218', emissive: '#18223A', emissiveIntensity: 0.6 });
     sm.userData.own = true;
     const body = box(W + 0.04, H + 0.04, 0.06, '#121317'); body.position.y = fy + centre; o.add(body);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), sm); face.position.set(0, fy + centre, 0.031); o.add(face);
@@ -617,6 +665,7 @@ export function buildLed(g, project, ledLib, s) {
     tag(o, 'screen', t.id);
     g.add(compact(o));
   }
+  return !!vt;
 }
 
 export { disposeGroup };

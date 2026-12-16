@@ -17,7 +17,7 @@ import PresetsDialog from './PresetsDialog.jsx';
 import { buildRig } from '../model/presets.js';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
-import { itemType } from '../model/items.js';
+import { itemType, movesWithStage } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
@@ -32,6 +32,7 @@ import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
 import SoundPanel from './SoundPanel.jsx';
 import LedPanel from './LedPanel.jsx';
 import { LedPreviewDialog } from './LedViews.jsx';
+import { saveVideo, videoUrl, removeVideo, MAX_VIDEO_MB } from '../store/media.js';
 import PlotCanvas from './PlotCanvas.jsx';
 import ExportDialog from './ExportDialog.jsx';
 import VenuePanel from './VenuePanel.jsx';
@@ -79,6 +80,7 @@ export default function Editor({ initial, onClose }) {
   const groupStart = useRef(null);
   const setSel = (t) => { setMulti([]); setSelOne(t); };
   const [placing, setPlacing] = useState(null);
+  const [ledVideo, setLedVideo] = useState(null); // playable link to the client video saved on this device
   const [cursor, setCursor] = useState(null);
   const [saved, setSaved] = useState('Saved');
   const [fitSignal, setFitSignal] = useState(0);
@@ -188,7 +190,7 @@ export default function Editor({ initial, onClose }) {
           });
         } else {
           const st = stageRect(project.venue);
-          const y = st ? st.h + 1.2 : 2;
+          const y = st ? st.front + 1.2 : 2;
           const start = project.venue.width / 2 - ((todo.length - 1) * 1.2) / 2;
           todo.forEach((f, i) => { placed[f.key] = { x: r1(start + i * 1.2), y, rot: 0, pos: 'Floor' }; });
         }
@@ -228,7 +230,7 @@ export default function Editor({ initial, onClose }) {
   const ledApi = {
     addWall: (libId) => {
       const st = stageRect(project.venue);
-      const w = { id: newId('w'), name: `LED wall ${project.led.walls.length + 1}`, libId: typeof libId === 'string' ? libId : (ledLib.find((l) => l.panelW === 1000 && l.panelH === 500) || ledLib[0])?.id, cols: 8, rows: 9, strips: [], curve: 0, mount: 'ground', x: r1(project.venue.width / 2), y: st ? 0.6 : 1, rot: 0 };
+      const w = { id: newId('w'), name: `LED wall ${project.led.walls.length + 1}`, libId: typeof libId === 'string' ? libId : (ledLib.find((l) => l.panelW === 1000 && l.panelH === 500) || ledLib[0])?.id, cols: 8, rows: 9, strips: [], curve: 0, mount: 'ground', x: r1(st ? st.x + st.w / 2 : project.venue.width / 2), y: st ? r1(st.y + 0.6) : 1, rot: 0 };
       setLed((l) => ({ ...l, walls: [...l.walls, w] }));
       setSel({ kind: 'wall', id: w.id });
     },
@@ -243,13 +245,25 @@ export default function Editor({ initial, onClose }) {
     setScreen: (id, patch2) => setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === id ? { ...t, ...patch2 } : t)) })),
     removeScreen: (id) => setLed((l) => ({ ...l, screens: l.screens.filter((t) => t.id !== id) })),
     toggleShow: () => setLed((l) => ({ ...l, showLed: !l.showLed })),
+    toggleTest: () => setLed((l) => ({ ...l, testPattern: !l.testPattern })),
+    // the client's key visual: a picture (kept in the project) or a video (kept on this device)
     uploadContent: async (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = '';
       if (!file) return;
-      try { const r = await shrinkPhoto(file, 1600); setLed((l) => ({ ...l, content: r.url, showLed: true })); } catch { /* unreadable image */ }
+      const old = project.led.video && project.led.video.key;
+      if (file.type.startsWith('video/')) {
+        if (file.size > MAX_VIDEO_MB * 1048576) { window.alert(`That video is ${Math.round(file.size / 1048576)} MB. Please use one under ${MAX_VIDEO_MB} MB (a short loop or a smaller export).`); return; }
+        try { const v = await saveVideo(file); setLed((l) => ({ ...l, video: v, content: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { window.alert('Could not save that video on this device.'); }
+        return;
+      }
+      try { const r = await shrinkPhoto(file, 2400); setLed((l) => ({ ...l, content: r.url, video: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { /* unreadable image */ }
     },
-    clearContent: () => setLed((l) => ({ ...l, content: null })),
+    clearContent: () => { const old = project.led.video && project.led.video.key; setLed((l) => ({ ...l, content: null, video: null })); if (old) removeVideo(old); },
   };
+
+  const videoKey = project.led.video && project.led.video.key;
+  useEffect(() => { let off = false; videoUrl(videoKey).then((u) => { if (!off) setLedVideo(u); }); return () => { off = true; }; }, [videoKey]);
 
   // ---------- SHOW LIGHT ----------
   const show = { ...emptyShow(), ...(lx.show || {}) };
@@ -300,11 +314,11 @@ export default function Editor({ initial, onClose }) {
       keys.forEach((k, i) => {
         const cur = { ...state[k] };
         if (kind === 'reset') { delete cur.ax; delete cur.ay; }
-        else if (kind === 'centre') { cur.ax = r1(project.venue.width / 2); cur.ay = r1(st ? st.h / 2 : 3); }
+        else if (kind === 'centre') { cur.ax = r1(project.venue.width / 2); cur.ay = r1(st ? st.y + st.h / 2 : 3); }
         else {
           const spread = Math.min(project.venue.width - 2, keys.length * 1.5);
           cur.ax = r1(project.venue.width / 2 - spread / 2 + (keys.length > 1 ? (spread * i) / (keys.length - 1) : spread / 2));
-          cur.ay = r1(Math.min(project.venue.length - 1, (st ? st.h : 0) + (project.venue.length - (st ? st.h : 0)) * 0.55));
+          cur.ay = r1(Math.min(project.venue.length - 1, (st ? st.front : 0) + (project.venue.length - (st ? st.front : 0)) * 0.55));
         }
         state[k] = cur;
       });
@@ -356,6 +370,24 @@ export default function Editor({ initial, onClose }) {
         const keys = sel2.includes(target.id) ? sel2 : [target.id];
         keys.forEach((k) => { const f = fx(k); if (!f) return; const bb = beamOf(f, state, project.venue); state[k] = { ...state[k], ax: r1(bb.ax + dx), ay: r1(bb.ay + dy) }; });
         return { ...l, show: { ...show, state, current: null } };
+      }, false);
+      return;
+    }
+    if (target.kind === 'stage') {
+      change((p) => {
+        const v = p.venue, s0 = stageRect(v);
+        if (!s0) return p;
+        if (target.id === 'runway') {
+          // slide the runway along the stage front
+          const rw = Number(v.stage.runW) || 2, centre = s0.x + (s0.w - rw) / 2;
+          const nx = Math.max(s0.x, Math.min(s0.x + s0.w - rw, x));
+          return { ...p, venue: { ...v, stage: { ...v.stage, runX: r1(nx - centre) } } };
+        }
+        // move the whole stage (kept inside the room); its steps come with it
+        const nx = r1(Math.max(0, Math.min(v.width - s0.w, x))), ny = r1(Math.max(0, Math.min(v.length - s0.h, y)));
+        const dx = nx - s0.x, dy = ny - s0.y;
+        if (!dx && !dy) return p;
+        return { ...p, venue: { ...v, stage: { ...v.stage, x: nx, y: ny } }, items: p.items.map((i) => (movesWithStage(i) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) };
       }, false);
       return;
     }
@@ -420,7 +452,7 @@ export default function Editor({ initial, onClose }) {
     const it = { id: newId('i'), type: t.id, x, y, w: t.w, h: t.h, rot: 0, name: '' };
     change((p) => ({ ...p, items: [...p.items, it] }));
     setSel({ kind: 'item', id: it.id });
-    if (['console', 'foyer', 'label', 'riser'].includes(t.id)) setPlacing(null);
+    if (['console', 'foyer', 'foyerout', 'label', 'riser', 'scaffold'].includes(t.id)) setPlacing(null);
   }
 
   // ---------- Many selected at once ----------
@@ -608,7 +640,7 @@ export default function Editor({ initial, onClose }) {
   // ---------- Rig presets ----------
   function applyPreset(preset, { style, seed, mode }) {
     const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
-    const r = buildRig(preset, { venue: project.venue, library, style, seed, idBase: newId('rig'), fidStart: mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101 });
+    const r = buildRig(preset, { venue: project.venue, stageH: Number((project.view3d && project.view3d.stageH) ?? 1), library, style, seed, idBase: newId('rig'), fidStart: mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101 });
     setLx((l) => {
       const sh = { ...emptyShow(), ...(l.show || {}) };
       if (mode === 'add') return { ...l, groups: [...l.groups, ...r.groups], trusses: [...l.trusses, ...r.trusses], placed: { ...l.placed, ...r.placed }, show: { ...sh, on: true, state: { ...sh.state, ...r.state } } };
@@ -672,7 +704,8 @@ export default function Editor({ initial, onClose }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+      const ae = document.activeElement; // ticked checkboxes, buttons and file pickers don't stop shortcuts
+      const typing = !!ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'range', 'color'].includes(ae.type)) || ae.isContentEditable);
       const mod = e.ctrlKey || e.metaKey;
       const act = typing ? null : actionFor(e);
       if (act && runAction(act, e)) { /* handled */ }
@@ -806,8 +839,10 @@ export default function Editor({ initial, onClose }) {
             <span className="sep" />
             <button className="btn small" onClick={ledApi.addWall} disabled={!ledLib.length}>+ LED wall</button>
             <button className={'btn small' + (placing?.type === 'tv' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.type === 'tv' ? null : { type: 'tv' }); }}>+ TV / monitor</button>
+            <button className={'btn small' + (placing?.id === 'scaffold' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'scaffold' ? null : { type: 'item', id: 'scaffold' }); }}>+ Scaffolding</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />SHOW LED</label>
+            <label className="check" title="Show a test pattern with each wall's resolution, in the 3D view and front views"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />TEST PATTERN</label>
             <button className="btn small" onClick={() => setDialog('ledpreview')}>Front view</button>
           </>
         )}
@@ -851,7 +886,7 @@ export default function Editor({ initial, onClose }) {
 
         <main className="center">
           {has3d && (
-            <View3D active={view === '3d'} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
+            <View3D active={view === '3d'} ledVideo={ledVideo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
               onContext={(target, x, y) => openMenu(target, x, y, true)}
@@ -905,7 +940,7 @@ export default function Editor({ initial, onClose }) {
 
         {panels.right ? <aside className="right">
           <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
-          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} ledVideo={ledVideo} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
         </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
@@ -926,9 +961,9 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'library' && <LibraryDialog library={library} update={updateLibrary} onAddToShow={(l) => { groupsApi.add(l); setDialog(null); setDept('lx'); setTab('dept'); }} onClose={() => setDialog(null)} />}
       {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
-      {dialog === 'presets' && <PresetsDialog venue={project.venue} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
+      {dialog === 'presets' && <PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
-      {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} onClose={() => setDialog(null)} />}
+      {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} video={ledVideo} onClose={() => setDialog(null)} />}
       {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
     </div>
   );

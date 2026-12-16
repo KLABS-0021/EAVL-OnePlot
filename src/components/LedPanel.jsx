@@ -44,8 +44,10 @@ export default function LedPanel({ project, library, ledApi, openLibrary, openPr
         <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />Show content</label>
         <button className="btn small" onClick={openPreview}>Front view</button>
       </div>
-      <label className="btn upload small">{project.led.content ? 'Change test image' : 'Upload test image / logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={ledApi.uploadContent} /></label>
-      {project.led.content && <button className="linkbtn" onClick={ledApi.clearContent}>Use the test pattern instead</button>}
+      <label className="check"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />Test pattern (shows each wall's resolution)</label>
+      <label className="btn upload small">{project.led.content || project.led.video ? 'Change key visual' : 'Import key visual (picture or video)'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,video/quicktime" onChange={ledApi.uploadContent} /></label>
+      {project.led.video && <p className="muted small">Video: {project.led.video.name} ({project.led.video.mb} MB) · saved on this device only, plays muted on a loop.</p>}
+      {(project.led.content || project.led.video) && <button className="linkbtn" onClick={ledApi.clearContent}>Remove the key visual</button>}
 
       {Object.keys(totals).length > 0 && (
         <>

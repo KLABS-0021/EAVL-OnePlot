@@ -472,3 +472,8 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .sc-row.capturing { background: #F3F7FE; border-radius: 6px; }
 .sc-row kbd.wait { background: #1F5FD6; color: #fff; border-color: #1F5FD6; }
 .sc-clash { background: #FFFAEB; border: 1px solid #FEC84B; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* 12 gobos: a 4-across grid instead of one squashed row */
+.sl-seg.sl-gobos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.sl-seg.sl-gobos button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-dots { margin-top: 6px; }
+.preset-mounts { margin: 4px 0 6px; }

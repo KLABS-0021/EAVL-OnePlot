@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject } from './project.js';
-import { PRESETS, buildRig, STYLES } from './presets.js';
+import { PRESETS, buildRig, STYLES, mountOf } from './presets.js';
 
 const LIB = [
   { id: 'eavl-als-beam-350', brand: 'ALS', model: 'Beam 350', type: 'Moving Head Hybrid', modes: [{ ch: 16 }], weight: 18, power: 450 },
@@ -14,7 +14,7 @@ const LIB = [
 ];
 
 test('every preset builds in every style, with every light placed inside the room', () => {
-  assert.equal(PRESETS.length, 15);
+  assert.equal(PRESETS.length, 20);
   const p = createProject();
   p.venue.width = 30; p.venue.length = 24;
   for (const pr of PRESETS) for (const [style] of STYLES) {
@@ -35,4 +35,30 @@ test('gala summary: counts, DMX universes, weight from the library', () => {
   assert.equal(r.trusses.length, 2);
   const shuffled = buildRig(PRESETS.find((x) => x.id === 'gala'), { venue: p.venue, library: LIB, seed: 3 });
   assert.notDeepEqual(Object.values(shuffled.state)[0].color, undefined);
+});
+
+test('three lists: flown, vertical truss, floor & stage', () => {
+  const by = (m) => PRESETS.filter((x) => mountOf(x) === m).length;
+  assert.equal(by('flown'), 15); assert.equal(by('vertical'), 3); assert.equal(by('floor'), 2);
+});
+
+test('vertical and floor presets hang nothing from the ceiling; booms stack shin / mid / head', () => {
+  const p = createProject();
+  for (const pr of PRESETS.filter((x) => mountOf(x) !== 'flown')) {
+    const r = buildRig(pr, { venue: p.venue, library: LIB, stageH: 1 });
+    r.trusses.forEach((t) => assert.equal(t.kind, 'tower', `${pr.id} ${t.name}`));
+  }
+  const r = buildRig(PRESETS.find((x) => x.id === 'booms'), { venue: p.venue, library: LIB, stageH: 1 });
+  const hs = Object.values(r.placed).filter((q) => q.pos.startsWith('Boom')).map((q) => q.h);
+  assert.deepEqual([...new Set(hs)].sort(), [1.4, 2.2, 3]);
+});
+
+test('presets follow a moved stage', () => {
+  const p = createProject();
+  p.venue.width = 30; p.venue.length = 24;
+  p.venue.stage = { ...p.venue.stage, x: 2, y: 8 };
+  const r = buildRig(PRESETS.find((x) => x.id === 'gala'), { venue: p.venue, library: LIB });
+  const us = r.trusses.find((t) => t.name === 'US Truss');
+  assert.ok(us.y > 8 && us.y < 14, `US truss at ${us.y}`);
+  assert.ok(us.x >= 2 && us.x + us.len <= 14.1);
 });

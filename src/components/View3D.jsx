@@ -34,7 +34,7 @@ function ToolIcon({ id }) {
 }
 
 export default function View3D(props) {
-  const { active, project, fixtures, seating, soundLib, ledLib, sel, multi = [], showLight, clock, cmd, numOpts } = props;
+  const { active, project, fixtures, seating, soundLib, ledLib, sel, multi = [], showLight, clock, cmd, numOpts, ledVideo = null } = props;
   const wrap = useRef(null);
   const ctx = useRef(null);
   const [walk, setWalk] = useState(false);
@@ -111,7 +111,7 @@ export default function View3D(props) {
     const P = latest.current;
     if (P.showLight) buildBeams(c.groups.beams, P.project, P.fixtures, settings3d(P.project), clock ? clock.t : null, quality);
     c.dirty = true;
-  }, [quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [quality, appSet.aimDots]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPref('oneplot:fps', fpsOn ? '1' : '0'), [fpsOn]);
 
   // ---------- rebuild parts only when their own data changes ----------
@@ -123,7 +123,7 @@ export default function View3D(props) {
   useEffect(() => { const c = ctx.current; if (c) { buildSeating(c.groups.seating, project, seating, s, new Set(tableSel ? tableSel.split(',') : [])); dirty(); } }, [seating, roomKey, project.info.pax, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildLx(c.groups.lx, project, fixtures, s); dirty(); } }, [lxKey, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildSound(c.groups.sound, project, soundLib, s); dirty(); } }, [project.sound, soundLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const c = ctx.current; if (c) { buildLed(c.groups.led, project, ledLib, s); dirty(); } }, [project.led, ledLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { c.videoOn = buildLed(c.groups.led, project, ledLib, s, ledVideo); dirty(); } }, [project.led, ledLib, roomKey, ledVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildUtil(c.groups.util, project, s); dirty(); } }, [project.util, project.sound.cables, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { c.groups.util.visible = !!props.showUtil; dirty(); } }, [props.showUtil]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -319,6 +319,7 @@ export default function View3D(props) {
       }
       if (c.focus && !c.fly) followFocus(c);
       if (c.walk) walkStep(c, dt); else c.controls.update();
+      if (c.videoOn && now - (c.lastVid || 0) > 33) { c.lastVid = now; c.dirty = true; } // a playing video on the LED: ~30 frames a second
       if (c.dirty) { c.renderer.render(c.scene, c.camera); c.dirty = false; c.frames += 1; }
       if (now - c.fpsT > 1000) { if (fpsRef.current) setFps(Math.round((c.frames * 1000) / (now - c.fpsT))); c.frames = 0; c.fpsT = now; }
       c.raf = requestAnimationFrame(tick);
@@ -427,7 +428,7 @@ export default function View3D(props) {
   // keys: walk mode, and M / R / H / S for the tools
   useEffect(() => {
     if (!active) return undefined;
-    const typing = (e) => /input|textarea|select/i.test(e.target.tagName);
+    const typing = (e) => /textarea|select/i.test(e.target.tagName) || (/input/i.test(e.target.tagName) && !['checkbox', 'radio', 'file', 'button', 'range', 'color'].includes(e.target.type));
     const k = (e) => e.key.toLowerCase();
     const dn = (e) => {
       const c = ctx.current; if (!c || typing(e)) return;

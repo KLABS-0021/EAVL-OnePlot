@@ -7,7 +7,7 @@
 import { useSettings, mFt } from '../store/settings.js';
 import { useClock } from '../store/clock.js';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { roomPolygon, stageRect, stageParts } from '../model/project.js';
+import { roomPolygon, stageRect, stageParts, runwayX } from '../model/project.js';
 import { trussKind, trussAngle, trussMid } from '../model/truss.js';
 import { utilType, cableColor } from '../model/util.js';
 import { itemType, itemBox, itemHeight } from '../model/items.js';
@@ -51,9 +51,10 @@ function PlotCanvas(props) {
     const pad = 3;
     // include the parking rows above the room, and the venue plan picture while tracing
     const u = !exportView && v.underlay && v.underlay.show !== false ? v.underlay : null;
-    const x0 = Math.min(-pad, u ? u.x - 1 : 0), x1 = Math.max(v.width + pad, u ? u.x + u.w + 1 : 0);
-    const top = Math.min(-pad, ...Object.values(lx.placed || {}).map((q) => q.y - 1.2), u ? u.y - 1 : 0);
-    const bottom = Math.max(v.length + pad, u ? u.y + u.h + 1 : 0);
+    const ib = project.items.map((it) => { const b = itemBox(it); return [it.x - b.w / 2 - 1, it.y - b.h / 2 - 1, it.x + b.w / 2 + 1, it.y + b.h / 2 + 1]; });
+    const x0 = Math.min(-pad, u ? u.x - 1 : 0, ...ib.map((q) => q[0])), x1 = Math.max(v.width + pad, u ? u.x + u.w + 1 : 0, ...ib.map((q) => q[2]));
+    const top = Math.min(-pad, ...Object.values(lx.placed || {}).map((q) => q.y - 1.2), u ? u.y - 1 : 0, ...ib.map((q) => q[1]));
+    const bottom = Math.max(v.length + pad, u ? u.y + u.h + 1 : 0, ...ib.map((q) => q[3]));
     const W = x1 - x0, L = bottom - top;
     const ratio = size.h / size.w;
     const w = Math.max(W, L / ratio);
@@ -106,7 +107,7 @@ function PlotCanvas(props) {
   const spaceDown = useRef(false);
   const [hoverPt, setHoverPt] = useState(null);
   useEffect(() => {
-    const typing = (e) => /input|textarea|select/i.test(e.target.tagName);
+    const typing = (e) => /textarea|select/i.test(e.target.tagName) || (/input/i.test(e.target.tagName) && !['checkbox', 'radio', 'file', 'button', 'range', 'color'].includes(e.target.type));
     const dn = (e) => { if (e.code === 'Space' && !typing(e)) { spaceDown.current = true; if (wrap.current) wrap.current.classList.add('panning'); e.preventDefault(); } };
     const up = (e) => { if (e.code === 'Space') { spaceDown.current = false; if (wrap.current) wrap.current.classList.remove('panning'); } };
     window.addEventListener('keydown', dn); window.addEventListener('keyup', up);
@@ -136,6 +137,7 @@ function PlotCanvas(props) {
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
     if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
     if (t.kind === 'uitem') return (project.util.items || []).find((u) => u.id === t.id);
+    if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? { x: runwayX(v), y: s0.front } : { x: s0.x, y: s0.y }; }
     return lx.placed[t.id];
   }
 
@@ -204,7 +206,7 @@ function PlotCanvas(props) {
       action.current = { type: 'group', sx: p.x, sy: p.y, moved: false };
       return;
     }
-    if (target && (target.kind === 'cable' || target.kind === 'stage')) { onSelect(target); action.current = null; return; }
+    if (target && target.kind === 'cable') { onSelect(target); action.current = null; return; }
     if (target) {
       const o = posOf(target);
       onSelect(target);
@@ -233,6 +235,7 @@ function PlotCanvas(props) {
       snd.cables.forEach((c) => out.push({ kind: 'cable', id: c.id, pts: c.points }));
       (project.util.items || []).forEach((u) => out.push({ kind: 'uitem', id: u.id, x: u.x, y: u.y }));
     }
+    if (editLed && !editVenue) project.items.filter((it) => it.type === 'scaffold').forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
     if (editLed || all) {
       led.walls.forEach((w) => out.push({ kind: 'wall', id: w.id, x: w.x, y: w.y }));
       led.screens.forEach((t) => out.push({ kind: 'screen', id: t.id, x: t.x, y: t.y }));
@@ -336,17 +339,23 @@ function PlotCanvas(props) {
           <text x={v.width / 2} y={-0.6} fontSize={fs} textAnchor="middle" fill="#6B7685">{v.width} m</text>
           <text x={-0.6} y={v.length / 2} fontSize={fs} textAnchor="middle" fill="#6B7685" transform={`rotate(-90 ${-0.6} ${v.length / 2})`}>{v.length} m</text>
           {st && (
-            <g onPointerDown={(e) => (editVenue ? down(e, { kind: 'stage', id: 'stage' }) : null)} style={{ cursor: editVenue ? 'pointer' : 'default' }}>
-              {stageParts(v).map((pt, k) => (pt.type === 'circle'
-                ? <circle key={k} cx={pt.cx} cy={pt.cy} r={pt.r} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} />
-                : <rect key={k} x={pt.x} y={pt.y} width={pt.w} height={pt.h} fill="#F1F3F6" stroke={isSel('stage', 'stage') ? '#1F5FD6' : '#1B2430'} strokeWidth={isSel('stage', 'stage') ? 0.16 : 0.08} />))}
-              <text x={st.x + st.w / 2} y={(v.stage.shape === 'round' ? st.w / 2 : st.h / 2) + fs / 3} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700" pointerEvents="none">STAGE{appSet.dims && !exportView ? '' : ` ${st.w} × ${st.h} m`}</text>
+            <g style={{ cursor: editVenue ? 'move' : 'default' }}>
+              {stageParts(v).map((pt, k) => {
+                // drag the stage to move it; drag the runway to slide it along the stage front
+                const tg = { kind: 'stage', id: pt.runway ? 'runway' : 'stage' };
+                const on = isSel('stage', 'stage') || isSel('stage', 'runway');
+                const pd = (e) => (editVenue ? down(e, tg) : null);
+                return pt.type === 'circle'
+                  ? <circle key={k} cx={pt.cx} cy={pt.cy} r={pt.r} fill="#F1F3F6" stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={on ? 0.16 : 0.08} onPointerDown={pd} />
+                  : <rect key={k} x={pt.x} y={pt.y} width={pt.w} height={pt.h} fill="#F1F3F6" stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={on ? 0.16 : 0.08} onPointerDown={pd} />;
+              })}
+              <text x={st.x + st.w / 2} y={st.y + (v.stage.shape === 'round' ? st.w / 2 : st.h / 2) + fs / 3} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700" pointerEvents="none">STAGE{appSet.dims && !exportView ? '' : ` ${st.w} × ${st.h} m`}</text>
               {appSet.dims && <StageDims v={v} st={st} fs={fs} stageH={stageH} />}
+              <StageLabels st={st} fs={fs} round={v.stage.shape === 'round'} />
             </g>
           )}
-          <text x={v.width / 2} y={(st ? st.h : 0) + 1.2} fontSize={fs} textAnchor="middle" fill="#98A2B3" fontWeight="700">DOWNSTAGE</text>
           <Seating seating={seating} isSel={isSel} editable={editVenue && seating && seating.manual} onDown={(e, id) => down(e, { kind: 'table', id })} />
-          {project.items.map((it) => <Item key={it.id} it={it} fs={fs} on={isSel('item', it.id)} dims={appSet.dims} stageH={stageH} editable={editVenue} onDown={(e) => (editVenue ? down(e, { kind: 'item', id: it.id }) : null)} />)}
+          {[...project.items].sort((a, b) => (itemType(a.type).shape === 'room' ? 0 : 1) - (itemType(b.type).shape === 'room' ? 0 : 1)).map((it) => { const ed = editVenue || (editLed && it.type === 'scaffold'); return <Item key={it.id} it={it} fs={fs} on={isSel('item', it.id)} dims={appSet.dims} stageH={stageH} editable={ed} onDown={(e) => (ed ? down(e, { kind: 'item', id: it.id }) : null)} />; })}
         </g>
 
         {/* Sound coverage (under everything else) */}
@@ -533,7 +542,7 @@ function PlotCanvas(props) {
           )}
         </g>
 
-        {showLight && editLx && !exportView && beams.map((b) => {
+        {showLight && editLx && !exportView && appSet.aimDots !== false && beams.map((b) => {
           const on = isSel('fixture', b.key);
           if (showTime !== null && showTime !== undefined) {
             return <circle key={'aim-' + b.key} cx={b.mx} cy={b.my} r={0.12} fill={b.color} stroke="#FFFFFF" strokeWidth={0.03} pointerEvents="none" />;
@@ -715,6 +724,16 @@ function Item({ it, fs, editable, onDown, on, dims, stageH }) {
     case 'door': shape = (<g transform={`rotate(${it.rot} ${it.x} ${it.y})`}><rect x={it.x - it.w / 2} y={it.y - 0.1} width={it.w} height={0.2} fill="#FFFFFF" /><path d={`M${it.x - it.w / 2} ${it.y} v${it.w} M${it.x - it.w / 2} ${it.y + it.w} A${it.w} ${it.w} 0 0 0 ${it.x + it.w / 2} ${it.y}`} fill="none" stroke={t.stroke} strokeWidth={0.06} /><rect x={it.x - it.w / 2} y={it.y - 0.3} width={it.w} height={it.w + 0.3} fill="transparent" /></g>); break;
     case 'area': shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={0.08} strokeDasharray="0.4 0.25" />; break;
     case 'text': shape = <rect x={x} y={y} width={b.w} height={b.h} fill="transparent" />; break;
+    case 'room': // a space outside the ballroom (foyer): solid walls, floor colour
+      shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={on ? '#1F5FD6' : '#1B2430'} strokeWidth={0.15} />; break;
+    case 'scaffold': { // frame with cross bracing, one bay every ~2 m
+      const bays = Math.max(1, Math.round(Math.max(b.w, b.h) / 2)), across = b.w >= b.h;
+      const lines = [];
+      for (let i = 0; i <= bays; i++) lines.push(across ? `M${x + (b.w * i) / bays} ${y}v${b.h}` : `M${x} ${y + (b.h * i) / bays}h${b.w}`);
+      for (let i = 0; i < bays; i++) lines.push(across ? `M${x + (b.w * i) / bays} ${y}L${x + (b.w * (i + 1)) / bays} ${y + b.h}` : `M${x} ${y + (b.h * i) / bays}L${x + b.w} ${y + (b.h * (i + 1)) / bays}`);
+      shape = <g><rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} /><path d={lines.join('')} stroke={stroke} strokeWidth={0.035} fill="none" /></g>;
+      break;
+    }
     case 'steps': {
       // treads across, arrow pointing up the steps (toward what they lead to)
       const n = 4;
@@ -729,14 +748,15 @@ function Item({ it, fs, editable, onDown, on, dims, stageH }) {
     }
     default: shape = <rect x={x} y={y} width={b.w} height={b.h} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
   }
-  const showName = t.shape === 'area' || t.shape === 'text' || it.name || (t.group !== 'building' && t.id !== 'steps');
-  const big = t.shape === 'area' || t.shape === 'text';
+  const showName = t.shape === 'area' || t.shape === 'room' || t.shape === 'text' || it.name || (t.group !== 'building' && t.id !== 'steps');
+  const big = t.shape === 'area' || t.shape === 'room' || t.shape === 'text';
   const deck = t.deck && it.type !== 'steps';
   return (
     <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }} className="item">
       {shape}
       <rect x={it.x - Math.max(b.w, 0.9) / 2} y={it.y - Math.max(b.h, 0.9) / 2} width={Math.max(b.w, 0.9)} height={Math.max(b.h, 0.9)} fill="transparent" />
       {showName && <text x={it.x} y={big || deck ? it.y + fs / 3 : y - 0.2} fontSize={t.shape === 'text' ? fs * 1.2 : fs * (big ? 1 : 0.8)} textAnchor="middle" fill={t.shape === 'area' ? t.stroke : '#1B2430'} fontWeight="700" pointerEvents="none">{label.toUpperCase()}</text>}
+      {dims && (t.id === 'scaffold' || t.id === 'drape') && <text x={it.x} y={y - 0.2 - fs * 0.95} fontSize={fs * 0.65} textAnchor="middle" fill="#667085" pointerEvents="none">{t.id === 'drape' ? `${Math.max(b.w, b.h)} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
       {dims && deck && <text x={it.x} y={it.y + fs * 1.4} fontSize={fs * 0.75} textAnchor="middle" fill="#667085" pointerEvents="none">{t.round ? `⌀ ${it.w} m` : `${b.w} × ${b.h} m`} · H {itemHeight(it, stageH)} m</text>}
     </g>
   );
@@ -755,18 +775,34 @@ function Dim({ x1, y1, x2, y2, text, fs, color = '#475467' }) {
   );
 }
 
+// Stage areas: US (back), DS (front, by the audience), CS (middle), SL / SR from the performer's view
+// facing the audience — so stage left is on the right of the plan.
+function StageLabels({ st, fs, round }) {
+  const f = fs * 0.75, x0 = st.x, x1 = st.x + st.w, y0 = st.y, y1 = st.y + (round ? st.w : st.h), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const T = ({ x, y, t, a = 'middle' }) => <text x={x} y={y} fontSize={f} textAnchor={a} fill="#7A8699" fontWeight="700" pointerEvents="none">{t}</text>;
+  return (
+    <g className="stage-labels">
+      <T x={cx} y={y0 + f * 1.4} t="US" />
+      <T x={cx} y={y1 + f * 1.3} t="DS" />
+      <T x={cx} y={cy - f * 1.3} t="CS" />
+      <T x={x0 + 1.1} y={cy} t="SR" a="start" />
+      <T x={x1 - 0.5} y={cy} t="SL" a="end" />
+    </g>
+  );
+}
+
 // Stage size lines: width, depth (and runway) in metres / feet, plus the height.
 function StageDims({ v, st, fs, stageH }) {
   const f = fs * 0.8, s = v.stage;
   if (s.shape === 'round') {
-    return <g><Dim x1={st.x} y1={st.w / 2} x2={st.x + st.w} y2={st.w / 2} text={`⌀ ${mFt(st.w)}`} fs={f} /><text x={st.x + st.w / 2} y={st.w / 2 + fs * 1.8} fontSize={f} textAnchor="middle" fill="#475467" pointerEvents="none">H {mFt(stageH)}</text></g>;
+    return <g><Dim x1={st.x} y1={st.y + st.w / 2} x2={st.x + st.w} y2={st.y + st.w / 2} text={`⌀ ${mFt(st.w)}`} fs={f} /><text x={st.x + st.w / 2} y={st.y + st.w / 2 + fs * 1.8} fontSize={f} textAnchor="middle" fill="#475467" pointerEvents="none">H {mFt(stageH)}</text></g>;
   }
   return (
     <g>
-      <Dim x1={st.x} y1={st.h - 0.55} x2={st.x + st.w} y2={st.h - 0.55} text={`W ${mFt(st.w)}`} fs={f} />
-      <Dim x1={st.x + 0.55} y1={0} x2={st.x + 0.55} y2={st.h} text={`D ${mFt(st.h)}`} fs={f} />
-      <text x={st.x + st.w / 2} y={st.h / 2 + fs * 1.6} fontSize={f} textAnchor="middle" fill="#475467" fontWeight="700" pointerEvents="none">H {mFt(stageH)}</text>
-      {s.shape === 'T' && s.runW > 0 && s.runD > 0 && <Dim x1={st.x + st.w / 2 + s.runW / 2 + 0.5} y1={st.h} x2={st.x + st.w / 2 + s.runW / 2 + 0.5} y2={st.h + s.runD} text={`Runway ${mFt(s.runD)} × ${mFt(s.runW)}`} fs={f} />}
+      <Dim x1={st.x} y1={st.front - 0.55} x2={st.x + st.w} y2={st.front - 0.55} text={`W ${mFt(st.w)}`} fs={f} />
+      <Dim x1={st.x + 0.55} y1={st.y} x2={st.x + 0.55} y2={st.front} text={`D ${mFt(st.h)}`} fs={f} />
+      <text x={st.x + st.w / 2} y={st.y + st.h / 2 + fs * 1.6} fontSize={f} textAnchor="middle" fill="#475467" fontWeight="700" pointerEvents="none">H {mFt(stageH)}</text>
+      {s.shape === 'T' && s.runW > 0 && s.runD > 0 && <Dim x1={runwayX(v) + s.runW + 0.5} y1={st.front} x2={runwayX(v) + s.runW + 0.5} y2={st.front + s.runD} text={`Runway ${mFt(s.runD)} × ${mFt(s.runW)}`} fs={f} />}
     </g>
   );
 }

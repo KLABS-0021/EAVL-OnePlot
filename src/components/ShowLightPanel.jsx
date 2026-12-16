@@ -2,9 +2,11 @@
 // Settings apply to the selected lights, or to every light when nothing is selected.
 import Range from './Range.jsx';
 import { useState } from 'react';
+import { useSettings, setSettings } from '../store/settings.js';
 import { SWATCHES, GOBOS, MOVES } from '../model/showlight.js';
 
 export default function ShowLightPanel({ show, move: moveProp, target, current, api, playing, setPlaying, lookPlay = { on: false, sec: 6 }, setLookPlay = () => {} }) {
+  const appSet = useSettings();
   const [name, setName] = useState('');
   const move = moveProp || show.move || { type: 'none', speed: 1, size: 3 };
   const looks = show.looks || [];
@@ -54,7 +56,7 @@ export default function ShowLightPanel({ show, move: moveProp, target, current, 
       {current.styles.includes('cells') && <p className="hint small">LED bars only tilt: all cells shoot straight out from the bar. Turn the bar (Properties → rotate) to change direction.</p>}
       {current.styles.includes('strip') && <p className="hint small">Pixel batten: a wide frosted wash along its length.</p>}
       <h4>Gobo / effect{current.mixed.gobo && <Mixed />}</h4>
-      <div className="seg sl-seg">
+      <div className="seg sl-seg sl-gobos">
         {GOBOS.map((g) => <button key={g.id} className={current.gobo === g.id ? 'on' : ''} onClick={() => api.apply({ gobo: g.id })}>{g.label}</button>)}
       </div>
 
@@ -71,6 +73,7 @@ export default function ShowLightPanel({ show, move: moveProp, target, current, 
         <button className="btn small" onClick={() => api.aimPreset('audience')}>Aim at audience</button>
         <button className="btn small ghost" onClick={() => api.aimPreset('reset')}>Reset aim</button>
       </div>
+      <label className="check sl-dots"><input type="checkbox" checked={appSet.aimDots !== false} onChange={(e) => setSettings({ aimDots: e.target.checked })} />Show aim points (untick for a clean look for the client)</label>
 
       <h4>Movement <span className="muted">{target.label === 'selected' ? `for these ${target.count} light${target.count > 1 ? 's' : ''}` : 'for all lights'}</span></h4>
       <p className="muted small sl-tip">Select a group (e.g. the beams), pick a movement, then select another group and give it its own.</p>

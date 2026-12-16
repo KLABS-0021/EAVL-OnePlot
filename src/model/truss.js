@@ -59,9 +59,9 @@ export function spreadOn(t, n) {
 export function makeTruss(kind, { id, n, st, venue }) {
   const W = venue.width, cx = st ? st.x + st.w / 2 : W / 2;
   const base = { id, trim: 6 };
-  if (kind === 'tower') return { ...base, kind: 'tower', name: `Tower ${n}`, x: r1(st ? st.x - 1 : 2), y: r1(st ? Math.min(st.h, 3) : 2), len: 0.3, trim: 4 };
-  if (kind === 'circle') { const d = st ? Math.min(8, Math.max(4, st.w / 2)) : 6; return { ...base, kind: 'circle', name: `Circle ${n}`, x: r1(cx), y: r1(st ? st.h + d / 2 + 1 : 6), len: d }; }
-  if (kind === 'boom') return { ...base, kind: 'straight', dir: 'v', angle: 90, name: `Boom ${n}`, len: 3, x: r1(st ? Math.max(1, st.x - 1.5) : 3), y: 1.5 };
+  if (kind === 'tower') return { ...base, kind: 'tower', name: `Tower ${n}`, x: r1(st ? st.x - 1 : 2), y: r1(st ? st.y + Math.min(st.h, 3) : 2), len: 0.3, trim: 4 };
+  if (kind === 'circle') { const d = st ? Math.min(8, Math.max(4, st.w / 2)) : 6; return { ...base, kind: 'circle', name: `Circle ${n}`, x: r1(cx), y: r1(st ? st.front + d / 2 + 1 : 6), len: d }; }
+  if (kind === 'boom') return { ...base, kind: 'straight', dir: 'v', angle: 90, name: `Boom ${n}`, len: 3, x: r1(st ? Math.max(1, st.x - 1.5) : 3), y: r1(st ? st.y + 1.5 : 1.5) };
   const len = st ? Math.max(4, st.w - 1) : 10;
-  return { ...base, kind: kind === 'goalpost' ? 'goalpost' : 'straight', dir: 'h', angle: 0, name: n === 1 ? 'US Truss' : kind === 'goalpost' ? `Goalpost ${n}` : `Truss ${n}`, len, x: r1(cx - len / 2), y: r1(st ? Math.max(1, st.h / 2) : 3) };
+  return { ...base, kind: kind === 'goalpost' ? 'goalpost' : 'straight', dir: 'h', angle: 0, name: n === 1 ? 'US Truss' : kind === 'goalpost' ? `Goalpost ${n}` : `Truss ${n}`, len, x: r1(cx - len / 2), y: r1(st ? st.y + Math.max(1, st.h / 2) : 3) };
 }

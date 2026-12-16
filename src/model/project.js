@@ -111,17 +111,29 @@ export function stageRect(venue) {
   const s = venue.stage;
   if (!s || !s.w || !s.d) return null;
   const d = s.shape === 'round' ? s.w : s.d;
-  return { x: (venue.width - s.w) / 2, y: 0, w: s.w, h: d };
+  // The stage sits centred on the back wall unless you moved it (stage.x / stage.y = its back-left corner).
+  const x = s.x !== undefined && s.x !== null ? Number(s.x) : (venue.width - s.w) / 2;
+  const y = s.y !== undefined && s.y !== null ? Number(s.y) : 0;
+  return { x, y, w: s.w, h: d, front: y + d };
 }
 // The main stage as drawable parts: rectangles and circles (a T-stage = deck + runway).
 export function stageParts(venue) {
   const st = stageRect(venue);
   if (!st) return [];
   const s = venue.stage;
-  if (s.shape === 'round') return [{ type: 'circle', cx: st.x + st.w / 2, cy: st.w / 2, r: st.w / 2 }];
+  if (s.shape === 'round') return [{ type: 'circle', cx: st.x + st.w / 2, cy: st.y + st.w / 2, r: st.w / 2 }];
   const parts = [{ type: 'rect', x: st.x, y: st.y, w: st.w, h: st.h }];
-  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) parts.push({ type: 'rect', x: st.x + (st.w - s.runW) / 2, y: st.h, w: s.runW, h: s.runD, runway: true });
+  // the runway comes off the front of the stage; runX slides it left / right (0 = centre)
+  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) parts.push({ type: 'rect', x: runwayX(venue), y: st.front, w: s.runW, h: s.runD, runway: true });
   return parts;
+}
+/** Left edge of the T-stage runway (it can slide along the stage front). */
+export function runwayX(venue) {
+  const st = stageRect(venue), s = venue.stage || {};
+  if (!st) return 0;
+  const rw = Number(s.runW) || 2, off = Number(s.runX) || 0;
+  const x = st.x + (st.w - rw) / 2 + off;
+  return Math.max(st.x, Math.min(st.x + st.w - rw, x));
 }
 export const inStagePart = (p, x, y) => (p.type === 'circle' ? Math.hypot(x - p.cx, y - p.cy) <= p.r : x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
 
@@ -131,14 +143,25 @@ function ensureSteps(p) {
   const st = stageRect(p.venue);
   const items = [...(p.items || [])];
   if (st && !items.some((i) => i.type === 'steps')) {
-    [st.x - 0.75, st.x + st.w + 0.75].forEach((x, k) => items.push({ id: newId('i'), type: 'steps', x: Math.round(x * 100) / 100, y: Math.round((st.h - 0.45) * 100) / 100, w: 0.9, h: 1.2, rot: k ? 270 : 90 }));
+    [st.x - 0.75, st.x + st.w + 0.75].forEach((x, k) => items.push({ id: newId('i'), type: 'steps', x: Math.round(x * 100) / 100, y: Math.round((st.front - 0.45) * 100) / 100, w: 0.9, h: 1.2, rot: k ? 270 : 90 }));
   }
   return { ...p, items, venue: { ...p.venue, stepsInit: true } };
+}
+// The black drape behind the stage is a normal item too (move it, size it, add more), added once.
+function ensureDrape(p) {
+  if (p.venue.drapeInit) return p;
+  const st = stageRect(p.venue);
+  const items = [...(p.items || [])];
+  if (st) {
+    const w = Math.round(Math.min(p.venue.width, st.w + 4) * 10) / 10;
+    items.push({ id: newId('i'), type: 'drape', x: Math.round((st.x + st.w / 2) * 100) / 100, y: Math.round((st.y + 0.1) * 100) / 100, w, h: 0.1, rot: 0, height: 5.8, name: 'Stage drape', stageDrape: true });
+  }
+  return { ...p, items, venue: { ...p.venue, drapeInit: true } };
 }
 
 // Older saved projects may miss newer fields: fill them in.
 export function normalizeProject(p) {
   const v = p.venue || {};
   const out = { ...p, venue: { ...v, stage: { shape: 'rect', runW: 2, runD: 6, ...(v.stage || {}) } }, items: p.items || [], lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) }, util: { ...emptyUtil(), ...(p.util || {}) } };
-  return ensureSteps(out);
+  return ensureDrape(ensureSteps(out));
 }
