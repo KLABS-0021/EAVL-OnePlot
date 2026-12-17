@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520">
+  <defs>
+    <linearGradient id="h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#17181b"/><stop offset=".5" stop-color="#393b40"/><stop offset="1" stop-color="#17181b"/></linearGradient>
+    <linearGradient id="y" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1b1c1f"/><stop offset=".2" stop-color="#34363b"/><stop offset=".8" stop-color="#34363b"/><stop offset="1" stop-color="#1b1c1f"/></linearGradient>
+    <radialGradient id="l" cx=".4" cy=".36" r=".72"><stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#d4dae0"/><stop offset=".7" stop-color="#7d8790"/><stop offset="1" stop-color="#2d3238"/></radialGradient>
+    <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F58A3C"/><stop offset="1" stop-color="#D9661F"/></linearGradient>
+  </defs>
+  <!-- base + handles -->
+  <path d="M30 412 q0-12 12-12 h34 v82 h-34 q-12 0-12-12z M370 412 q0-12-12-12 h-34 v82 h34 q12 0 12-12z" fill="url(#o)"/>
+  <path d="M42 414 h26 v58 h-26z M332 414 h26 v58 h-26z" fill="#fff" opacity=".9"/>
+  <rect x="70" y="378" width="260" height="124" rx="10" fill="#202124"/>
+  <rect x="84" y="416" width="232" height="74" rx="6" fill="url(#o)"/>
+  <rect x="100" y="428" width="44" height="48" rx="3" fill="#2a2b2e"/>
+  <rect x="106" y="434" width="32" height="30" rx="2" fill="#6aa1e8"/>
+  <circle cx="226" cy="452" r="24" fill="#1d1e21" stroke="#3b3d42" stroke-width="3"/>
+  <circle cx="226" cy="452" r="12" fill="#2d2f33"/>
+  <rect x="268" y="440" width="34" height="12" rx="3" fill="#fff" opacity=".85"/>
+  <text x="285" y="449" font-family="Arial" font-size="7" font-weight="700" fill="#D9661F" text-anchor="middle">ENTER</text>
+  <rect x="160" y="438" width="20" height="26" rx="4" fill="#fff" opacity=".85"/>
+  <!-- yoke -->
+  <path d="M50 116 L50 300 L112 360 L288 360 L350 300 L350 116 L294 116 L294 278 L260 306 L140 306 L106 278 L106 116 Z" fill="url(#y)"/>
+  <path d="M106 130 L106 278 L140 306 L260 306 L294 278 L294 130" fill="none" stroke="#6b6f75" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M62 128 L62 296 L118 348 L282 348 L338 296 L338 128" fill="none" stroke="#45484e" stroke-width="2"/>
+  <rect x="160" y="320" width="80" height="22" rx="3" fill="#141517"/>
+  <!-- head -->
+  <rect x="104" y="24" width="192" height="270" rx="96" fill="url(#h)"/>
+  <circle cx="200" cy="120" r="90" fill="#1c1d20"/>
+  <circle cx="200" cy="120" r="80" fill="url(#o)"/>
+  <circle cx="200" cy="120" r="66" fill="#121315"/>
+  <circle cx="200" cy="120" r="60" fill="url(#l)"/>
+  <circle cx="200" cy="120" r="38" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="2"/>
+  <ellipse cx="180" cy="96" rx="18" ry="10" fill="#fff" opacity=".7" transform="rotate(-30 180 96)"/>
+  <ellipse cx="200" cy="238" rx="36" ry="12" fill="#0d0e10" stroke="#cfd2d6" stroke-width="2"/>
+  <text x="200" y="242" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#fff" text-anchor="middle" letter-spacing="1">BEAM</text>
+  <circle cx="96" cy="190" r="9" fill="#8b9097"/><circle cx="304" cy="190" r="9" fill="#8b9097"/>
+</svg>

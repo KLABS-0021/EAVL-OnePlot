@@ -1,0 +1,1188 @@
+// The editor: header with department switch, left panel, plot, right panel, status bar.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useHistory } from '../store/useHistory.js';
+import { saveProject } from '../store/storage.js';
+import { useLibrary, shrinkPhoto } from '../store/library.js';
+import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt } from '../model/project.js';
+import { useSettings, getSettings, setSettings } from '../store/settings.js';
+import { actionFor } from '../store/shortcuts.js';
+import { projectToFile } from '../store/projectFile.js';
+import { loadPlanFile, rotatePlan } from '../store/planImport.js';
+import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
+import { anyMove } from '../model/showlight.js';
+import { makeTruss, spreadOn, isLinear, along, TRUSS_KINDS } from '../model/truss.js';
+import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '../model/util.js';
+import UtilPanel from './UtilPanel.jsx';
+import PresetsDialog from './PresetsDialog.jsx';
+import { buildRig } from '../model/presets.js';
+import { placeSaved, snapshotRig, guessMount } from '../model/savedPresets.js';
+import SavePresetDialog from './SavePresetDialog.jsx';
+import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
+import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
+import { itemType, movesWithStage } from '../model/items.js';
+import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
+import NumInput from './NumInput.jsx';
+import ShowLightPanel from './ShowLightPanel.jsx';
+import View3D from './View3D.jsx';
+import View3DPanel from './View3DPanel.jsx';
+import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
+import { saveFile, safeName } from '../export/download.js';
+import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
+import { useSetting } from '../store/library.js';
+import { createClock } from '../store/clock.js';
+import { delayTimes, cableLength, SOUND_KINDS } from '../model/sound.js';
+import SoundPanel from './SoundPanel.jsx';
+import LedPanel from './LedPanel.jsx';
+import { LedPreviewDialog } from './LedViews.jsx';
+import MusicDialog from './MusicDialog.jsx';
+import { autoLook, cueAt, mmss } from '../model/musicCues.js';
+import { listSongs, songUrl } from '../store/music.js';
+import { saveVideo, videoUrl, removeVideo, MAX_VIDEO_MB } from '../store/media.js';
+import PlotCanvas from './PlotCanvas.jsx';
+import ExportDialog from './ExportDialog.jsx';
+import VenuePanel from './VenuePanel.jsx';
+import PropsPanel from './PropsPanel.jsx';
+import LxPanel from './LxPanel.jsx';
+import LibraryDialog from './LibraryDialog.jsx';
+import PatchDialog from './PatchDialog.jsx';
+import Logo from './Logo.jsx';
+
+const r1 = (n) => Math.round(n * 10) / 10;
+
+// A darker shade of a department colour for text, so it reads clearly on light backgrounds (WCAG AA contrast)
+const darkText = (hex) => { const n = parseInt(String(hex).slice(1), 16); if (Number.isNaN(n)) return hex; const f = 0.62; const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f)); return `rgb(${c.join(',')})`; };
+
+export default function Editor({ initial, onClose }) {
+  const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
+  const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
+  const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
+  const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
+  const [cableDraft, setCableDraft] = useState(null);
+  const [dept, setDept] = useState('all');
+  const [tab, setTab] = useState('dept'); // kept for older calls; the left panel always shows the department
+  const [venueOpen, setVenueOpen] = useState(false);
+  const [view, setView] = useState('2d');        // '2d' plan or '3d' model
+  const [has3d, setHas3d] = useState(false);     // 3D stays loaded after the first time, so switching is instant
+  const [cmd3d, setCmd3d] = useState(null);
+  const [walk3d, setWalk3d] = useState(false);
+  const [appDialog, setAppDialog] = useState(null); // settings / shortcuts / about (from the OnePlot menu)
+  const [zoomSignal, setZoomSignal] = useState(null);
+  const clip = useRef([]); // Ctrl+C copies here
+  const [cableType, setCableType] = useState('power');
+  const [trace, setTrace] = useState(null);
+  const [lookPlay, setLookPlay] = useState({ on: false, sec: 6 }); // play the saved looks one after another (client demo) // Trace from plan: { mode: 'scale' | 'trace', pts }
+  const appSet = useSettings();
+  // Switching 2D / 3D always shows the whole room.
+  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
+  const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
+  const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const [sel, setSelOne] = useState(null);
+  const [multi, setMulti] = useState([]);
+  const [playing, setPlaying] = useState(false);
+  const [menu, setMenu] = useState(null); // right-click / long-press menu { target, x, y }
+  const [arrangeFlash, setArrangeFlash] = useState(0);
+  const clock = useMemo(createClock, []); // SHOW LIGHT animation time (null = still)
+  const [slBusy, setSlBusy] = useState('');
+  const [logo] = useSetting('oneplot:logo', null);
+  const [addrEdit, setAddrEdit] = useState(null); // { key, x, y } pop-up on the plot
+  const groupStart = useRef(null);
+  const setSel = (t) => { setMulti([]); setSelOne(t); };
+  const [placing, setPlacing] = useState(null);
+  const [ledVideo, setLedVideo] = useState(null);
+  const [modelInfo, setModelInfo] = useState(null); // SketchUp / 3D model: size and whether it loaded // playable link to the client video saved on this device
+  const [cursor, setCursor] = useState(null);
+  const [saved, setSaved] = useState('Saved');
+  const [fitSignal, setFitSignal] = useState(0);
+  const [dialog, setDialog] = useState(null); // 'library' | 'patch'
+  const first = useRef(true);
+  const lx = project.lx;
+
+  const seating = useMemo(() => seatingFor(project), [project.venue, project.items, project.info.pax, project.tables, project.lx.trusses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fixtures = useMemo(() => expandFixtures(lx, library), [lx, library]);
+  const patch = useMemo(() => computePatch(fixtures, lx.addr), [fixtures, lx.addr]);
+  const snd = project.sound;
+  const delays = useMemo(() => delayTimes(snd.items, soundLib), [snd.items, soundLib]);
+
+  useEffect(() => {
+    if (first.current) { first.current = false; return undefined; }
+    setSaved('Saving…');
+    const t = setTimeout(() => saveProject(project).then(() => setSaved('Saved')).catch(() => setSaved('Not saved')), 500);
+    return () => clearTimeout(t);
+  }, [project]);
+
+  // Clear a selection that no longer exists (e.g. after Undo).
+  useEffect(() => {
+    if (!sel) return;
+    const exists = sel.kind === 'item' ? project.items.some((i) => i.id === sel.id)
+      : sel.kind === 'truss' ? lx.trusses.some((t) => t.id === sel.id)
+        : sel.kind === 'sitem' ? snd.items.some((i) => i.id === sel.id)
+          : sel.kind === 'cable' ? snd.cables.some((c) => c.id === sel.id)
+            : sel.kind === 'wall' ? project.led.walls.some((w) => w.id === sel.id)
+              : sel.kind === 'screen' ? project.led.screens.some((t) => t.id === sel.id)
+                : sel.kind === 'table' ? !!(project.tables && project.tables.list.some((u) => u.id === sel.id))
+                : sel.kind === 'uitem' ? (project.util.items || []).some((u) => u.id === sel.id)
+                  : sel.kind === 'stage' ? !!(project.venue.stage && project.venue.stage.w)
+            : !!lx.placed[sel.id];
+    if (!exists) setSel(null);
+  }, [project, sel, lx]);
+
+  // ---------- LX actions ----------
+  const setLx = (fn, record = true) => change((p) => ({ ...p, lx: fn(p.lx) }), record);
+  const lxApi = {
+    setAddr: (key, a) => setLx((l) => ({ ...l, addr: pinAndSet(expandFixtures(l, library), l.addr, key, a) })),
+    clearAddr: (key) => setLx((l) => { const addr = { ...l.addr }; delete addr[key]; return { ...l, addr }; }),
+    autoAll: () => setLx((l) => ({ ...l, addr: {} })),
+    unplace: (key) => setLx((l) => { const placed = { ...l.placed }; delete placed[key]; return { ...l, placed }; }),
+    rotateFixture: (key) => setLx((l) => ({ ...l, placed: { ...l.placed, [key]: { ...l.placed[key], rot: ((l.placed[key].rot || 0) + 90) % 360 } } })),
+    setTruss: (id, patch2) => setLx((l) => setTrussModel(l, id, patch2)),
+    removeTruss: (id) => setLx((l) => {
+      const t = l.trusses.find((x) => x.id === id);
+      const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, p.pos === t.name ? { ...p, pos: 'Floor' } : p]));
+      return { ...l, trusses: l.trusses.filter((x) => x.id !== id), placed };
+    }),
+    spread: (id) => setLx((l) => {
+      const t = l.trusses.find((x) => x.id === id);
+      const a = ((t.angle ?? (t.dir === 'v' ? 90 : 0)) * Math.PI) / 180;
+      const keys = Object.keys(l.placed).filter((k) => l.placed[k].pos === t.name)
+        .sort((p, q) => ((l.placed[p].x - t.x) * Math.cos(a) + (l.placed[p].y - t.y) * Math.sin(a)) - ((l.placed[q].x - t.x) * Math.cos(a) + (l.placed[q].y - t.y) * Math.sin(a)));
+      const placed = { ...l.placed };
+      const spots = isLinear(t) ? null : spreadOn(t, keys.length);
+      keys.forEach((k, i) => {
+        const s = keys.length === 1 ? t.len / 2 : 0.4 + ((t.len - 0.8) * i) / (keys.length - 1);
+        placed[k] = { ...placed[k], ...(spots ? spots[i] : along(t, s)) };
+      });
+      return { ...l, placed };
+    }),
+    addTruss: (kind) => {
+      const st = stageRect(project.venue);
+      const n = lx.trusses.length + 1;
+      const t = makeTruss(kind === 'h' ? 'straight' : kind === 'v' ? 'boom' : kind, { id: newId('t'), n, st, venue: project.venue });
+      setLx((l) => ({ ...l, trusses: [...l.trusses, t] }));
+      setSel({ kind: 'truss', id: t.id });
+    },
+  };
+
+  const groupsApi = {
+    add: (libItem) => {
+      const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
+      const g = { id: newId('g'), lib: libItem.id, mode: 0, qty: 1, prefix: defaultPrefix(libItem.type), fid: lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101, u: 1, pos: '' };
+      setLx((l) => { const next = { ...l, groups: [...l.groups, g] }; return { ...next, placed: parkUnplaced(next, library, project.venue.width) }; });
+      updateLibrary((lib) => lib.map((x) => (x.id === libItem.id ? { ...x, lastUsed: Date.now() } : x)));
+    },
+    set: (id, patch2) => setLx((l) => {
+      const groups = l.groups.map((g) => (g.id === id ? { ...g, ...patch2 } : g));
+      // Lowering the quantity removes the extra fixtures from the plot and the patch.
+      const g = groups.find((x) => x.id === id);
+      const placed = Object.fromEntries(Object.entries(l.placed).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
+      const addr = Object.fromEntries(Object.entries(l.addr).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
+      const next = { ...l, groups, placed, addr };
+      return { ...next, placed: parkUnplaced(next, library, project.venue.width) };
+    }),
+    remove: (id) => setLx((l) => ({
+      ...l,
+      groups: l.groups.filter((g) => g.id !== id),
+      placed: Object.fromEntries(Object.entries(l.placed).filter(([k]) => !k.startsWith(id + ':'))),
+      addr: Object.fromEntries(Object.entries(l.addr).filter(([k]) => !k.startsWith(id + ':'))),
+    })),
+    place: (gid) => {
+      const todo = fixtures.filter((f) => f.gid === gid && (!f.placed || f.placed.pos === 'Parking'));
+      if (!todo.length) return;
+      const truss = sel?.kind === 'truss' ? lx.trusses.find((t) => t.id === sel.id) : null;
+      setLx((l) => {
+        const placed = { ...l.placed };
+        if (truss) {
+          const already = Object.values(l.placed).filter((p) => p.pos === truss.name).length;
+          const total = already + todo.length;
+          todo.forEach((f, i) => {
+            const s = total === 1 ? truss.len / 2 : 0.4 + ((truss.len - 0.8) * (already + i)) / (total - 1);
+            placed[f.key] = { ...(isLinear(truss) ? along(truss, s) : spreadOn(truss, total)[already + i]), rot: 0, pos: truss.name };
+          });
+        } else {
+          const st = stageRect(project.venue);
+          const y = st ? st.front + 1.2 : 2;
+          const start = project.venue.width / 2 - ((todo.length - 1) * 1.2) / 2;
+          todo.forEach((f, i) => { placed[f.key] = { x: r1(start + i * 1.2), y, rot: 0, pos: 'Floor' }; });
+        }
+        return { ...l, placed };
+      });
+      if (truss) setTimeout(() => lxApi.spread(truss.id), 0);
+    },
+  };
+
+  // ---------- Sound actions ----------
+  const setSnd = (fn, record = true) => change((p) => ({ ...p, sound: fn(p.sound) }), record);
+  const soundApi = {
+    set: (id, patch2) => setSnd((sd) => ({ ...sd, items: sd.items.map((i) => (i.id === id ? { ...i, ...patch2 } : i)) })),
+    remove: (id) => setSnd((sd) => ({ ...sd, items: sd.items.filter((i) => i.id !== id) })),
+    duplicate: (id) => {
+      const it = snd.items.find((i) => i.id === id);
+      const copy = { ...it, id: newId('s'), x: r1(it.x + 1), y: it.y, name: it.name ? it.name + ' 2' : '' };
+      setSnd((sd) => ({ ...sd, items: [...sd.items, copy] }));
+      return copy.id;
+    },
+    setCable: (id, patch2) => setSnd((sd) => ({ ...sd, cables: sd.cables.map((c) => (c.id === id ? { ...c, ...patch2 } : c)) })),
+    removeCable: (id) => setSnd((sd) => ({ ...sd, cables: sd.cables.filter((c) => c.id !== id) })),
+  };
+  function startCable() { setSel(null); setPlacing({ type: 'cable' }); setCableDraft([]); }
+  function finishCable() {
+    if (cableDraft && cableDraft.length >= 2) {
+      const same = snd.cables.filter((x) => (x.type || 'audio') === cableType).length;
+      const c = { id: newId('c'), type: cableType, name: `${cableLabel(cableType)} ${same + 1}`, points: cableDraft, len: cableLength(cableDraft) };
+      setSnd((sd) => ({ ...sd, cables: [...sd.cables, c] }));
+      setSel({ kind: 'cable', id: c.id });
+    }
+    setCableDraft(null); setPlacing(null);
+  }
+
+  // ---------- LED actions ----------
+  const setLed = (fn, record = true) => change((p) => ({ ...p, led: fn(p.led) }), record);
+  const ledApi = {
+    addWall: (libId) => {
+      const st = stageRect(project.venue);
+      const w = { id: newId('w'), name: `LED wall ${project.led.walls.length + 1}`, libId: typeof libId === 'string' ? libId : (ledLib.find((l) => l.panelW === 1000 && l.panelH === 500) || ledLib[0])?.id, cols: 8, rows: 9, strips: [], curve: 0, mount: 'ground', x: r1(st ? st.x + st.w / 2 : project.venue.width / 2), y: st ? r1(st.y + 0.6) : 1, rot: 0 };
+      setLed((l) => ({ ...l, walls: [...l.walls, w] }));
+      setSel({ kind: 'wall', id: w.id });
+    },
+    setWall: (id, patch2) => setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === id ? { ...w, ...patch2 } : w)) })),
+    removeWall: (id) => setLed((l) => ({ ...l, walls: l.walls.filter((w) => w.id !== id) })),
+    duplicateWall: (id) => {
+      const w = project.led.walls.find((x) => x.id === id);
+      const copy = { ...w, id: newId('w'), name: w.name + ' copy', x: r1(w.x + 2), y: r1(w.y + 2) };
+      setLed((l) => ({ ...l, walls: [...l.walls, copy] }));
+      return copy.id;
+    },
+    setScreen: (id, patch2) => setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === id ? { ...t, ...patch2 } : t)) })),
+    removeScreen: (id) => setLed((l) => ({ ...l, screens: l.screens.filter((t) => t.id !== id) })),
+    toggleShow: () => setLed((l) => ({ ...l, showLed: !l.showLed })),
+    toggleTest: () => setLed((l) => ({ ...l, testPattern: !l.testPattern })),
+    // the client's key visual: a picture (kept in the project) or a video (kept on this device)
+    uploadContent: async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const old = project.led.video && project.led.video.key;
+      if (file.type.startsWith('video/')) {
+        if (file.size > MAX_VIDEO_MB * 1048576) { window.alert(`That video is ${Math.round(file.size / 1048576)} MB. Please use one under ${MAX_VIDEO_MB} MB (a short loop or a smaller export).`); return; }
+        try { const v = await saveVideo(file); setLed((l) => ({ ...l, video: v, content: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { window.alert('Could not save that video on this device.'); }
+        return;
+      }
+      try { const r = await shrinkPhoto(file, 2400); setLed((l) => ({ ...l, content: r.url, video: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { /* unreadable image */ }
+    },
+    clearContent: () => { const old = project.led.video && project.led.video.key; setLed((l) => ({ ...l, content: null, video: null })); if (old) removeVideo(old); },
+  };
+
+  const videoKey = project.led.video && project.led.video.key;
+  useEffect(() => { let off = false; videoUrl(videoKey).then((u) => { if (!off) setLedVideo(u); }); return () => { off = true; }; }, [videoKey]);
+
+  // ---------- SHOW LIGHT ----------
+  const show = { ...emptyShow(), ...(lx.show || {}) };
+  const slTargets = (() => {
+    const m = multi.filter((t) => t.kind === 'fixture').map((t) => t.id);
+    if (m.length) return { keys: m, label: 'selected' };
+    if (sel && sel.kind === 'fixture') return { keys: [sel.id], label: 'selected' };
+    return { keys: fixtures.filter((f) => f.placed).map((f) => f.key), label: 'all lights' };
+  })();
+  const slMove = (() => {
+    if (slTargets.label !== 'selected') return show.move;
+    const k = slTargets.keys[0];
+    return (show.state && show.state[k] && show.state[k].move) || show.move;
+  })();
+  const slCurrent = (() => {
+    const fs = slTargets.keys.map((k) => fixtures.find((z) => z.key === k)).filter(Boolean);
+    const f = fs[0];
+    const cur = f ? beamOf(f, show.state, project.venue) : { color: '#FFFFFF', intensity: 100, width: 20, gobo: 'open', prism: 0, mode: 'spot', spin: 'off' };
+    // what these lights can do, and which settings differ between them
+    const opts = fs.map((z) => opticsOf(z.lib));
+    const all = fs.map((z) => beamOf(z, show.state, project.venue));
+    const mixed = {};
+    ['color', 'intensity', 'width', 'gobo', 'prism', 'mode', 'spin'].forEach((k) => { mixed[k] = new Set(all.map((x) => String(x[k]))).size > 1; });
+    return {
+      ...cur, mixed,
+      zoom: opts.length ? [Math.min(...opts.map((o) => o.zoom[0])), Math.max(...opts.map((o) => o.zoom[1]))] : [2, 60],
+      prisms: [...new Set(opts.flatMap((o) => o.prisms))].sort((a, b) => a - b),
+      hasModes: opts.some((o) => o.modes),
+      canSpin: opts.some((o) => o.prisms.length || o.style === 'beeye') || all.some((x) => x.gobo !== 'open'),
+      styles: [...new Set(opts.map((o) => o.style))],
+    };
+  })();
+  const setShow = (fn, record = true) => setLx((l) => ({ ...l, show: fn({ ...emptyShow(), ...(l.show || {}) }) }), record);
+  const lookData = () => ({ project, seating, fixtures, patch, soundLib, delays, ledLib });
+  const slApi = {
+    busy: slBusy,
+    commit: () => commit(),
+    toggle: () => { setPlaying(false); setShow((sh) => ({ ...sh, on: !sh.on })); },
+    apply: (patch2, record = true) => setShow((sh) => {
+      const state = { ...sh.state };
+      slTargets.keys.forEach((k) => { state[k] = { ...state[k], ...patch2 }; });
+      return { ...sh, state, current: null };
+    }, record),
+    aimPreset: (kind) => setShow((sh) => {
+      const state = { ...sh.state };
+      const st = stageRect(project.venue);
+      const keys = slTargets.keys;
+      keys.forEach((k, i) => {
+        const cur = { ...state[k] };
+        if (kind === 'reset') { delete cur.ax; delete cur.ay; }
+        else if (kind === 'centre') { cur.ax = r1(project.venue.width / 2); cur.ay = r1(st ? st.y + st.h / 2 : 3); }
+        else {
+          const spread = Math.min(project.venue.width - 2, keys.length * 1.5);
+          cur.ax = r1(project.venue.width / 2 - spread / 2 + (keys.length > 1 ? (spread * i) / (keys.length - 1) : spread / 2));
+          cur.ay = r1(Math.min(project.venue.length - 1, (st ? st.front : 0) + (project.venue.length - (st ? st.front : 0)) * 0.55));
+        }
+        state[k] = cur;
+      });
+      return { ...sh, state, current: null };
+    }),
+    // Movement: for the selected lights only (each group can have its own), or for the whole rig.
+    setMove: (patch2, record = true) => setShow((sh) => {
+      if (slTargets.label === 'selected') {
+        const state = { ...sh.state };
+        slTargets.keys.forEach((k) => { const cur = (state[k] && state[k].move) || sh.move; state[k] = { ...(state[k] || {}), move: { ...cur, ...patch2 } }; });
+        return { ...sh, state };
+      }
+      const state = Object.fromEntries(Object.entries(sh.state || {}).map(([k, v]) => { const { move, ...rest } = v || {}; void move; return [k, rest]; }));
+      return { ...sh, move: { ...sh.move, ...patch2 }, state };
+    }, record),
+    saveLook: (name) => setShow((sh) => {
+      const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } };
+      return { ...sh, looks: [...sh.looks, l], current: l.id };
+    }),
+    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; if (l.move && l.move.type !== 'none') setPlaying(true); else setPlaying(false); return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: id }; }),
+    updateLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.map((l) => (l.id === id ? { ...l, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } } : l)), current: id })),
+    deleteLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.filter((l) => l.id !== id), current: sh.current === id ? null : sh.current })),
+    lookPng: async (id) => {
+      const l = show.looks.find((z) => z.id === id); if (!l) return;
+      setSlBusy('Making the picture…');
+      try { await saveFile(await lookPngBlob(lookData(), l), `${safeName(project.info.event)}_${safeName(l.name)}.png`); } finally { setSlBusy(''); }
+    },
+    looksPdf: async () => {
+      setSlBusy('Making the looks PDF…');
+      try { await saveFile(await buildLooksPdf(lookData(), show.looks, { logo }), `${safeName(project.info.event)}_SHOW_LIGHT_looks.pdf`); } finally { setSlBusy(''); }
+    },
+  };
+  const showLightOn = dept === 'lx' && show.on;
+
+  // ---------- ♫ Music show (Overview): the song plays and SHOW LIGHT follows its cues ----------
+  const [musicShow, setMusicShow] = useState({ on: false, t: 0, len: 0, label: '' });
+  const musicRun = useRef(null); // { audio, raf, before, last }
+  async function startMusicShow() {
+    const m = project.sound.music; if (!m) return;
+    const song = (await listSongs()).find((x) => x.id === m.songId);
+    const url = await songUrl(song);
+    if (!url) { window.alert(`The song “${m.name}” isn't on this device. Add it again in SX → ♫ Music.`); return; }
+    const audio = new Audio(url);
+    audio.currentTime = m.start || 0;
+    const before = { state: show.state, move: show.move, on: show.on, current: show.current };
+    const aims = Object.fromEntries(Object.entries(show.state || {}).map(([k, v]) => [k, { ax: v.ax, ay: v.ay }]));
+    const run = { audio, raf: 0, before, last: -1 };
+    musicRun.current = run;
+    const len = (m.end || m.dur) - (m.start || 0);
+    const lookFor = (c) => {
+      if (c.look === 'auto') return autoLook(c.kind, c.v || 0, fixtures, aims);
+      if (String(c.look).startsWith('kind:')) return autoLook(c.look.slice(5), c.v || 0, fixtures, aims);
+      return (show.looks || []).find((l) => l.id === c.look) || autoLook(c.kind, c.v || 0, fixtures, aims);
+    };
+    const tick = () => {
+      if (musicRun.current !== run) return;
+      const t = Math.max(0, audio.currentTime - (m.start || 0));
+      const k = cueAt(m.cues, t);
+      if (k !== run.last) {
+        run.last = k;
+        const look = lookFor(m.cues[k]);
+        setShow((sh) => ({ ...sh, on: true, state: JSON.parse(JSON.stringify(look.state)), move: { ...sh.move, ...(look.move || {}) }, current: null }), false);
+        setPlaying(true);
+        setMusicShow({ on: true, t, len, label: `${look.name} · ${m.bpm} BPM` });
+      } else setMusicShow((ms) => (Math.abs(ms.t - t) > 0.25 ? { ...ms, t } : ms));
+      if (t >= len || audio.ended) { stopMusicShow(); return; }
+      run.raf = requestAnimationFrame(tick);
+    };
+    try { await audio.play(); } catch { window.alert('Tap ♫ Music show again to start the sound.'); musicRun.current = null; return; }
+    setMusicShow({ on: true, t: 0, len, label: '' });
+    run.raf = requestAnimationFrame(tick);
+  }
+  function stopMusicShow() {
+    const run = musicRun.current; if (!run) return;
+    musicRun.current = null;
+    cancelAnimationFrame(run.raf); run.audio.pause();
+    // put SHOW LIGHT back the way it was before the music show
+    setShow((sh) => ({ ...sh, ...run.before }), false);
+    setMusicShow({ on: false, t: 0, len: 0, label: '' });
+  }
+  useEffect(() => () => { const run = musicRun.current; if (run) { cancelAnimationFrame(run.raf); run.audio.pause(); } }, []);
+  useEffect(() => { if (dept !== 'all' && musicRun.current) stopMusicShow(); }, [dept]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- Drag handling for every kind of object ----------
+  function onMove(target, x, y) {
+    const gsnap = getSettings().grid;
+    if (gsnap.snap && target.kind !== 'aim') { const g = gsnap.size || 1; x = Math.round(Math.round(x / g) * g * 100) / 100; y = Math.round(Math.round(y / g) * g * 100) / 100; }
+    if (target.kind === 'aim') {
+      // Move this light's aim; if it is part of a selection of lights, move all their aims by the same amount.
+      setLx((l) => {
+        const show = { ...emptyShow(), ...(l.show || {}) };
+        const state = { ...show.state };
+        const fx = (k) => fixtures.find((f) => f.key === k);
+        const me = fx(target.id); if (!me) return l;
+        const b = beamOf(me, state, project.venue);
+        const dx = x - b.ax, dy = y - b.ay;
+        const sel2 = multi.filter((m) => m.kind === 'fixture').map((m) => m.id);
+        const keys = sel2.includes(target.id) ? sel2 : [target.id];
+        keys.forEach((k) => { const f = fx(k); if (!f) return; const bb = beamOf(f, state, project.venue); state[k] = { ...state[k], ax: r1(bb.ax + dx), ay: r1(bb.ay + dy) }; });
+        return { ...l, show: { ...show, state, current: null } };
+      }, false);
+      return;
+    }
+    if (target.kind === 'stage') {
+      change((p) => {
+        const v = p.venue, s0 = stageRect(v);
+        if (!s0) return p;
+        if (target.id === 'runway') {
+          // slide the runway along the stage front (worked out in the stage's own frame when it is turned)
+          x = rotPt(x, y, s0.cx, s0.cy, -s0.rot).x;
+          const rw = Number(v.stage.runW) || 2, centre = s0.x + (s0.w - rw) / 2;
+          const nx = Math.max(s0.x, Math.min(s0.x + s0.w - rw, x));
+          return { ...p, venue: { ...v, stage: { ...v.stage, runX: r1(nx - centre) } } };
+        }
+        // move the whole stage (kept inside the room); its steps come with it
+        const nx = r1(Math.max(0, Math.min(v.width - s0.w, x))), ny = r1(Math.max(0, Math.min(v.length - s0.h, y)));
+        const dx = nx - s0.x, dy = ny - s0.y;
+        if (!dx && !dy) return p;
+        return { ...p, venue: { ...v, stage: { ...v.stage, x: nx, y: ny } }, items: p.items.map((i) => (movesWithStage(i) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) };
+      }, false);
+      return;
+    }
+    if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
+    else if (target.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } }), false);
+    else if (target.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } } : p), false);
+    else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
+    else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y } : t)) }), false);
+    else if (target.kind === 'sitem') setSnd((sd) => ({ ...sd, items: sd.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
+    else if (target.kind === 'fixture') setLx((l) => ({ ...l, placed: { ...l.placed, [target.id]: { ...l.placed[target.id], x, y } } }), false);
+    else if (target.kind === 'truss') setLx((l) => {
+      const t = l.trusses.find((z) => z.id === target.id);
+      const dx = r1(x - t.x), dy = r1(y - t.y);
+      const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, p.pos === t.name ? { ...p, x: r1(p.x + dx), y: r1(p.y + dy) } : p]));
+      return { ...l, trusses: l.trusses.map((z) => (z.id === target.id ? { ...z, x, y } : z)), placed };
+    }, false);
+  }
+  function onCommit(target) {
+    if (target.kind === 'fixture') {
+      setLx((l) => { const p = l.placed[target.id]; const s = snapToTruss(p.x, p.y, l.trusses); return { ...l, placed: { ...l.placed, [target.id]: { ...p, ...s } } }; }, false);
+    }
+    commit();
+  }
+
+  function place(x, y, raw) {
+    if (placing?.type === 'util') {
+      const it = newUtilItem(placing.id, x, y, (project.util.items || []).filter((i) => i.type === placing.id).length);
+      change((p) => ({ ...p, util: { ...p.util, items: [...(p.util.items || []), it] } }));
+      setSel({ kind: 'uitem', id: it.id });
+      return;
+    }
+    if (placing?.type === 'scale' && trace) {
+      const pts = [...trace.pts, [raw.x, raw.y]];
+      setTrace({ ...trace, pts });
+      if (pts.length >= 2) setPlacing(null); // now type the real distance in the Venue panel
+      return;
+    }
+    if (placing?.type === 'trace' && trace) {
+      const prev = trace.pts[trace.pts.length - 1];
+      let pt = snapOrtho(prev, [Math.round(raw.x * 100) / 100, Math.round(raw.y * 100) / 100]);
+      const first = trace.pts[0];
+      if (first && trace.pts.length >= 3 && Math.hypot(pt[0] - first[0], pt[1] - first[1]) < 0.6) { traceApi.finish(trace.pts); return; }
+      setTrace({ ...trace, pts: [...trace.pts, pt] });
+      return;
+    }
+    if (placing?.type === 'cable') { setCableDraft((d) => [...(d || []), { x, y }]); return; }
+    if (placing?.type === 'tv') {
+      const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: 'Stand', x, y, rot: 0 };
+      setLed((l) => ({ ...l, screens: [...l.screens, t] }));
+      setSel({ kind: 'screen', id: t.id });
+      return;
+    }
+    if (placing?.type === 'sound') {
+      const base = { id: newId('s'), kind: placing.kind, x, y, rot: 0, name: '' };
+      const it = placing.kind === 'speaker' ? { ...base, libId: placing.libId, mount: 'ground', height: '' } : placing.kind === 'mic' ? { ...base, micType: 'Wired' } : base;
+      setSnd((sd) => ({ ...sd, items: [...sd.items, it] }));
+      setSel({ kind: 'sitem', id: it.id });
+      if (['console', 'stagebox'].includes(placing.kind)) setPlacing(null);
+      return;
+    }
+    const t = itemType(placing.id);
+    const it = { id: newId('i'), type: t.id, x, y, w: t.w, h: t.h, rot: 0, name: '' };
+    change((p) => ({ ...p, items: [...p.items, it] }));
+    setSel({ kind: 'item', id: it.id });
+    if (['console', 'foyer', 'foyerout', 'label', 'riser', 'scaffold'].includes(t.id)) setPlacing(null);
+  }
+
+  // ---------- Many selected at once ----------
+  function onGroupStart(listArg) {
+    const list = Array.isArray(listArg) ? listArg : multi;
+    const ids = (k) => new Set(list.filter((m) => m.kind === k).map((m) => m.id));
+    const tr = lx.trusses.filter((t) => ids('truss').has(t.id));
+    const fxSel = ids('fixture');
+    const followers = Object.entries(lx.placed).filter(([k, p]) => !fxSel.has(k) && tr.some((t) => t.name === p.pos)).map(([k]) => k);
+    groupStart.current = {
+      items: project.items.filter((i) => ids('item').has(i.id)).map((i) => [i.id, i.x, i.y]),
+      trusses: tr.map((t) => [t.id, t.x, t.y]),
+      fixtures: [...fxSel, ...followers].filter((k) => lx.placed[k]).map((k) => [k, lx.placed[k].x, lx.placed[k].y]),
+      sitems: snd.items.filter((i) => ids('sitem').has(i.id)).map((i) => [i.id, i.x, i.y]),
+      cables: snd.cables.filter((c) => ids('cable').has(c.id)).map((c) => [c.id, c.points]),
+      walls: project.led.walls.filter((w) => ids('wall').has(w.id)).map((w) => [w.id, w.x, w.y]),
+      screens: project.led.screens.filter((t) => ids('screen').has(t.id)).map((t) => [t.id, t.x, t.y]),
+      tables: ((project.tables && project.tables.list) || []).filter((u) => ids('table').has(u.id)).map((u) => [u.id, u.x, u.y]),
+      uitems: (project.util.items || []).filter((u) => ids('uitem').has(u.id)).map((u) => [u.id, u.x, u.y]),
+      fxSel,
+    };
+  }
+  function onGroupMove(dx, dy) {
+    const gsnap = getSettings().grid;
+    if (gsnap.snap) { const q = gsnap.size || 1; dx = Math.round(dx / q) * q; dy = Math.round(dy / q) * q; }
+    const g = groupStart.current;
+    if (!g) return;
+    const at = (list) => new Map(list.map(([id, x, y]) => [id, { x: r1(x + dx), y: r1(y + dy) }]));
+    const mv = (arr, m) => arr.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id) } : o));
+    const items = at(g.items), trusses = at(g.trusses), fxs = at(g.fixtures), sit = at(g.sitems), walls = at(g.walls), screens = at(g.screens), tables = at(g.tables || []), uitems = at(g.uitems || []);
+    const cables = new Map(g.cables.map(([id, pts]) => [id, pts.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))]));
+    change((p) => ({
+      ...p,
+      items: mv(p.items, items),
+      lx: { ...p.lx, trusses: mv(p.lx.trusses, trusses), placed: Object.fromEntries(Object.entries(p.lx.placed).map(([k, q]) => [k, fxs.has(k) ? { ...q, ...fxs.get(k) } : q])) },
+      sound: { ...p.sound, items: mv(p.sound.items, sit), cables: p.sound.cables.map((c) => (cables.has(c.id) ? { ...c, points: cables.get(c.id) } : c)) },
+      led: { ...p.led, walls: mv(p.led.walls, walls), screens: mv(p.led.screens, screens) },
+      ...(p.tables && tables.size ? { tables: { ...p.tables, list: mv(p.tables.list, tables) } } : {}),
+      ...(uitems.size ? { util: { ...p.util, items: mv(p.util.items, uitems) } } : {}),
+    }), false);
+  }
+  function onGroupEnd() {
+    const g = groupStart.current;
+    groupStart.current = null;
+    if (g && g.fxSel.size) {
+      // Selected lights: on a truss if they now sit on one, otherwise Floor (lights riding on a moved truss keep it).
+      setLx((l) => {
+        const placed = { ...l.placed };
+        g.fxSel.forEach((k) => { const q = placed[k]; if (q) placed[k] = { ...q, pos: snapToTruss(q.x, q.y, l.trusses).pos || 'Floor' }; });
+        return { ...l, placed };
+      }, false);
+    }
+    commit();
+  }
+  // ---------- Light groups (like Canva: grouped items always move together) ----------
+  const plotGroups = (lx.plotGroups || []).map((g) => ({
+    ...g,
+    members: g.members.filter((m) => (m.kind === 'fixture' ? fixtures.some((f) => f.key === m.id) : m.kind === 'truss' ? lx.trusses.some((t) => t.id === m.id) : false)),
+  })).filter((g) => g.members.length >= 2);
+  const groupFor = (t) => plotGroups.find((g) => g.members.some((m) => m.kind === t.kind && m.id === t.id));
+  function makeGroup(list) {
+    const members = list.filter((m) => m.kind === 'fixture' || m.kind === 'truss');
+    if (members.length < 2) return;
+    const id = newId('pg');
+    const key = (m) => m.kind + ':' + m.id;
+    const inNew = new Set(members.map(key));
+    setLx((l) => {
+      // a light belongs to one group only: take it out of any old group
+      const old = (l.plotGroups || []).map((g) => ({ ...g, members: g.members.filter((m) => !inNew.has(key(m))) })).filter((g) => g.members.length >= 2);
+      return { ...l, plotGroups: [...old, { id, name: `Group ${old.length + 1}`, members }] };
+    });
+    setSelOne(null); setMulti(members);
+  }
+  function ungroup(gid) { setLx((l) => ({ ...l, plotGroups: (l.plotGroups || []).filter((g) => g.id !== gid) })); }
+  function renameGroup(gid, name) { setLx((l) => ({ ...l, plotGroups: (l.plotGroups || []).map((g) => (g.id === gid ? { ...g, name: name.trim() || g.name } : g)) })); }
+  const selectedGroup = multi.length > 1 ? plotGroups.find((g) => g.members.length === multi.length && g.members.every((m) => multi.some((x) => x.kind === m.kind && x.id === m.id))) : null;
+
+  // Arrow keys: nudge what is selected (0.1 m, Shift = 1 m). One undo step per press.
+  function nudge(dx, dy) {
+    const list = multi.length > 1 ? multi : sel && sel.kind !== 'cable' ? [sel] : [];
+    if (!list.length) return;
+    onGroupStart(list);
+    onGroupMove(dx, dy);
+    onGroupEnd();
+  }
+  // Line up the selected lights with an exact gap.
+  function arrangeSelected({ dir, gap, order }) {
+    const keys = new Set(multi.filter((m) => m.kind === 'fixture').map((m) => m.id));
+    const items = fixtures.filter((f) => keys.has(f.key) && f.placed).map((f) => ({ key: f.key, type: f.type, x: f.placed.x, y: f.placed.y }));
+    if (items.length < 2) return;
+    const at = arrangeLine(items, { dir, gap: Number(gap) || 1, order });
+    setLx((l) => {
+      const placed = { ...l.placed };
+      Object.entries(at).forEach(([k, q]) => {
+        const pos = q.y < 0 ? 'Parking' : snapToTruss(q.x, q.y, l.trusses).pos || 'Floor';
+        placed[k] = { ...placed[k], x: q.x, y: q.y, pos };
+      });
+      return { ...l, placed };
+    });
+  }
+
+  function selectAllInDept() {
+    const list = [];
+    if (dept === 'all') project.items.forEach((i) => list.push({ kind: 'item', id: i.id }));
+    if (dept === 'all' && project.tables) project.tables.list.forEach((u) => list.push({ kind: 'table', id: u.id }));
+    if (dept === 'util' || dept === 'all') { (project.util.items || []).forEach((u) => list.push({ kind: 'uitem', id: u.id })); if (dept === 'util') snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
+    if (dept === 'all' || dept === 'lx') { lx.trusses.forEach((t) => list.push({ kind: 'truss', id: t.id })); fixtures.filter((f) => f.placed).forEach((f) => list.push({ kind: 'fixture', id: f.key })); }
+    if (dept === 'all' || dept === 'sound') { snd.items.forEach((i) => list.push({ kind: 'sitem', id: i.id })); snd.cables.forEach((c) => list.push({ kind: 'cable', id: c.id })); }
+    if (dept === 'all' || dept === 'led') { project.led.walls.forEach((w) => list.push({ kind: 'wall', id: w.id })); project.led.screens.forEach((t) => list.push({ kind: 'screen', id: t.id })); }
+    setSelOne(null); setMulti(list);
+  }
+  function deleteMany() {
+    const has = (k, id) => multi.some((m) => m.kind === k && m.id === id);
+    change((p) => ({
+      ...p,
+      items: p.items.filter((i) => !has('item', i.id)),
+      lx: { ...p.lx, trusses: p.lx.trusses.filter((t) => !has('truss', t.id)), placed: Object.fromEntries(Object.entries(p.lx.placed).filter(([k]) => !has('fixture', k))) },
+      sound: { ...p.sound, items: p.sound.items.filter((i) => !has('sitem', i.id)), cables: p.sound.cables.filter((c) => !has('cable', c.id)) },
+      led: { ...p.led, walls: p.led.walls.filter((w) => !has('wall', w.id)), screens: p.led.screens.filter((t) => !has('screen', t.id)) },
+      ...(p.tables ? { tables: { ...p.tables, list: p.tables.list.filter((u) => !has('table', u.id)) } } : {}),
+      util: { ...p.util, items: (p.util.items || []).filter((u) => !has('uitem', u.id)) },
+    }));
+    setMulti([]);
+  }
+
+  function deleteSelected() {
+    if (multi.length > 1) { deleteMany(); return; }
+    if (!sel) return;
+    if (sel.kind === 'item') change((p) => ({ ...p, items: p.items.filter((i) => i.id !== sel.id) }));
+    if (sel.kind === 'truss') lxApi.removeTruss(sel.id);
+    if (sel.kind === 'fixture') lxApi.unplace(sel.id);
+    if (sel.kind === 'sitem') soundApi.remove(sel.id);
+    if (sel.kind === 'cable') soundApi.removeCable(sel.id);
+    if (sel.kind === 'wall') ledApi.removeWall(sel.id);
+    if (sel.kind === 'screen') ledApi.removeScreen(sel.id);
+    if (sel.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.filter((u) => u.id !== sel.id) } }));
+    if (sel.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } } : p));
+    if (sel.kind === 'stage') return; // the stage is changed in Venue, not deleted here
+    setSel(null);
+  }
+
+  // Single-key shortcuts (see the Keyboard shortcuts list in the OnePlot menu)
+  // Run a keyboard shortcut (keys can be changed in the OnePlot menu → Keyboard shortcuts)
+  function runAction(act, e) {
+    const busy = !!dialog || !!appDialog;
+    const walking = view === '3d' && walk3d;
+    const go = () => { e.preventDefault(); return true; };
+    switch (act) {
+      case 'undo': return busy ? false : (undo(), go());
+      case 'redo': return busy ? false : (redo(), go());
+      case 'selectAll': return busy ? false : (selectAllInDept(), go());
+      case 'group': return busy ? false : (makeGroup(multi), go());
+      case 'ungroup': { if (busy) return false; const g = selectedGroup || (sel && groupFor(sel)); if (g) ungroup(g.id); return go(); }
+      case 'duplicate': return busy || !sel ? false : (duplicateTarget(sel), go());
+      case 'copy': { if (busy || !(sel || multi.length)) return false; const l = multi.length > 1 ? multi : [sel]; clip.current = l.filter((t) => CAN_DUPLICATE.includes(t.kind)); return true; }
+      case 'paste': return busy || !clip.current.length ? false : (pasteClip(), go());
+      case 'delete': return busy || !(sel || multi.length > 1) ? false : (deleteSelected(), go());
+      case 'save': return (saveProjectFile(), go());
+      case 'export': setPlacing(null); setDialog('export'); return go();
+      case 'help': setAppDialog('shortcuts'); return go();
+      default: break;
+    }
+    if (busy || walking) return false;
+    if (act === 'venue') { openVenue(); return go(); }
+    if (act.startsWith('dept')) { const d = DEPARTMENTS[Number(act.slice(4)) - 1]; if (d) switchDept(d.id); return go(); }
+    if (act === 'toggle3d') { show3d(view !== '3d'); return go(); }
+    if (act === 'grid') { setSettings({ grid: { show: !getSettings().grid.show } }); return go(); }
+    if (act === 'fit') { if (view === '3d') setCmd3d({ type: 'fit', n: Date.now() }); else setFitSignal((n) => n + 1); return go(); }
+    if ((act === 'zoomIn' || act === 'zoomOut') && view !== '3d') { setZoomSignal({ dir: act === 'zoomOut' ? -1 : 1, n: Date.now() }); return go(); }
+    if (act === 'focus' && view === '3d') { setCmd3d({ type: 'focus', n: Date.now() }); return go(); }
+    if (act.startsWith('tool') && view === '3d') { setCmd3d({ type: 'tool', name: act.slice(4).toLowerCase(), n: Date.now() }); return go(); }
+    return false;
+  }
+  function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }
+  function saveProjectFile() { saveFile(new Blob([projectToFile(project)], { type: 'application/json' }), `${safeName(project.info.event)}.oneplot.json`); }
+  function pasteClip() {
+    let p = project; const made = [];
+    clip.current.forEach((t) => { const r = duplicateOf(p, t); if (r.target !== t) { p = r.project; made.push(r.target); } });
+    if (!made.length) return;
+    change(() => p);
+    clip.current = made; // paste again = another copy next to this one
+    if (made.length === 1) setSel(made[0]); else { setSelOne(null); setMulti(made); }
+  }
+
+  // ---------- Light presets ----------
+  function applyPreset(preset, { style, seed, mode }) {
+    const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
+    const fidStart = mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101;
+    const r = preset.saved
+      ? placeSaved(preset.saved, { venue: project.venue, library, idBase: newId('my'), fidStart })   // a team / my preset, fitted to this stage
+      : buildRig(preset, { venue: project.venue, stageH: Number((project.view3d && project.view3d.stageH) ?? 1), library, style, seed, idBase: newId('rig'), fidStart });
+    setLx((l) => {
+      const sh = { ...emptyShow(), ...(l.show || {}) };
+      if (mode === 'add') return { ...l, groups: [...l.groups, ...r.groups], trusses: [...l.trusses, ...r.trusses], placed: { ...l.placed, ...r.placed }, show: { ...sh, on: true, state: { ...sh.state, ...r.state } } };
+      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: r.move || { type: 'none', speed: 1, size: 3 }, current: null } };
+    });
+    setDialog(null); setSel(null); setMulti([]);
+    setPlaying(true);
+    setFitSignal((n) => n + 1);
+  }
+
+  // ---------- Trace from plan ----------
+  const setUnderlay = (patch) => change((p) => ({ ...p, venue: { ...p.venue, underlay: patch === null ? null : { ...p.venue.underlay, ...patch } } }));
+  const traceApi = {
+    state: trace,
+    async load(file, page = 1) {
+      const pic = await loadPlanFile(file, page);
+      change((p) => ({ ...p, venue: { ...p.venue, underlay: newUnderlay(p.venue, pic) } }));
+      traceApi.startScale();
+      setFitSignal((n) => n + 1);
+      return pic;
+    },
+    startScale() { setSel(null); setMulti([]); setTrace({ mode: 'scale', pts: [] }); setPlacing({ type: 'scale' }); },
+    applyScale(m) { const [a, b] = trace.pts; change((p) => ({ ...p, venue: { ...p.venue, underlay: applyScale(p.venue.underlay, a, b, m) } })); setTrace(null); setPlacing(null); setFitSignal((n) => n + 1); },
+    startTrace() { setSel(null); setMulti([]); setTrace({ mode: 'trace', pts: [] }); setPlacing({ type: 'trace' }); },
+    undoPoint() { setTrace((t) => (t ? { ...t, pts: t.pts.slice(0, -1) } : t)); if (trace && trace.mode === 'scale') setPlacing({ type: 'scale' }); },
+    finish(pts = trace && trace.pts) { if (!pts || pts.length < 3) return; change((p) => finishTrace(p, pts)); setTrace(null); setPlacing(null); setFitSignal((n) => n + 1); },
+    cancel() { setTrace(null); setPlacing(null); },
+    set: setUnderlay,
+    remove() { setUnderlay(null); setTrace(null); setPlacing(null); },
+    async rotate() { const u = project.venue.underlay; if (!u) return; const r = await rotatePlan(u.src); setUnderlay({ src: r.src, w: u.h, h: u.w }); },
+  };
+  const traceDraft = trace ? { mode: trace.mode, pts: trace.pts, hint: trace.mode === 'scale' ? (trace.pts.length === 0 ? 'Click one end of a length you know' : trace.pts.length === 1 ? 'Click the other end' : '') : trace.pts.length === 0 ? 'Click the first corner' : trace.pts.length >= 3 ? 'Next corner · click the first corner to finish' : 'Next corner' } : null;
+
+  // Trusses higher than the lowest point of the ceiling (chandeliers, beams)
+  const lowPoint = Number(project.venue.lowPoint) || 0;
+  const tooHigh = lowPoint > 0 ? lx.trusses.filter((t) => Number(t.trim ?? 6) + 0.3 > lowPoint) : [];
+
+  // ---------- Exact numbers (right panel) and the 3D Move / Rotate / Height / Scale tools ----------
+  const numOpts = { ledLib, soundLib, fixtures };
+  function onSet(target, patch) {
+    if (!target) return;
+    change((p) => Object.entries(patch).reduce((pp, [field, value]) => setNumber(pp, target, field, value, numOpts), p));
+  }
+  function duplicateTarget(target) {
+    if (!target || !CAN_DUPLICATE.includes(target.kind)) return;
+    const res = duplicateOf(project, target);
+    change(() => res.project);
+    setSel(res.target);
+  }
+  function rotate90(target) {
+    const n = numbersOf(project, target, numOpts);
+    if (n && n.rot !== undefined) onSet(target, { rot: n.rot + 90 });
+  }
+  // Tables edited by hand
+  const tablesApi = {
+    manual: !!project.tables,
+    makeManual: () => change((p) => ({ ...p, tables: tablesFromAuto(p) })),
+    backToAuto: () => { change((p) => { const { tables, ...rest } = p; void tables; return rest; }); setSel(null); setMulti([]); },
+    add: () => { const t = newTable(project); change((p) => ({ ...p, tables: { ...p.tables, list: [...p.tables.list, t] } })); setSel({ kind: 'table', id: t.id }); },
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      const ae = document.activeElement; // ticked checkboxes, buttons and file pickers don't stop shortcuts
+      const typing = !!ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'range', 'color'].includes(ae.type)) || ae.isContentEditable);
+      const mod = e.ctrlKey || e.metaKey;
+      const act = typing ? null : actionFor(e);
+      if (act && runAction(act, e)) { /* handled */ }
+      else if (e.key.startsWith('Arrow') && !(view === '3d' && walk3d) && !typing && !dialog && (sel || multi.length > 1)) {
+        e.preventDefault();
+        const st = e.shiftKey ? 1 : 0.1;
+        nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0);
+      }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
+      else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
+      else if (e.key === 'Escape' && !dialog) { setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Look playlist: step through the saved looks every few seconds (a mini show for the client)
+  useEffect(() => {
+    if (!lookPlay.on || !(show.looks && show.looks.length)) return undefined;
+    setPlaying(true);
+    const id = setInterval(() => setShow((sh) => {
+      const n = sh.looks.length; if (!n) return sh;
+      const cur = sh.looks.findIndex((l) => l.id === sh.current);
+      const l = sh.looks[(cur + 1) % n];
+      return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...(l.move || {}) }, current: l.id };
+    }, false), Math.max(2, Number(lookPlay.sec) || 6) * 1000);
+    return () => clearInterval(id);
+  }, [lookPlay.on, lookPlay.sec, show.looks && show.looks.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const anySpin = Object.values(show.state || {}).some((x) => x && x.spin && x.spin !== 'off');
+    const anyShow = show.on && (dept === 'lx' || dept === 'all');
+    if (!playing || !anyShow || (!anyMove(show) && !anySpin)) { clock.set(null); return undefined; }
+    let raf = 0, last = 0;
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (now - last > 33) { last = now; clock.set((now - t0) / 1000); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, show.on, dept, show.move?.type, show.state, clock]);
+
+  function switchDept(id) {
+    setDept(id);
+    setFitSignal((n) => n + 1);
+    if (view === '3d') setCmd3d({ type: 'fit', instant: true, n: Date.now() });
+    setVenueOpen(false);
+    setMulti([]);
+    setAddrEdit(null);
+    setTab('dept');
+    setPlacing(null);
+    setSel(null);
+    setCableDraft(null);
+  }
+
+  // Right-click / long-press menu (2D and 3D): keep the selection if the item is in it, otherwise select it (or its group).
+  function openMenu(target, x, y, in3d) {
+    const inSel = multi.some((m) => m.kind === target.kind && m.id === target.id);
+    if (!inSel) { const g = groupFor(target); if (g) { setSelOne(null); setMulti(g.members); } else setSel(target); }
+    setMenu({ target, x, y, in3d });
+  }
+
+  const d = DEPARTMENTS.find((x) => x.id === dept);
+  const deptTab = dept !== 'all' && !venueOpen;
+  void tab;
+  const selTruss = sel?.kind === 'truss' ? lx.trusses.find((t) => t.id === sel.id) : null;
+  const unplaced = fixtures.filter((f) => !f.placed).length;
+
+  return (
+    <div className="editor">
+      <header className="topbar">
+        <Logo dialog={appDialog} setDialog={setAppDialog} />
+        <button className="btn ghost" onClick={onClose}>← Projects</button>
+        <div className="title">{project.info.event}<span className="muted"> · {project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
+        <div className="grow" />
+        <div className="seg dept-seg" role="tablist" aria-label="Department">
+          <button role="tab" aria-selected={venueOpen} className={venueOpen ? 'on' : ''} onClick={openVenue} title="Room, stage, seating and building items (V)">Venue</button>
+          {DEPARTMENTS.map((x) => (
+            <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)}>
+              {x.id !== 'all' && <i style={{ background: x.color }} />}{x.label}
+            </button>
+          ))}
+        </div>
+        <div className="seg view-seg" role="tablist" aria-label="2D or 3D">
+          <button role="tab" aria-selected={view === '2d'} className={view === '2d' ? 'on' : ''} onClick={() => show3d(false)}>2D</button>
+          <button role="tab" aria-selected={view === '3d'} className={view === '3d' ? 'on' : ''} onClick={() => show3d(true)}>3D</button>
+        </div>
+        <div className="grow" />
+        <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
+        <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
+        <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
+        <button className="btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
+      </header>
+
+      <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
+        <b style={{ color: darkText(d.color) }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
+        {dept === 'all' && !venueOpen && (musicShow.on
+          ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
+          : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
+        {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'Everything together. Venue changes the room and stage; LX, SX and LED/Vid add equipment.'}</span>}
+        {dept === 'lx' && (
+          <>
+            <select className="btn small add-select" aria-label="Add truss" value="" onChange={(e) => { if (e.target.value) lxApi.addTruss(e.target.value); }}>
+              <option value="">+ Truss ▾</option>
+              {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <button className="btn small" onClick={() => setDialog('presets')}>Light presets</button>
+            <button className="btn small" disabled={!lx.groups.length} title="Save this rig (trusses, lights, focus and colours) to use again" onClick={() => setDialog('savepreset')}>Save as preset</button>
+            <span className="sep" />
+            <label className="check"><input type="checkbox" checked={lx.showLabels} onChange={() => setLx((l) => ({ ...l, showLabels: !l.showLabels }))} />DMX labels</label>
+            <div className="seg mini" role="group" aria-label="Fixture view">
+              <button className={lx.view === 'symbol' ? 'on' : ''} onClick={() => setLx((l) => ({ ...l, view: 'symbol' }))}>Symbol</button>
+              <button className={lx.view === 'photo' ? 'on' : ''} onClick={() => setLx((l) => ({ ...l, view: 'photo' }))}>Photo</button>
+            </div>
+            <span className="sep" />
+            <button className="btn small" onClick={() => setDialog('library')}>Fixture library</button>
+            <button className="btn small primary" onClick={() => setDialog('patch')}>DMX patch</button>
+            <span className="sep" />
+            {tooHigh.length > 0 && <span className="warn-chip" title={tooHigh.map((t) => `${t.name}: trim ${t.trim ?? 6} m`).join('\n')}>⚠ {tooHigh.length} truss{tooHigh.length > 1 ? 'es' : ''} above the lowest point ({lowPoint} m)</span>}
+            <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle}>{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>
+          </>
+        )}
+        {dept === 'sound' && (
+          <>
+            <button className="btn small" onClick={() => setDialog('sndlib')}>Speaker library</button>
+            <button className="btn small" onClick={() => setDialog('music')}>♫ Music{project.sound.music ? `: ${project.sound.music.name}` : ''}</button>
+            <span className="sep" />
+            <label className="check"><input type="checkbox" checked={snd.showCoverage} onChange={() => setSnd((sd) => ({ ...sd, showCoverage: !sd.showCoverage }))} />SHOW SOUND</label>
+            {snd.showCoverage && <span className="legend"><i style={{ background: '#F04438' }} />loud<i style={{ background: '#FDB022' }} /><i style={{ background: '#12B76A' }} />quieter · estimate</span>}
+          </>
+        )}
+        {dept === 'led' && (
+          <>
+            <button className="btn small" onClick={() => setDialog('ledlib')}>LED panel library</button>
+            <span className="sep" />
+            <button className="btn small" onClick={ledApi.addWall} disabled={!ledLib.length}>+ LED wall</button>
+            <button className={'btn small' + (placing?.type === 'tv' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.type === 'tv' ? null : { type: 'tv' }); }}>+ TV / monitor</button>
+            <button className={'btn small' + (placing?.id === 'scaffold' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'scaffold' ? null : { type: 'item', id: 'scaffold' }); }}>+ Scaffolding</button>
+            <span className="sep" />
+            <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />SHOW LED</label>
+            <label className="check" title="Show a test pattern with each wall's resolution, in the 3D view and front views"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />TEST PATTERN</label>
+            <label className="btn small upload" title="The client's key visual: a picture or a video, shown on every LED wall and screen">{project.led.content || project.led.video ? 'Change key visual' : 'Key visual (picture / video)'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,video/quicktime" onChange={ledApi.uploadContent} /></label>
+            <button className="btn small" onClick={() => setDialog('ledpreview')}>Front view</button>
+          </>
+        )}
+        {dept === 'util' && (
+          <>
+            <select className="btn small add-select" aria-label="Add utility item" value={placing?.type === 'util' ? placing.id : ''} onChange={(e) => { setSel(null); setPlacing(e.target.value ? { type: 'util', id: e.target.value } : null); }}>
+              <option value="">+ Add ▾</option>
+              {UTIL_GROUPS.map(([g, gl]) => <optgroup key={g} label={gl}>{UTIL_TYPES.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
+            </select>
+            {placing?.type === 'util' && <><span className="hint">Tap the plan to place it</span><button className="btn small" onClick={() => setPlacing(null)}>Done</button></>}
+            <span className="sep" />
+            <select className="btn small add-select" aria-label="Cable type" value={cableType} onChange={(e) => setCableType(e.target.value)}>
+              {CABLE_TYPES.map(([id, label]) => <option key={id} value={id}>{label} cable</option>)}
+            </select>
+            {cableDraft
+              ? <><span className="hint">Click points for the cable · {cableLength(cableDraft)} m</span><button className="btn small primary" onClick={finishCable} disabled={cableDraft.length < 2}>Finish cable</button><button className="btn small" onClick={() => { setCableDraft(null); setPlacing(null); }}>Cancel</button></>
+              : <button className="btn small" onClick={startCable}>Draw cable run</button>}
+          </>
+        )}
+        <div className="grow" />
+        <button className="btn small" onClick={() => (view === '3d' ? setCmd3d({ type: 'fit', n: Date.now() }) : setFitSignal((n) => n + 1))}>Fit to screen</button>
+      </div>
+
+      <div className="body">
+        {panels.left ? <aside className="left">
+          <div className="panel-title side-head">
+            <span>{venueOpen ? 'Venue' : view === '3d' ? (dept === 'lx' && show.on ? 'SHOW LIGHT' : '3D view') : dept === 'all' ? 'Overview' : d.label}</span>
+            {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
+            <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
+          </div>
+          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
+          {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
+          {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
+          {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
+          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
+          {view !== '3d' && !venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
+          {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
+        </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
+
+        <main className="center">
+          {has3d && (
+            <View3D active={view === '3d'} ledVideo={ledVideo} onModelInfo={setModelInfo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
+              sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
+              onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
+              onContext={(target, x, y) => openMenu(target, x, y, true)}
+              onHelp={() => setAppDialog('shortcuts')}
+              showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
+              showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
+          )}
+          <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
+          <PlotCanvas
+            project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
+            editVenue={dept === 'all' || venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
+            editUtil={dept === 'util' || dept === 'all'} showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
+            soundLib={soundLib} delays={delays} editSound={dept === 'sound'} dimSound={dept === 'lx' || dept === 'led' || showLightOn}
+            ledLib={ledLib} editLed={dept === 'led'} dimLed={dept === 'lx' || dept === 'sound' || showLightOn} showCoverage={snd.showCoverage && (dept === 'sound' || dept === 'all')} cableDraft={cableDraft}
+            fitSignal={fitSignal} zoomSignal={zoomSignal} traceDraft={traceDraft} onPlace={place} onSelect={setSel} onMove={onMove} onCommit={onCommit} onCursor={setCursor}
+            multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
+            showLight={showLightOn || (dept === 'all' && musicShow.on)} clock={clock} frozen={view === '3d'}
+            onContext={(target, x, y) => openMenu(target, x, y, false)}
+            selectAll={dept === 'all'} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
+          />
+          </div>
+          {menu && (
+            <PlotMenu
+              menu={menu}
+              group={groupFor(menu.target)}
+              selCount={multi.length > 1 ? multi.length : 1}
+              nums={numbersOf(project, menu.target, numOpts)}
+              onClose={() => setMenu(null)}
+              actions={{
+                tool: (name) => setCmd3d({ type: 'tool', name, n: Date.now() }),
+                rotate90: () => rotate90(menu.target),
+                duplicate: () => duplicateTarget(menu.target),
+                group: () => makeGroup(multi),
+                ungroup: (gid) => ungroup(gid),
+                rename: (gid, name) => renameGroup(gid, name),
+                arrange: () => { const g = groupFor(menu.target); if (g) { setSelOne(null); setMulti(g.members); } setArrangeFlash(Date.now()); },
+                only: () => setSel(menu.target),
+                dmx: () => { setSel({ kind: 'fixture', id: menu.target.id }); setAddrEdit({ key: menu.target.id, x: menu.x, y: menu.y }); },
+                remove: () => deleteSelected(),
+              }}
+              isFixture={menu.target.kind === 'fixture'}
+            />
+          )}
+          {addrEdit && (() => {
+            const f = fixtures.find((z) => z.key === addrEdit.key);
+            const r = f && patch.res[f.key];
+            if (!f) return null;
+            return <AddrPopup key={addrEdit.key} f={f} r={r} clash={patch.clash.has(f.key)} pos={addrEdit} onSave={(u, a) => { lxApi.setAddr(f.key, { u, a }); setAddrEdit(null); }} onAuto={() => { lxApi.clearAddr(f.key); setAddrEdit(null); }} onClose={() => setAddrEdit(null)} />;
+          })()}
+        </main>
+
+        {panels.right ? <aside className="right">
+          <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} ledVideo={ledVideo} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
+        </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
+      </div>
+
+      <footer className="status">
+        <span>X {cursor ? cursor.x.toFixed(2) : '—'} m</span>
+        <span>Y {cursor ? cursor.y.toFixed(2) : '—'} m</span>
+        <span>Grid 1 m</span>
+        {placing?.type === 'item' && <span className="hint">Placing: {itemType(placing.id).label} (Esc to stop)</span>}
+        {placing?.type === 'tv' && <span className="hint">Placing: TV / monitor (Esc to stop)</span>}
+        {placing?.type === 'sound' && <span className="hint">Placing: {placing.kind === 'speaker' ? soundLib.find((l) => l.id === placing.libId)?.model : SOUND_KINDS.find((k) => k.id === placing.kind)?.label} (Esc to stop)</span>}
+        <div className="grow" />
+        <span>LX {fixtures.length} fixtures{unplaced ? ` (${unplaced} not on plot)` : ''}</span>
+        <span>Sound {snd.items.length} items</span>
+        <span>LED {project.led.walls.length} walls · {project.led.screens.length} screens</span>
+        <span className={patch.clash.size ? 'error' : ''}>{patch.clash.size ? `⚠ ${patch.clash.size} DMX clashes` : 'DMX ok'}</span>
+      </footer>
+
+      {dialog === 'library' && <LibraryDialog library={library} update={updateLibrary} onAddToShow={(l) => { groupsApi.add(l); setDialog(null); setDept('lx'); setTab('dept'); }} onClose={() => setDialog(null)} />}
+      {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
+      {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
+      {dialog === 'savepreset' && <SavePresetDialog defaultMount={guessMount(lx.trusses)} lights={lx.groups.reduce((a, g) => a + g.qty, 0)} onSave={(meta) => snapshotRig(lx, project.venue, meta)} onClose={() => setDialog(null)} />}
+      {dialog === 'presets' && <PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
+      {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
+      {dialog === 'music' && <MusicDialog project={project} change={change} looks={show.looks || []} onClose={() => setDialog(null)} />}
+      {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} video={ledVideo} onClose={() => setDialog(null)} />}
+      {dialog === 'patch' && <PatchDialog fixtures={fixtures} patch={patch} setAddr={lxApi.setAddr} autoAll={lxApi.autoAll} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+const KIND_NAMES = { item: ['venue item', 'venue items'], truss: ['truss', 'trusses'], fixture: ['light', 'lights'], sitem: ['sound item', 'sound items'], cable: ['cable run', 'cable runs'], wall: ['LED wall', 'LED walls'], screen: ['screen', 'screens'] };
+function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUngroup, onRename, flash }) {
+  const arrangeRef = useRef(null);
+  useEffect(() => { if (flash && arrangeRef.current) arrangeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [flash]);
+  const counts = {};
+  multi.forEach((m) => { counts[m.kind] = (counts[m.kind] || 0) + 1; });
+  const [dir, setDir] = useState('h');
+  const [gap, setGap] = useState(1.5);
+  const [order, setOrder] = useState('keep');
+  return (
+    <div className="panel-body">
+      <p className="multi-count"><b>{multi.length}</b> selected</p>
+      <ul className="multi-list">{Object.entries(counts).map(([k, n]) => <li key={k}>{n} {(KIND_NAMES[k] || [k, k])[n === 1 ? 0 : 1]}</li>)}</ul>
+      {group ? (
+        <div className="grp-box">
+          <label>Group name<input aria-label="Group name" key={group.id + group.name} defaultValue={group.name} onBlur={(e) => onRename(group.id, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+          <p className="hint small">🔗 Grouped: they always move together. Alt+click picks one light.</p>
+          <button className="btn small" onClick={() => onUngroup(group.id)}>Ungroup (Ctrl+Shift+G)</button>
+        </div>
+      ) : ((counts.fixture || 0) + (counts.truss || 0) >= 2 && <button className="btn small grp-make" onClick={onGroup}>🔗 Group these (Ctrl+G)</button>)}
+      {(counts.fixture || 0) >= 2 && (
+        <div className={'arrange' + (flash && Date.now() - flash < 2500 ? ' flash' : '')} ref={arrangeRef}>
+          <h4>Arrange lights</h4>
+          <div className="seg arrange-seg" role="group" aria-label="Direction">
+            <button className={dir === 'h' ? 'on' : ''} onClick={() => setDir('h')}>Row ↔</button>
+            <button className={dir === 'v' ? 'on' : ''} onClick={() => setDir('v')}>Column ↕</button>
+          </div>
+          <label className="arrange-gap">Gap between lights (m)
+            <NumInput aria-label="Gap between lights" min="0.1" max="20" step="0.1" presets={[0.5, 0.75, 1, 1.2, 1.5, 2, 2.5, 3]} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
+          </label>
+          <div className="seg arrange-seg" role="group" aria-label="Order">
+            <button className={order === 'keep' ? 'on' : ''} onClick={() => setOrder('keep')}>Keep order</button>
+            <button className={order === 'alternate' ? 'on' : ''} onClick={() => setOrder('alternate')}>Alternate types</button>
+            <button className={order === 'group' ? 'on' : ''} onClick={() => setOrder('group')}>Group by type</button>
+          </div>
+          <button className="btn primary" onClick={() => onArrange({ dir, gap, order })}>Arrange {counts.fixture} lights</button>
+          <p className="hint small">Starts from the {dir === 'h' ? 'left-most' : 'top-most'} light and keeps its line. "Alternate types" mixes them, e.g. Beam, Wash, Beam, Wash.</p>
+        </div>
+      )}
+      <p className="hint small">Drag any selected item to move them all together. Arrow keys nudge 0.1 m (Shift = 1 m). Ctrl+A selects everything in this department.</p>
+      <div className="row-actions">
+        <button className="btn small" onClick={onClear}>Clear selection</button>
+        <button className="btn small danger" onClick={onDelete}>Delete {multi.length}</button>
+      </div>
+    </div>
+  );
+}
+
+// Small box on the plot to set one light's universe / address (double-click the light).
+function AddrPopup({ f, r, clash, pos, onSave, onAuto, onClose }) {
+  const [u, setUs] = useState(r ? r.u : 1);
+  const [a, setAs] = useState(r ? r.a : 1);
+  const vals = useRef({ u: r ? r.u : 1, a: r ? r.a : 1 }); // latest typed values (Enter saves them straight away)
+  const setU = (n) => { vals.current.u = n; setUs(n); };
+  const setA = (n) => { vals.current.a = n; setAs(n); };
+  const end = Number(a) + f.ch - 1;
+  const left = Math.min(window.innerWidth - 250, Math.max(8, pos.x + 12));
+  const top = Math.min(window.innerHeight - 220, Math.max(8, pos.y + 12));
+  return (
+    <div className="addr-pop" style={{ left, top }} role="dialog" aria-label={`DMX address for ${f.name}`} onKeyDown={(e) => { if (e.key === 'Enter') setTimeout(() => onSave(Number(vals.current.u), Number(vals.current.a)), 0); if (e.key === 'Escape') onClose(); }}>
+      <div className="addr-pop-head"><b>{f.name}</b><span className="muted small">{f.model} · {f.ch} ch</span></div>
+      <div className="addr-pop-row">
+        <label>Universe<NumInput min="1" max="64" presets={[1, 2, 3, 4, 5, 6, 7, 8]} value={u} onChange={(e) => setU(Number(e.target.value))} autoFocus /></label>
+        <label>Address<NumInput min="1" max={513 - f.ch} presets={[1, 101, 201, 301, 401].filter((n) => n <= 513 - f.ch)} value={a} onChange={(e) => setA(Number(e.target.value))} /></label>
+      </div>
+      <p className={'small ' + (clash ? 'error' : 'muted')}>Uses {String(a).padStart(3, '0')}–{String(end).padStart(3, '0')}{clash ? ' · ⚠ clashes now' : ''}</p>
+      <div className="addr-pop-actions">
+        <button className="btn small ghost" onClick={onAuto} title="Let the app choose">Auto</button>
+        <div className="grow" />
+        <button className="btn small" onClick={onClose}>Cancel</button>
+        <button className="btn small primary" onClick={() => onSave(Number(u), Number(a))}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+// Right-click / long-press menu on anything on the plot (2D and 3D).
+const KIND_LABEL = { fixture: 'light', truss: 'truss', item: 'item', sitem: 'sound item', wall: 'LED wall', screen: 'screen', table: 'table', stage: 'stage' };
+function PlotMenu({ menu, group, selCount, isFixture, nums, actions, onClose }) {
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(group ? group.name : '');
+  const ref = useRef(null);
+  useEffect(() => {
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const t = setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+    return () => { clearTimeout(t); document.removeEventListener('pointerdown', close, true); };
+  }, [onClose]);
+  const kind = menu.target.kind;
+  const lxKind = kind === 'fixture' || kind === 'truss';
+  const single = selCount < 2 || !!group;
+  const left = Math.min(window.innerWidth - 240, menu.x + 4), top = Math.min(window.innerHeight - 380, menu.y + 4);
+  const run = (fn) => () => { fn(); onClose(); };
+  const n = nums || {};
+  const tools = [['move', 'Move', n.x !== undefined], ['rotate', 'Rotate', n.rot !== undefined], ['height', 'Height', n.elev !== undefined], ['scale', 'Scale', n.w !== undefined || n.d !== undefined || n.tall !== undefined]];
+  return (
+    <div className="ctx-menu" ref={ref} style={{ left, top }} role="menu" aria-label={`${KIND_LABEL[kind] || 'Item'} menu`}>
+      {group && <div className="ctx-title">🔗 {group.name} · {group.members.length}</div>}
+      {renaming ? (
+        <div className="ctx-rename">
+          <input autoFocus aria-label="New group name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { actions.rename(group.id, name); onClose(); } if (e.key === 'Escape') onClose(); }} />
+          <button className="btn small primary" onClick={run(() => actions.rename(group.id, name))}>OK</button>
+        </div>
+      ) : (
+        <>
+          {menu.in3d && single && !group && (
+            <div className="ctx-tools" role="group" aria-label="3D tools">
+              {tools.filter((t) => t[2]).map(([id, label]) => <button key={id} role="menuitem" onClick={run(() => actions.tool(id))}>{label}</button>)}
+            </div>
+          )}
+          {lxKind && !group && <button role="menuitem" disabled={selCount < 2} onClick={run(actions.group)}>🔗 Group selected<span>Ctrl+G</span></button>}
+          {group && <button role="menuitem" onClick={run(() => actions.ungroup(group.id))}>Ungroup<span>Ctrl+Shift+G</span></button>}
+          {group && <button role="menuitem" onClick={() => setRenaming(true)}>Rename group…</button>}
+          {lxKind && <button role="menuitem" disabled={!group && selCount < 2} onClick={run(actions.arrange)}>Arrange in row / column…</button>}
+          {lxKind && <hr />}
+          {group && <button role="menuitem" onClick={run(actions.only)}>Select only this {isFixture ? 'light' : 'truss'}<span>Alt+click</span></button>}
+          {isFixture && <button role="menuitem" onClick={run(actions.dmx)}>Set DMX address…<span>Double-click</span></button>}
+          {single && !group && n.rot !== undefined && <button role="menuitem" onClick={run(actions.rotate90)}>Rotate 90°</button>}
+          {single && !group && CAN_DUPLICATE.includes(kind) && <button role="menuitem" onClick={run(actions.duplicate)}>Duplicate<span>Ctrl+D</span></button>}
+          {kind !== 'stage' && <button role="menuitem" className="danger" onClick={run(actions.remove)}>Delete{selCount > 1 ? ` ${selCount}` : ''}<span>Del</span></button>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Left panel in the All view: a short overview instead of the venue settings.
+function Overview({ project, fixtures, onDept, onVenue, change }) {
+  const v = project.venue;
+  const rows = [
+    ['lx', 'Lighting', `${fixtures.length} fixtures · ${project.lx.trusses.length} trusses`],
+    ['sound', 'Sound', `${project.sound.items.length} items`],
+    ['led', 'LED / Video', `${project.led.walls.length} walls · ${project.led.screens.length} screens`],
+    ['util', 'Utilities', `${(project.util.items || []).length} items · ${project.sound.cables.length} cable runs`],
+  ];
+  return (
+    <div className="panel-body overview">
+      <p className="muted small">Room {v.width} × {v.length} m{project.info.pax ? ` · ${project.info.pax} pax` : ''}</p>
+      {rows.map(([id, label, txt]) => (
+        <button key={id} className="ov-row" onClick={() => onDept(id)}>
+          <b>{label}</b><span className="muted small">{txt}</span><span className="ov-go">›</span>
+        </button>
+      ))}
+      <label className="check small"><input type="checkbox" checked={project.util.show !== false} onChange={(e) => change((p) => ({ ...p, util: { ...p.util, show: e.target.checked } }))} /> Show Utilities on the Overview plan</label>
+      <button className="btn small" onClick={onVenue}>Edit venue (room, stage, seating)</button>
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 190">
+  <defs>
+    <linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f3f5"/><stop offset="1" stop-color="#d9dde2"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2d31"/><stop offset="1" stop-color="#151618"/></linearGradient>
+    <linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3e5e8"/><stop offset="1" stop-color="#8d9298"/></linearGradient>
+  </defs>
+  <rect x="14" y="30" width="612" height="60" rx="6" fill="url(#g)"/>
+  <rect x="14" y="30" width="612" height="6" rx="3" fill="#3a3c41"/>
+  <rect x="30" y="42" width="580" height="30" rx="3" fill="url(#d)" stroke="#9aa0a6"/>
+  <circle cx="40.0" cy="80" r="1.8" fill="#55585e"/><circle cx="68.2" cy="80" r="1.8" fill="#55585e"/><circle cx="96.4" cy="80" r="1.8" fill="#55585e"/><circle cx="124.6" cy="80" r="1.8" fill="#55585e"/><circle cx="152.8" cy="80" r="1.8" fill="#55585e"/><circle cx="181.0" cy="80" r="1.8" fill="#55585e"/><circle cx="209.2" cy="80" r="1.8" fill="#55585e"/><circle cx="237.4" cy="80" r="1.8" fill="#55585e"/><circle cx="265.6" cy="80" r="1.8" fill="#55585e"/><circle cx="293.8" cy="80" r="1.8" fill="#55585e"/><circle cx="322.0" cy="80" r="1.8" fill="#55585e"/><circle cx="350.2" cy="80" r="1.8" fill="#55585e"/><circle cx="378.4" cy="80" r="1.8" fill="#55585e"/><circle cx="406.6" cy="80" r="1.8" fill="#55585e"/><circle cx="434.8" cy="80" r="1.8" fill="#55585e"/><circle cx="463.0" cy="80" r="1.8" fill="#55585e"/><circle cx="491.2" cy="80" r="1.8" fill="#55585e"/><circle cx="519.4" cy="80" r="1.8" fill="#55585e"/><circle cx="547.6" cy="80" r="1.8" fill="#55585e"/><circle cx="575.8" cy="80" r="1.8" fill="#55585e"/><circle cx="604.0" cy="80" r="1.8" fill="#55585e"/>
+  <rect x="250" y="90" width="140" height="24" rx="3" fill="#1d1e21"/>
+  <text x="320" y="99" font-family="Arial" font-size="6.5" fill="#9aa0a6" text-anchor="middle">ALS</text>
+  <text x="320" y="109" font-family="Arial" font-size="7.5" font-weight="700" fill="#c9ccd1" text-anchor="middle" letter-spacing="1">PIXEL LINE IP</text>
+  <g>
+    <path d="M86 90 h68 v12 h-10 v22 h-48 v-22 h-10z" fill="#1d1e21"/>
+    <rect x="80" y="122" width="80" height="12" rx="2" fill="#26272b"/>
+    <circle cx="104" cy="112" r="9" fill="url(#m)"/><circle cx="136" cy="112" r="9" fill="url(#m)"/>
+    <rect x="98" y="134" width="44" height="10" rx="2" fill="#111"/>
+  </g>
+  <g transform="translate(400 0)">
+    <path d="M86 90 h68 v12 h-10 v22 h-48 v-22 h-10z" fill="#1d1e21"/>
+    <rect x="80" y="122" width="80" height="12" rx="2" fill="#26272b"/>
+    <circle cx="104" cy="112" r="9" fill="url(#m)"/><circle cx="136" cy="112" r="9" fill="url(#m)"/>
+    <rect x="98" y="134" width="44" height="10" rx="2" fill="#111"/>
+  </g>
+</svg>
