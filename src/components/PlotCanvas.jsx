@@ -317,6 +317,15 @@ function PlotCanvas(props) {
     });
   })();
   const fs = Math.max(0.25, Math.min(0.6, view.w / 70));
+  // lights close together on a truss: every other label goes above the light so labels don't overlap
+  const labelUp = (() => {
+    const up = new Set(), below = [];
+    fixtures.filter((f) => f.placed).sort((a, b) => a.placed.x - b.placed.x || a.placed.y - b.placed.y).forEach((f) => {
+      const p = f.placed;
+      if (below.some((q) => Math.abs(q.x - p.x) < 0.95 && Math.abs(q.y - p.y) < 0.6)) up.add(f.key); else below.push(p);
+    });
+    return up;
+  })();
   const multiSet = new Set(multi.map((m) => m.kind + ':' + m.id));
   const isSel = (kind, id) => (sel && sel.kind === kind && sel.id === id) || multiSet.has(kind + ':' + id);
   const lineW = view.w / 600;
@@ -444,11 +453,13 @@ function PlotCanvas(props) {
         )}
 
         {/* LX: trusses then fixtures */}
+        {/* centre line (CL) through the middle of the stage, as on a standard light plot */}
+        {st && <CentreLine st={st} L={v.length} fs={fs} dark={showLight} />}
         <g opacity={dimLx ? 0.3 : 1}>
-          {lx.trusses.map((t) => <TrussShape key={t.id} t={t} on={isSel('truss', t.id)} fs={fs} editable={editLx} onDown={(e) => (editLx ? down(e, { kind: 'truss', id: t.id }) : null)} />)}
+          {lx.trusses.map((t) => <TrussShape key={t.id} t={t} dark={showLight} on={isSel('truss', t.id)} fs={fs} editable={editLx} onDown={(e) => (editLx ? down(e, { kind: 'truss', id: t.id }) : null)} />)}
 
           {fixtures.filter((f) => f.placed).map((f) => {
-            const pl = f.placed, on = isSel('fixture', f.key);
+            const pl = f.placed, on = isSel('fixture', f.key), up = labelUp.has(f.key);
             const r = patch.res[f.key], bad = patch.clash.has(f.key);
             const photo = lx.view === 'photo' && f.lib.photo;
             return (
@@ -460,8 +471,8 @@ function PlotCanvas(props) {
                 </g>
                 {lx.showLabels && (
                   <g pointerEvents="none" fontFamily="JetBrains Mono, monospace" fontWeight="700" textAnchor="middle">
-                    <text x={pl.x} y={pl.y + 0.6} fontSize={0.19} fill={showLight ? '#E4E7EC' : '#1B2430'}>{f.name}</text>
-                    <text x={pl.x} y={pl.y + 0.82} fontSize={0.19} fill={bad ? '#F97066' : showLight ? '#8FB4FF' : '#1F5FD6'}>{addrLabel(r)}</text>
+                    <text x={pl.x} y={up ? pl.y - 0.72 : pl.y + 0.6} fontSize={0.19} fill={showLight ? '#E4E7EC' : '#1B2430'}>{f.name}</text>
+                    <text x={pl.x} y={up ? pl.y - 0.5 : pl.y + 0.82} fontSize={0.19} fill={bad ? '#F97066' : showLight ? '#8FB4FF' : '#1F5FD6'}>{addrLabel(r)}</text>
                   </g>
                 )}
               </g>
@@ -632,12 +643,28 @@ function PlotCanvas(props) {
 const GOBO_DOTS = [[0.5, 0.5], [0.5, 0.22], [0.5, 0.78], [0.26, 0.36], [0.74, 0.36], [0.26, 0.64], [0.74, 0.64]];
 const GOBO_BREAKUP = 'M0.2 0.3 Q0.3 0.12 0.45 0.25 T0.62 0.18 Q0.8 0.25 0.7 0.42 T0.84 0.6 Q0.78 0.82 0.6 0.74 T0.38 0.84 Q0.18 0.78 0.28 0.6 T0.14 0.44 Z M0.42 0.42 Q0.5 0.36 0.56 0.46 T0.5 0.58 Q0.4 0.56 0.42 0.42 Z';
 
+// Centre line: long dash – short dash through the middle of the stage, to the back of the room, marked CL
+function CentreLine({ st, L, fs, dark }) {
+  const col = dark ? 'rgba(228,231,236,.55)' : '#7A8699';
+  const len = Math.max(2, L - st.y + 1);
+  return (
+    <g pointerEvents="none" transform={st.rot ? `rotate(${st.rot} ${st.cx} ${st.cy})` : undefined}>
+      <line x1={st.cx} y1={st.y} x2={st.cx} y2={st.y + len} stroke={col} strokeWidth={0.04} strokeDasharray="0.9 0.25 0.2 0.25" />
+      <text x={st.cx} y={st.y + len + fs * 0.9} fontSize={fs * 0.7} fill={col} fontWeight="700" textAnchor="middle">CL</text>
+    </g>
+  );
+}
+
 // One truss on the plan: straight (any angle), goalpost (with its two towers), tower, or circle.
-function TrussShape({ t, on, fs, editable, onDown }) {
+function TrussShape({ t, on, fs, editable, onDown, dark = false }) {
   const k = trussKind(t);
   const stroke = on ? '#1F5FD6' : '#1B2430', lace = on ? '#1F5FD6' : '#8A94A3', fill = on ? '#D6E3FA' : '#FFFFFF';
-  const label = <text fontSize={fs * 0.85} fill={on ? '#1F5FD6' : '#3C4757'} fontWeight="700" pointerEvents="none"
-    {...(k === 'circle' ? { x: t.x, y: t.y - t.len / 2 - 0.4, textAnchor: 'middle' } : k === 'tower' ? { x: t.x + 0.5, y: t.y + fs / 3 } : {})}>{t.name.toUpperCase()}</text>;
+  const ink = on ? (dark ? '#8FB4FF' : '#1F5FD6') : dark ? '#E4E7EC' : '#3C4757';
+  // position name and its trim height (height to the truss), as a light plot labels each hanging position
+  const trim = Number(t.trim);
+  const name = `${t.name.toUpperCase()}${Number.isFinite(trim) && trim > 0 ? ` · ${k === 'tower' ? 'H' : 'TRIM'} ${trim} M` : ''}`;
+  const label = <text fontSize={fs * 0.85} fill={ink} fontWeight="700" pointerEvents="none"
+    {...(k === 'circle' ? { x: t.x, y: t.y - t.len / 2 - 0.4, textAnchor: 'middle' } : k === 'tower' ? { x: t.x + 0.5, y: t.y + fs / 3 } : {})}>{name}</text>;
   if (k === 'tower') {
     return (
       <g onPointerDown={onDown} style={{ cursor: editable ? 'grab' : 'default' }}>
@@ -675,7 +702,7 @@ function TrussShape({ t, on, fs, editable, onDown }) {
         <path d={zz} fill="none" stroke={lace} strokeWidth={0.025} />
         {k === 'goalpost' && [0, t.len].map((x) => <rect key={x} x={x - 0.35} y={-0.35} width={0.7} height={0.7} fill={fill} stroke={stroke} strokeWidth={0.05} />)}
         <rect x={0} y={-0.5} width={t.len} height={1} fill="transparent" />
-        <text x={flip ? t.len / 2 : t.len + 0.3} y={flip ? -0.4 : fs / 3} fontSize={fs * 0.85} textAnchor={flip ? 'middle' : 'start'} fill={on ? '#1F5FD6' : '#3C4757'} fontWeight="700" pointerEvents="none" transform={flip ? `rotate(180 ${t.len / 2} ${-0.4 - fs / 3})` : undefined}>{t.name.toUpperCase()}</text>
+        <text x={flip ? t.len / 2 : t.len + 0.3} y={flip ? -0.4 : fs / 3} fontSize={fs * 0.85} textAnchor={flip ? 'middle' : 'start'} fill={ink} fontWeight="700" pointerEvents="none" transform={flip ? `rotate(180 ${t.len / 2} ${-0.4 - fs / 3})` : undefined}>{name}</text>
       </g>
     </g>
   );

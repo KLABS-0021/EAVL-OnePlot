@@ -47,6 +47,9 @@ import Logo from './Logo.jsx';
 
 const r1 = (n) => Math.round(n * 10) / 10;
 
+// A darker shade of a department colour for text, so it reads clearly on light backgrounds (WCAG AA contrast)
+const darkText = (hex) => { const n = parseInt(String(hex).slice(1), 16); if (Number.isNaN(n)) return hex; const f = 0.62; const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f)); return `rgb(${c.join(',')})`; };
+
 export default function Editor({ initial, onClose }) {
   const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
   const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
@@ -856,7 +859,7 @@ export default function Editor({ initial, onClose }) {
       </header>
 
       <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
-        <b style={{ color: d.color }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
+        <b style={{ color: darkText(d.color) }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
         {dept === 'all' && !venueOpen && (musicShow.on
           ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
           : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}

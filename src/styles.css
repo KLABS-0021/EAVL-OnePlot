@@ -1,6 +1,6 @@
 /* EAVL OnePlot — clean white CAD style */
 :root {
-  --ink: #1B2430; --ink2: #3C4757; --muted: #6B7685; --line: #D5DAE1; --line2: #EDF0F3;
+  --ink: #1B2430; --ink2: #3C4757; --muted: #5A6575; --line: #D5DAE1; --line2: #EDF0F3;
   --bg: #FFFFFF; --soft: #F6F7F9; --blue: #1F5FD6; --blue-bg: #E8EFFC; --red: #B42318; --green: #067647;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 13px; color: var(--ink); background: var(--bg);
@@ -230,7 +230,7 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .pv-pages { flex: 1; overflow: auto; background: #5B6573; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 18px; position: relative; }
 .pv-page { flex: none; }
 .pv-page img { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
-.pv-wait { aspect-ratio: 297 / 210; background: #fff; display: grid; place-items: center; color: #6B7685; }
+.pv-wait { aspect-ratio: 297 / 210; background: #fff; display: grid; place-items: center; color: #5A6575; }
 .pv-cap { color: #E4E7EC; font-size: 12px; text-align: center; margin-top: 6px; }
 @media (max-width: 760px) {
   .pv { inset: 0; border-radius: 0; }
@@ -243,7 +243,7 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .numin { position: relative; display: inline-flex; width: 100%; min-width: 0; }
 .numin > input { width: 100%; min-width: 0; }
 .numin.has-list > input { padding-right: 26px; }
-.numin-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 22px; height: calc(100% - 4px); border: 0; background: transparent; color: #6B7685; cursor: pointer; font-size: 12px; border-radius: 4px; }
+.numin-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 22px; height: calc(100% - 4px); border: 0; background: transparent; color: #5A6575; cursor: pointer; font-size: 12px; border-radius: 4px; }
 .numin-btn:hover { background: #EEF2F7; color: #1B2430; }
 .numin-list { position: absolute; z-index: 40; top: calc(100% + 2px); left: 0; right: 0; min-width: 80px; max-height: 220px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #C3CAD4; border-radius: 6px; box-shadow: 0 8px 20px rgba(16,24,40,.15); }
 .numin-list button { width: 100%; text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 4px; font: inherit; cursor: pointer; }
@@ -322,9 +322,9 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 /* Panels that can be hidden */
 .side-head { display: flex; align-items: center; gap: 6px; }
 .side-head > span { flex: 1; }
-.panel-x { border: 0; background: transparent; color: #6B7685; width: 26px; height: 26px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.panel-x { border: 0; background: transparent; color: #5A6575; width: 26px; height: 26px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .panel-x:hover { background: #EEF2F7; color: #1B2430; }
-.panel-tab { flex: none; width: 20px; border: 0; border-right: 1px solid var(--line); background: #F6F7F9; color: #6B7685; cursor: pointer; font-size: 12px; }
+.panel-tab { flex: none; width: 20px; border: 0; border-right: 1px solid var(--line); background: #F6F7F9; color: #5A6575; cursor: pointer; font-size: 12px; }
 .panel-tab.right-tab { border-right: 0; border-left: 1px solid var(--line); }
 .panel-tab:hover { background: #EEF2F7; color: #1B2430; }
 .overview { display: flex; flex-direction: column; gap: 8px; }

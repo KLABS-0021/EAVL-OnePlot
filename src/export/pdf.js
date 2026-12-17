@@ -102,6 +102,23 @@ async function plotPage(doc, dept, title, data, opts) {
   if (hidden) { doc.setTextColor(...GREY); doc.text(`+ ${hidden} more (see equipment list)`, SIDE.x, y); y += 4.3; }
   if (!legend.length) { doc.setTextColor(...GREY); doc.text('Nothing placed yet.', SIDE.x, y); y += 4.3; }
 
+  // Key to typical: what the labels around each light mean (lighting and combined plots)
+  if ((dept === 'lx' || dept === 'all') && data.fixtures && data.fixtures.some((f) => f.placed) && y < PH - M - 40) {
+    y += 1; doc.setDrawColor(...LINE); doc.line(SIDE.x, y, SIDE.x + SIDE.w, y); y += 5;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GREY); doc.text('KEY TO TYPICAL', SIDE.x, y); y += 4;
+    const cx = SIDE.x + 5;
+    doc.setDrawColor(...INK); doc.setLineWidth(0.3); doc.circle(cx, y + 1.5, 2.2);
+    doc.setFont('courier', 'bold'); doc.setFontSize(6.5); doc.setTextColor(...INK); doc.text('NAME 01', cx, y + 6.5, { align: 'center' });
+    doc.setTextColor(31, 95, 214); doc.text('U1 / 001', cx, y + 9.3, { align: 'center' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...INK);
+    doc.text('Fixture (symbol per type, see legend)', SIDE.x + 14, y + 2.2);
+    doc.text('Name (FID in the DMX patch list)', SIDE.x + 14, y + 6.5);
+    doc.text('DMX universe / start address', SIDE.x + 14, y + 9.3);
+    doc.setTextColor(...GREY);
+    doc.text('CL = centre line · TRIM = height to the truss', SIDE.x, y + 13.5);
+    y += 17;
+  }
+
   // Notes
   const notes = (info.notes || '').trim();
   if (notes && y < 165) {
@@ -214,6 +231,12 @@ export async function buildPdf(input, opts = {}) {
       rows.map((r) => [r.name, r.fid, r.model, r.mode, r.ch, r.addr, r.range, r.pos]),
       { didParseCell: (c) => { if (c.section === 'body' && clash.has(c.row.index)) { c.cell.styles.textColor = [217, 45, 32]; c.cell.styles.fontStyle = 'bold'; } } });
     if (patch.clash.size) note(doc, y, [`Warning: ${patch.clash.size} fixtures clash (shown in red). Check the addresses before the show.`], [217, 45, 32]);
+    // Instrument schedule: the same lights listed by hanging position, for the crew hanging the rig
+    const trimOf = (pos) => { const t = (project.lx.trusses || []).find((z) => z.name === pos); return t && Number(t.trim) ? `${t.trim} m` : pos === 'Floor' ? 'Floor' : '-'; };
+    const byPos = [...rows].sort((a, b) => String(a.pos).localeCompare(String(b.pos)) || a.fid - b.fid);
+    listTable(doc, 'Instrument schedule (by position)', deptColor('lx'), data, opts,
+      ['Position', 'Trim', 'Name', 'FID', 'Model', 'Mode', 'Universe / address'],
+      byPos.map((r) => [r.pos, trimOf(r.pos), r.name, r.fid, r.model, r.mode, r.addr]));
   }
   if (plan.includes('lx-eq')) {
     const y = listTable(doc, 'Lighting equipment list', deptColor('lx'), data, opts,
