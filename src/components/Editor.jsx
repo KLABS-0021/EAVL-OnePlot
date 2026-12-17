@@ -15,6 +15,8 @@ import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '.
 import UtilPanel from './UtilPanel.jsx';
 import PresetsDialog from './PresetsDialog.jsx';
 import { buildRig } from '../model/presets.js';
+import { placeSaved, snapshotRig, guessMount } from '../model/savedPresets.js';
+import SavePresetDialog from './SavePresetDialog.jsx';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { itemType, movesWithStage } from '../model/items.js';
@@ -697,11 +699,14 @@ export default function Editor({ initial, onClose }) {
   // ---------- Light presets ----------
   function applyPreset(preset, { style, seed, mode }) {
     const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
-    const r = buildRig(preset, { venue: project.venue, stageH: Number((project.view3d && project.view3d.stageH) ?? 1), library, style, seed, idBase: newId('rig'), fidStart: mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101 });
+    const fidStart = mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101;
+    const r = preset.saved
+      ? placeSaved(preset.saved, { venue: project.venue, library, idBase: newId('my'), fidStart })   // a team / my preset, fitted to this stage
+      : buildRig(preset, { venue: project.venue, stageH: Number((project.view3d && project.view3d.stageH) ?? 1), library, style, seed, idBase: newId('rig'), fidStart });
     setLx((l) => {
       const sh = { ...emptyShow(), ...(l.show || {}) };
       if (mode === 'add') return { ...l, groups: [...l.groups, ...r.groups], trusses: [...l.trusses, ...r.trusses], placed: { ...l.placed, ...r.placed }, show: { ...sh, on: true, state: { ...sh.state, ...r.state } } };
-      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: { type: 'none', speed: 1, size: 3 }, current: null } };
+      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: r.move || { type: 'none', speed: 1, size: 3 }, current: null } };
     });
     setDialog(null); setSel(null); setMulti([]);
     setPlaying(true);
@@ -871,6 +876,7 @@ export default function Editor({ initial, onClose }) {
               {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
             <button className="btn small" onClick={() => setDialog('presets')}>Light presets</button>
+            <button className="btn small" disabled={!lx.groups.length} title="Save this rig (trusses, lights, focus and colours) to use again" onClick={() => setDialog('savepreset')}>Save as preset</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={lx.showLabels} onChange={() => setLx((l) => ({ ...l, showLabels: !l.showLabels }))} />DMX labels</label>
             <div className="seg mini" role="group" aria-label="Fixture view">
@@ -1023,6 +1029,7 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'library' && <LibraryDialog library={library} update={updateLibrary} onAddToShow={(l) => { groupsApi.add(l); setDialog(null); setDept('lx'); setTab('dept'); }} onClose={() => setDialog(null)} />}
       {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
+      {dialog === 'savepreset' && <SavePresetDialog defaultMount={guessMount(lx.trusses)} lights={lx.groups.reduce((a, g) => a + g.qty, 0)} onSave={(meta) => snapshotRig(lx, project.venue, meta)} onClose={() => setDialog(null)} />}
       {dialog === 'presets' && <PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
       {dialog === 'music' && <MusicDialog project={project} change={change} looks={show.looks || []} onClose={() => setDialog(null)} />}
