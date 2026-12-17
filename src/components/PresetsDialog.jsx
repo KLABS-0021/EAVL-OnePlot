@@ -1,8 +1,9 @@
 // LX → Light presets: pick a rig, choose a style (or Shuffle), check what it needs, then Apply.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PRESETS, STYLES, MOUNTS, mountOf, buildRig } from '../model/presets.js';
 
 export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onApply, onClose }) {
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const [mount, setMount] = useState('flown');
   const [pick, setPick] = useState(PRESETS[3].id);
   const [style, setStyle] = useState('even');

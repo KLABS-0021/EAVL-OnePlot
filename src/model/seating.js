@@ -37,18 +37,26 @@ export function layoutFor(venue) {
   };
 }
 
+const alongEnd = (t) => { const a = ((Number(t.angle) || (t.dir === 'v' ? 90 : 0)) * Math.PI) / 180; return [t.x + Math.cos(a) * t.len, t.y + Math.sin(a) * t.len]; };
+
 function blockers(project, front) {
   const list = [];
   stageParts(project.venue).forEach((p) => {
     if (p.rot) { const b = partBox(p); list.push({ x: b.x - 1, y: b.y - 1, w: b.w + 2, h: b.h + 2 }); return; } // turned stage: keep clear around it
     if (p.type === 'circle') list.push({ x: p.cx - p.r - 1, y: 0, w: p.r * 2 + 2, h: p.cy + p.r + front });
     else if (p.runway) list.push({ x: p.x - 1, y: p.y, w: p.w + 2, h: p.h + 1 });
-    else list.push({ x: p.x - 1, y: 0, w: p.w + 2, h: p.h + front });
+    else list.push({ x: p.x - 1, y: 0, w: p.w + 2, h: p.y + p.h + front }); // from the back wall to in front of the stage
   });
   project.items.forEach((it) => {
     if (!itemType(it.type).blocks) return;
     const b = itemBox(it);
     list.push({ x: it.x - b.w / 2, y: it.y - b.h / 2, w: b.w, h: b.h });
+  });
+  // truss towers, totems and goalpost legs stand on the floor: keep tables clear of their bases
+  ((project.lx && project.lx.trusses) || []).forEach((t) => {
+    const k = t.kind || 'straight';
+    const feet = k === 'tower' ? [[t.x, t.y]] : k === 'goalpost' ? [[t.x, t.y], alongEnd(t)] : [];
+    feet.forEach(([x, y]) => list.push({ x: x - 0.7, y: y - 0.7, w: 1.4, h: 1.4 }));
   });
   return list;
 }

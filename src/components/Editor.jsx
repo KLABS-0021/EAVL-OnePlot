@@ -95,7 +95,7 @@ export default function Editor({ initial, onClose }) {
   const first = useRef(true);
   const lx = project.lx;
 
-  const seating = useMemo(() => seatingFor(project), [project.venue, project.items, project.info.pax, project.tables]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seating = useMemo(() => seatingFor(project), [project.venue, project.items, project.info.pax, project.tables, project.lx.trusses]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixtures = useMemo(() => expandFixtures(lx, library), [lx, library]);
   const patch = useMemo(() => computePatch(fixtures, lx.addr), [fixtures, lx.addr]);
   const snd = project.sound;

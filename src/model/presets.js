@@ -45,7 +45,7 @@ export const PRESETS = [
   { id: 'v_goal', mount: 'vertical', room: 'Ballroom', name: 'Goalpost Gala', note: 'A ground-supported goalpost upstage, washes on totems out front.', specs: [[BEAM350, 8, 'GOALPOST'], [K10, 4, 'GOALPOST'], [PAR, 6, 'TOTEMS']], moves: { [BEAM350]: 'sweep' }, palette: 0 },
   { id: 'v_goal2', mount: 'vertical', room: 'Large hall', name: 'Double Goalpost', note: 'Goalposts upstage and at FOH: a full rig with no ceiling rigging.', specs: [[BEAM350, 8, 'GOALPOST'], [K10, 6, 'GOALPOST'], [PAR, 8, 'GOALPOST_FOH']], moves: { [BEAM350]: 'fan' }, palette: 3 },
   { id: 'v_wall', mount: 'vertical', room: 'Ballroom', name: 'Totem Light Wall', note: 'A row of short totems behind the stage, beams on each.', specs: [[BEAM230, 8, 'TOTEM_ROW'], [K10, 4, 'TOTEMS']], moves: { [BEAM230]: 'fan' }, palette: 2 },
-  { id: 'v_front4', mount: 'vertical', room: 'Ballroom', name: 'Four-Totem Front Light', note: 'Four totems across the stage front for even face light.', specs: [[PAR, 8, 'TOTEMS_FRONT4'], [K10, 4, 'TOTEMS_BACK']], moves: {}, palette: 1 },
+  { id: 'v_front4', mount: 'vertical', room: 'Ballroom', name: 'Four-Totem Front Light', note: 'Two totems each side of the stage (near and far) for even, cross-focused face light.', specs: [[PAR, 8, 'TOTEMS_FRONT4'], [K10, 4, 'TOTEMS_BACK']], moves: {}, palette: 1 },
   { id: 'v_wedding', mount: 'vertical', room: 'Ballroom', name: 'Wedding Totems', note: 'Warm totem wash, uplit walls and beams for the march-in.', specs: [[K10, 4, 'TOTEMS'], [BEAM350, 4, 'TOWERS'], [PAR, 12, 'WALLS']], moves: { [BEAM350]: 'circle' }, palette: 4 },
   { id: 'v_tall', mount: 'vertical', room: 'Large hall', name: 'Tall Towers Reveal', note: 'Two 6 m towers either side for a big product reveal.', specs: [[BEAM350, 8, 'TOWERS_TALL'], [K10, 4, 'TOTEMS'], [DOT, 4, 'TOTEM_ROW']], moves: { [BEAM350]: 'circle' }, palette: 0 },
   { id: 'v_aud', mount: 'vertical', room: 'Ballroom', name: 'Audience Side Totems', note: 'Totems down both sides of the room for the dance floor.', specs: [[BEAM230, 6, 'AUD_TOTEMS'], [K10, 4, 'TOTEMS']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
@@ -119,11 +119,13 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       case 'FOH': { const len = Math.max(4, Math.min(st.w + 2, W - 4)); return [T('FOH', { kind: 'straight', name: 'FOH Truss', len: r1(len), x: r1(cx - len / 2), y: r1(Math.min(L - 2, st.h + 4)), angle: 0, dir: 'h', trim: 6.5 })]; }
       case 'TOWERS': return [T('TL', { kind: 'tower', name: 'Tower SR', len: 0.3, x: r1(Math.max(1, st.x - 1)), y: r1(y0 + st.d * 0.6), trim: 4 }), T('TR', { kind: 'tower', name: 'Tower SL', len: 0.3, x: r1(Math.min(W - 1, st.x + st.w + 1)), y: r1(y0 + st.d * 0.6), trim: 4 })];
       // totems out front (front light), at the stage corners, 3 m into the audience
-      case 'TOTEMS': return [T('FTL', { kind: 'tower', name: 'Totem FOH SR', len: 0.3, x: r1(Math.max(0.6, st.x - 1)), y: r1(Math.min(L - 1, st.h + 3)), trim: 4 }), T('FTR', { kind: 'tower', name: 'Totem FOH SL', len: 0.3, x: r1(Math.min(W - 0.6, st.x + st.w + 1)), y: r1(Math.min(L - 1, st.h + 3)), trim: 4 })];
+      // front totems: just outside the stage corners and a little downstage, so they light the stage
+      // from about 45° to each side (cross-focused) without standing among the guests' tables
+      case 'TOTEMS': return [T('FTL', { kind: 'tower', name: 'Totem FOH SR', len: 0.3, x: r1(Math.max(0.6, st.x - 1.2)), y: r1(Math.min(L - 1, st.h + 1.8)), trim: 4 }), T('FTR', { kind: 'tower', name: 'Totem FOH SL', len: 0.3, x: r1(Math.min(W - 0.6, st.x + st.w + 1.2)), y: r1(Math.min(L - 1, st.h + 1.8)), trim: 4 })];
       // totems just outside the upstage corners (back light)
       case 'TOTEMS_BACK': return [T('BTL', { kind: 'tower', name: 'Totem US SR', len: 0.3, x: r1(Math.max(0.6, st.x - 0.6)), y: r1(y0 + 0.6), trim: 3.5 }), T('BTR', { kind: 'tower', name: 'Totem US SL', len: 0.3, x: r1(Math.min(W - 0.6, st.x + st.w + 0.6)), y: r1(y0 + 0.6), trim: 3.5 })];
       // ladders: two each side of the stage, lights stacked up them
-      case 'LADDERS': return [0.3, 0.75].flatMap((f, k) => [T('LDL' + k, { kind: 'tower', name: `Ladder SR ${k + 1}`, len: 0.3, x: r1(Math.max(0.6, st.x - 0.8)), y: r1(y0 + st.d * f), trim: 5 }), T('LDR' + k, { kind: 'tower', name: `Ladder SL ${k + 1}`, len: 0.3, x: r1(Math.min(W - 0.6, st.x + st.w + 0.8)), y: r1(y0 + st.d * f), trim: 5 })]);
+      case 'LADDERS': return [0.3, 0.75].flatMap((f, k) => [T('LDL' + k, { kind: 'tower', name: `Ladder SR ${k + 1}`, len: 0.3, x: r1(Math.max(0.6, st.x - 0.8)), y: r1(y0 + st.d * f), trim: 5, side: true }), T('LDR' + k, { kind: 'tower', name: `Ladder SL ${k + 1}`, len: 0.3, x: r1(Math.min(W - 0.6, st.x + st.w + 0.8)), y: r1(y0 + st.d * f), trim: 5, side: true })]);
       // booms: three each side in the wings, on the stage
       case 'BOOMS': return [0.25, 0.5, 0.75].flatMap((f, k) => [T('BML' + k, { kind: 'tower', name: `Boom SR ${k + 1}`, len: 0.3, x: r1(st.x + 0.4), y: r1(y0 + st.d * f), trim: r1(stageH + 2.4), boom: true }), T('BMR' + k, { kind: 'tower', name: `Boom SL ${k + 1}`, len: 0.3, x: r1(st.x + st.w - 0.4), y: r1(y0 + st.d * f), trim: r1(stageH + 2.4), boom: true })]);
       case 'CIRCLE': { const d = r1(Math.max(4, Math.min(10, st.w * 0.6))); const cy = Math.max(d / 2 + 0.5, y0 + (venue.stage && venue.stage.shape === 'round' ? st.w / 2 : st.d / 2 + 0.5)); return [T('CIRCLE', { kind: 'circle', name: 'Circle Truss', len: d, x: r1(cx), y: r1(cy), trim: 6.5 })]; }
@@ -156,7 +158,11 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
         const k = Math.max(4, Math.min(8, Math.round(st.w / 2))), gap = (st.w - 1) / (k - 1);
         return Array.from({ length: k }, (_, i) => T('TR' + i, { kind: 'tower', name: `Totem US ${i + 1}`, len: 0.3, x: r1(st.x + 0.5 + gap * i), y: r1(Math.max(0.4, y0 + 0.4)), trim: 3 }));
       }
-      case 'TOTEMS_FRONT4': { const xs = [st.x - 1, st.x + st.w * 0.3, st.x + st.w * 0.7, st.x + st.w + 1]; return xs.map((x, i) => T('TF' + i, { kind: 'tower', name: `Totem front ${i + 1}`, len: 0.3, x: r1(Math.max(0.6, Math.min(W - 0.6, x))), y: r1(Math.min(L - 1, st.h + 2.5)), trim: 3.5 })); }
+      // four front totems: two each side of the stage (near and far), never in front of the stage where they block the view
+      case 'TOTEMS_FRONT4': {
+        const pts = [[st.x - 1.2, st.h + 1.5, 'FOH SR 1'], [st.x - 1.2, st.h + 4.5, 'FOH SR 2'], [st.x + st.w + 1.2, st.h + 1.5, 'FOH SL 1'], [st.x + st.w + 1.2, st.h + 4.5, 'FOH SL 2']];
+        return pts.map(([x, y, n], i) => T('TF' + i, { kind: 'tower', name: `Totem ${n}`, len: 0.3, x: r1(Math.max(0.6, Math.min(W - 0.6, x))), y: r1(Math.min(L - 1, y)), trim: 4 }));
+      }
       case 'AUD_TOTEMS': { // totems down both sides of the audience
         const rows = 3; const out = [];
         for (let i = 0; i < rows; i++) { const y = r1(Math.min(L - 1.5, st.h + 3 + ((L - st.h - 5) * i) / Math.max(1, rows - 1))); out.push(T('ATL' + i, { kind: 'tower', name: `Side totem SR ${i + 1}`, len: 0.3, x: 1.2, y, trim: 3, aud: true }), T('ATR' + i, { kind: 'tower', name: `Side totem SL ${i + 1}`, len: 0.3, x: r1(W - 1.2), y, trim: 3, aud: true })); }
@@ -241,6 +247,14 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     }
   });
 
+  // where each kind of light should point (front light, side light, back light — see the lighting design notes)
+  const EFFECT = new Set([BEAM350, BEAM230]), BAR = new Set([DOT, PIX]);
+  const AREAS = st.w >= 9 ? [cx - st.w / 3, cx, cx + st.w / 3] : [cx - st.w / 4, cx + st.w / 4]; // SR, CS, SL acting areas
+  const DS_Y = r1(Math.max(y0 + 0.8, st.h - Math.min(1.5, st.d * 0.3)));                      // where speakers and performers stand
+  const posOrder = {};
+  Object.entries(placed).forEach(([k2, q]) => { (posOrder[q.pos] = posOrder[q.pos] || []).push(k2); });
+  Object.values(posOrder).forEach((list) => list.sort((a, b) => placed[a].x - placed[b].x || (placed[b].h || 0) - (placed[a].h || 0)));
+
   // colours and movement (the demo look)
   const state = {};
   groups.forEach((g, k) => {
@@ -251,13 +265,22 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       if (!p) continue;
       let ax = p.x, aimY = p.pos === 'Floor' ? p.y : Math.min(L - 1, Math.max(p.y + 4, st.h + 3));
       const tr = Object.values(trusses).find((z) => z.name === p.pos);
+      const wash = !EFFECT.has(g.lib) && !BAR.has(g.lib);       // washes / PARs light people; beams make the show
+      const mates = posOrder[p.pos] || [key], j = Math.max(0, mates.indexOf(key)), n = mates.length;
+      const sideOf = p.x < cx ? -1 : 1;                           // -1 = stage right side, +1 = stage left side
+      const crossX = (k2) => AREAS[(sideOf < 0 ? AREAS.length - 1 - (k2 % AREAS.length) : k2 % AREAS.length)]; // far side first
       if (p._aim) { ax = p._aim.x ?? ax; aimY = p._aim.y ?? p.y; delete p._aim; } // set by the floor positions
-      else if (tr && tr.aud) { ax = r1(cx); aimY = r1(st.h + (L - st.h) * 0.4); } // audience totems light the dance floor
-      else if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: light the stage under it
-      else if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx); aimY = p.y; }                     // booms light across the stage
-      else if (tr && tr.kind === 'tower' && p.y > st.h) { ax = r1(cx); aimY = r1(y0 + st.d * 0.5); } // front totems light the stage
-      else if (tr && tr.kind === 'tower') { ax = r1(cx); aimY = r1(Math.min(L - 1, st.h + 1)); }  // back light / ladders
+      else if (tr && tr.aud) { ax = r1(cx + (j - (n - 1) / 2) * 1.2); aimY = r1(st.h + (L - st.h) * 0.4); } // audience totems: the dance floor
+      else if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: the stage under it
+      else if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx - sideOf * st.w * 0.15); aimY = p.y; } // booms: across the stage, at their own depth
+      else if (tr && tr.kind === 'tower' && wash && p.y > st.h) { ax = r1(crossX(j)); aimY = DS_Y; }          // front totems: cross-focused front light
+      else if (tr && tr.kind === 'tower' && wash && tr.side) { ax = r1(crossX(j)); aimY = p.y; }               // ladders: side light across the stage
+      else if (tr && tr.kind === 'tower' && wash) { ax = r1(crossX(j)); aimY = DS_Y; }                         // upstage totems / towers: back light onto the performers
+      else if (tr && tr.kind === 'tower') { const f = n > 1 ? j / (n - 1) : 0.5; ax = r1(p.x + (cx - p.x) * (0.2 + 0.9 * f)); aimY = r1(Math.min(L - 1, st.h + 1.5 + 4 * f)); } // beams on towers fan out over the stage and room
+      else if (tr && wash && p.y > st.h) { ax = r1(Math.max(st.x + 0.5, Math.min(st.x + st.w - 0.5, cx + (p.x - cx) * 0.8))); aimY = DS_Y; } // FOH truss / goalpost: front light back onto the stage
+      else if (tr && wash) { ax = r1(Math.max(st.x + 0.5, Math.min(st.x + st.w - 0.5, p.x))); aimY = r1(st.h - Math.min(1.2, st.d * 0.25)); } // over the stage: wash / back light on the stage
       else if (p.pos === 'Floor' && p.y < st.h && p.h) aimY = Math.min(L - 1, st.h + 5);          // upstage floor lights point out
+      else if (tr && !wash) ax = r1(p.x + (cx - p.x) * 0.3);                                        // beams on side / audience trusses lean in toward the middle
       state[key] = { color, intensity: 100, ax, ay: r1(aimY), ...(mvType ? { move: { type: mvType, speed: 0.8 + (k % 3) * 0.3, size: 3 } } : {}) };
     }
   });
