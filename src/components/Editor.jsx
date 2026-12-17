@@ -24,6 +24,8 @@ import { itemType, movesWithStage } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
+import CommandBar from './CommandBar.jsx';
+import LooksBar from './LooksBar.jsx';
 import View3D from './View3D.jsx';
 import View3DPanel from './View3DPanel.jsx';
 import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
@@ -51,6 +53,8 @@ import Logo from './Logo.jsx';
 const r1 = (n) => Math.round(n * 10) / 10;
 
 // A darker shade of a department colour for text, so it reads clearly on light backgrounds (WCAG AA contrast)
+// older tablets (like an iPad Mini 4) get solid panels instead of live blur, so the 3D stays smooth
+const LOW_END = typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 4) <= 2;
 const darkText = (hex) => { const n = parseInt(String(hex).slice(1), 16); if (Number.isNaN(n)) return hex; const f = 0.62; const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f)); return `rgb(${c.join(',')})`; };
 
 export default function Editor({ initial, onClose }) {
@@ -62,9 +66,11 @@ export default function Editor({ initial, onClose }) {
   const [dept, setDept] = useState('all');
   const [tab, setTab] = useState('dept'); // kept for older calls; the left panel always shows the department
   const [venueOpen, setVenueOpen] = useState(false);
-  const [view, setView] = useState('2d');        // '2d' plan or '3d' model
-  const [has3d, setHas3d] = useState(false);     // 3D stays loaded after the first time, so switching is instant
-  const [cmd3d, setCmd3d] = useState(null);
+  const [view, setView] = useState('3d');        // Lab: the venue (3D) is always the starting view; 'Plan' is the flat 2D
+  const [has3d, setHas3d] = useState(true);
+  const [presenting, setPresenting] = useState(false); // full-screen show for clients: no menus
+  const cmdRef = useRef(null);     // 3D stays loaded after the first time, so switching is instant
+  const [cmd3d, setCmd3d] = useState({ type: 'fit', instant: true, open: true, n: 1 });
   const [walk3d, setWalk3d] = useState(false);
   const [appDialog, setAppDialog] = useState(null); // settings / shortcuts / about (from the OnePlot menu)
   const [zoomSignal, setZoomSignal] = useState(null);
@@ -681,6 +687,8 @@ export default function Editor({ initial, onClose }) {
       case 'save': return (saveProjectFile(), go());
       case 'export': setPlacing(null); setDialog('export'); return go();
       case 'help': setAppDialog('shortcuts'); return go();
+      case 'command': if (busy) return false; cmdRef.current?.focus(); return go();
+      case 'present': if (busy) return false; (presenting ? setPresenting(false) : enterPresent()); return go();
       default: break;
     }
     if (busy || walking) return false;
@@ -787,7 +795,7 @@ export default function Editor({ initial, onClose }) {
       }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
-      else if (e.key === 'Escape' && !dialog) { setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
+      else if (e.key === 'Escape' && !dialog) { if (presenting) setPresenting(false); setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -846,14 +854,64 @@ export default function Editor({ initial, onClose }) {
   const selTruss = sel?.kind === 'truss' ? lx.trusses.find((t) => t.id === sel.id) : null;
   const unplaced = fixtures.filter((f) => !f.placed).length;
 
+  // placing items and drawing cables happen on the flat plan, so Lab switches to Plan for them
+  useEffect(() => { if ((placing || cableDraft || traceDraft) && view === '3d') show3d(false); }, [placing, cableDraft, traceDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---------- OnePlot Lab: present mode, command bar, layout ----------
+  function enterPresent() {
+    setPresenting(true); setMenu(null); setAddrEdit(null);
+    if (view !== '3d') show3d(true);
+    if (!show.on && fixtures.length) slApi.toggle();
+    if (dept !== 'lx' && dept !== 'all') switchDept('all');
+  }
+  const inDept = (id, fn) => () => { if (id === 'venue') openVenue(); else if (dept !== id || venueOpen) switchDept(id); fn && fn(); };
+  const commands = [
+    { id: 'go-venue', label: 'Venue: room, stage and seating', group: 'Go to', keywords: 'room stage seating', run: openVenue },
+    ...DEPARTMENTS.map((x) => ({ id: 'go-' + x.id, label: x.label, group: 'Go to', keywords: { all: 'overview everything', lx: 'lighting lights', sound: 'sx sound audio speakers', led: 'led video screens', util: 'utilities power cable' }[x.id], run: () => switchDept(x.id) })),
+    { id: 'plan', label: 'Plan (flat 2D drawing)', group: 'View', keywords: '2d plan drawing', run: () => show3d(false), top: view === '3d' },
+    { id: 'venue3d', label: 'Venue (3D)', group: 'View', keywords: '3d venue model', run: () => show3d(true), top: view !== '3d' },
+    { id: 'present', label: 'Present the show (full screen)', group: 'View', keywords: 'present client boss show demo fullscreen', run: enterPresent, top: true },
+    { id: 'fit', label: 'Fit to screen', group: 'View', keywords: 'zoom fit whole room', run: () => (view === '3d' ? setCmd3d({ type: 'fit', n: Date.now() }) : setFitSignal((n) => n + 1)) },
+    { id: 'presets', label: 'Light presets', group: 'LX', keywords: 'rig preset lights truss', run: inDept('lx', () => setDialog('presets')), top: true },
+    { id: 'savepreset', label: 'Save this rig as a preset', group: 'LX', keywords: 'save preset team', disabled: !lx.groups.length, run: inDept('lx', () => setDialog('savepreset')) },
+    { id: 'library', label: 'Fixture library', group: 'LX', keywords: 'fixtures lights library add', run: inDept('lx', () => setDialog('library')) },
+    { id: 'patch', label: 'DMX patch', group: 'LX', keywords: 'dmx address universe patch', run: inDept('lx', () => setDialog('patch')), top: true },
+    { id: 'showlight', label: show.on ? 'Turn SHOW LIGHT off' : 'Turn SHOW LIGHT on', group: 'LX', keywords: 'show light beams on off', run: inDept('lx', slApi.toggle), top: true },
+    ...TRUSS_KINDS.map(([id, label]) => ({ id: 'truss-' + id, label: 'Add truss: ' + label, group: 'LX', keywords: 'add truss', run: inDept('lx', () => lxApi.addTruss(id)) })),
+    ...LOOK_PALETTES.map((pl) => ({ id: 'pal-' + pl.id, label: 'Make looks: ' + pl.name, group: 'LX', keywords: 'designed looks colour color palette', disabled: !fixtures.length, run: inDept('lx', () => { if (!show.on) slApi.toggle(); slApi.designLooks(pl.id); }) })),
+    ...(show.looks || []).map((l) => ({ id: 'look-' + l.id, label: 'Look: ' + l.name, group: 'Looks', keywords: 'look cue recall', run: () => { if (!show.on) slApi.toggle(); slApi.recallLook(l.id); } })),
+    { id: 'sndlib', label: 'Speaker library', group: 'SX', keywords: 'speaker sound library', run: inDept('sound', () => setDialog('sndlib')) },
+    { id: 'music', label: 'Music for the show', group: 'SX', keywords: 'music song audio', run: inDept('sound', () => setDialog('music')) },
+    { id: 'coverage', label: snd.showCoverage ? 'Hide sound coverage' : 'Show sound coverage', group: 'SX', keywords: 'coverage spl loud', run: inDept('sound', () => setSnd((sd) => ({ ...sd, showCoverage: !sd.showCoverage }))) },
+    { id: 'ledlib', label: 'LED panel library', group: 'LED/Vid', keywords: 'led panel library', run: inDept('led', () => setDialog('ledlib')) },
+    { id: 'addwall', label: 'Add an LED wall', group: 'LED/Vid', keywords: 'add led wall screen', disabled: !ledLib.length, run: inDept('led', () => ledApi.addWall()) },
+    { id: 'testpattern', label: project.led.testPattern ? 'Hide LED test pattern' : 'Show LED test pattern', group: 'LED/Vid', keywords: 'test pattern resolution', run: inDept('led', ledApi.toggleTest) },
+    { id: 'ledfront', label: 'LED front view', group: 'LED/Vid', keywords: 'front view led', run: inDept('led', () => setDialog('ledpreview')) },
+    { id: 'cable', label: 'Draw a cable run', group: 'Utilities', keywords: 'cable power dmx run', run: inDept('util', startCable) },
+    { id: 'export', label: 'Export (PDF / PNG)', group: 'Files', keywords: 'export pdf print png', run: () => { setPlacing(null); setDialog('export'); }, top: true },
+    { id: 'savefile', label: 'Save the project as a file', group: 'Files', keywords: 'save file download share', run: saveProjectFile },
+    { id: 'undo', label: 'Undo', group: 'Edit', keywords: 'undo back', disabled: !canUndo, run: undo },
+    { id: 'redo', label: 'Redo', group: 'Edit', keywords: 'redo', disabled: !canRedo, run: redo },
+    { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Help', keywords: 'keys help shortcuts', run: () => setAppDialog('shortcuts') },
+    { id: 'projects', label: 'Back to projects', group: 'Files', keywords: 'projects home close', run: onClose },
+  ];
+  const looksOn = show.on && (show.looks || []).length > 0 && (presenting || (view === '3d' && (dept === 'lx' || dept === 'all')));
+  const labVars = {
+    '--safe-left': presenting ? '0px' : (panels.left ? '420px' : '96px'),
+    '--safe-right': presenting ? '0px' : (panels.right ? '328px' : '16px'),
+    '--safe-bottom': presenting ? (looksOn ? '104px' : '0px') : (looksOn ? '120px' : '56px'),
+  };
+
   return (
-    <div className="editor">
+    <div className={'editor lab' + (LOW_END ? ' lab-solid' : '') + (presenting ? ' presenting' : '') + (view === '3d' ? ' in3d' : ' inplan')} style={labVars}>
+      {presenting && <button className="lab-exit glass" onClick={() => setPresenting(false)}>✕ Exit present <kbd>Esc</kbd></button>}
       <header className="topbar">
-        <Logo dialog={appDialog} setDialog={setAppDialog} />
-        <button className="btn ghost" onClick={onClose}>← Projects</button>
-        <div className="title">{project.info.event}<span className="muted"> · {project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
-        <div className="grow" />
-        <div className="seg dept-seg" role="tablist" aria-label="Department">
+        <div className="lab-brand glass">
+          <Logo dialog={appDialog} setDialog={setAppDialog} />
+          <button className="btn ghost" onClick={onClose} aria-label="Back to projects">←</button>
+          <div className="title">{project.info.event}<span className="muted">{project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
+        </div>
+        <CommandBar ref={cmdRef} actions={commands} />
+        <div className="seg dept-seg glass" role="tablist" aria-label="Department">
           <button role="tab" aria-selected={venueOpen} className={venueOpen ? 'on' : ''} onClick={openVenue} title="Room, stage, seating and building items (V)">Venue</button>
           {DEPARTMENTS.map((x) => (
             <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)}>
@@ -861,19 +919,23 @@ export default function Editor({ initial, onClose }) {
             </button>
           ))}
         </div>
-        <div className="seg view-seg" role="tablist" aria-label="2D or 3D">
-          <button role="tab" aria-selected={view === '2d'} className={view === '2d' ? 'on' : ''} onClick={() => show3d(false)}>2D</button>
-          <button role="tab" aria-selected={view === '3d'} className={view === '3d' ? 'on' : ''} onClick={() => show3d(true)}>3D</button>
+        <div className="lab-right">
+          <div className="seg view-seg glass" role="tablist" aria-label="Plan, venue or present">
+            <button role="tab" aria-selected={view === '2d'} className={view === '2d' ? 'on' : ''} onClick={() => show3d(false)} title="Flat 2D plan (T)">Plan</button>
+            <button role="tab" aria-selected={view === '3d'} className={view === '3d' ? 'on' : ''} onClick={() => show3d(true)} title="3D venue (T)">Venue</button>
+            <button role="tab" aria-selected={false} onClick={enterPresent} title="Full-screen show for clients (P)">Present</button>
+          </div>
+          <div className="lab-actions glass">
+            <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+            <button className="btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+            <span className={'lab-saved ' + (saved === 'Saved' ? 'ok' : 'muted')}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
+            <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
+          </div>
         </div>
-        <div className="grow" />
-        <span className={saved === 'Saved' ? 'ok' : 'muted'}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
-        <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
-        <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
-        <button className="btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
       </header>
 
-      <div className="toolbar" style={{ borderColor: d.color, background: dept === 'all' ? '#F6F7F9' : d.color + '0F' }}>
-        <b style={{ color: darkText(d.color) }}>{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
+      <div className="toolbar glass" style={{ '--dept': d.color }}>
+        <b className="lab-dept-name">{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
         {dept === 'all' && !venueOpen && (musicShow.on
           ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
           : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
@@ -944,21 +1006,20 @@ export default function Editor({ initial, onClose }) {
       </div>
 
       <div className="body">
-        {panels.left ? <aside className="left">
+        {panels.left ? <aside className="left glass">
           <div className="panel-title side-head">
-            <span>{venueOpen ? 'Venue' : view === '3d' ? (dept === 'lx' && show.on ? 'SHOW LIGHT' : '3D view') : dept === 'all' ? 'Overview' : d.label}</span>
+            <span>{venueOpen ? 'Venue' : dept === 'lx' && show.on ? 'SHOW LIGHT' : dept === 'all' ? 'Overview' : d.label}</span>
             {venueOpen && <button className="btn small ghost" onClick={() => setVenueOpen(false)} aria-label="Close venue settings">Done</button>}
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
-          {view === '3d' && !venueOpen && !(dept === 'lx' && show.on) && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
-          {view !== '3d' && deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
-          {view === '3d' && !venueOpen && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
-          {view !== '3d' && deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
-          {view !== '3d' && deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
-          {view !== '3d' && deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
+          {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
+          {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
+          {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
+          {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
-          {view !== '3d' && !venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
-          {view !== '3d' && !venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
+          {view === '3d' && venueOpen && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
+          {!venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
+          {!venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
         <main className="center">
@@ -1015,13 +1076,14 @@ export default function Editor({ initial, onClose }) {
           })()}
         </main>
 
-        {panels.right ? <aside className="right">
+        {panels.right ? <aside className="right glass">
           <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
           {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} ledVideo={ledVideo} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
         </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
-      <footer className="status">
+      {looksOn && <LooksBar looks={show.looks} current={show.current} onRecall={slApi.recallLook} lookPlay={lookPlay} setLookPlay={setLookPlay} presenting={presenting} />}
+      <footer className="status glass">
         <span>X {cursor ? cursor.x.toFixed(2) : '—'} m</span>
         <span>Y {cursor ? cursor.y.toFixed(2) : '—'} m</span>
         <span>Grid 1 m</span>

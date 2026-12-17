@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 
-export const APP_VERSION = '0.9.5 beta';
+export const APP_VERSION = '0.9.5 Lab 1';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);
@@ -138,7 +138,7 @@ function AboutDialog({ onClose }) {
   return (
     <Shell title="About OnePlot" onClose={onClose}>
       <div className="about">
-        <div className="about-logo"><OnePlotMark size={44} /><div><b>OnePlot</b><span>One venue plot for lighting, sound and LED</span></div></div>
+        <div className="about-logo"><OnePlotMark size={44} /><div><b>OnePlot Lab</b><span>One venue plot for lighting, sound and LED</span></div></div>
         <dl>
           <dt>Version</dt><dd>{APP_VERSION}</dd>
           <dt>Produced by</dt><dd>Kirox</dd>

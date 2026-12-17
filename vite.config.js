@@ -10,8 +10,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'OnePlot',
-        short_name: 'OnePlot',
+        name: 'OnePlot Lab',
+        short_name: 'OnePlot Lab',
         description: 'One venue plot for lighting, sound and LED.',
         theme_color: '#1F5FD6',
         background_color: '#FFFFFF',

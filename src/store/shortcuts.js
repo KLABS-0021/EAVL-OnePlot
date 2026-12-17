@@ -14,7 +14,7 @@ export const ACTIONS = [
   ['Groups & grid', [['group', 'Group', ['Ctrl+G']], ['ungroup', 'Ungroup', ['Ctrl+Shift+G']], ['grid', 'Grid on / off', ['G']]]],
   ['View', [['fit', 'Fit the room to the screen', ['0']], ['zoomIn', 'Zoom in (2D)', ['+', '=']], ['zoomOut', 'Zoom out (2D)', ['-']], ['focus', 'Focus on the selected item (3D)', ['F']]]],
   ['3D tools', [['toolMove', 'Move', ['M']], ['toolRotate', 'Rotate', ['R']], ['toolHeight', 'Height', ['H']], ['toolScale', 'Scale', ['S']]]],
-  ['Files', [['save', 'Save the project as a file', ['Ctrl+S']], ['export', 'Export (PDF / PNG)', ['Ctrl+P']], ['help', 'Keyboard shortcuts list', ['?']]]],
+  ['Files', [['command', 'Command bar', ['Ctrl+K']], ['present', 'Present (full-screen show)', ['P']], ['save', 'Save the project as a file', ['Ctrl+S']], ['export', 'Export (PDF / PNG)', ['Ctrl+P']], ['help', 'Keyboard shortcuts list', ['?']]]],
 ];
 
 // Shortcuts that are part of how things work and can't be changed (shown in the list for reference)

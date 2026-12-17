@@ -171,8 +171,11 @@ export function buildRoom(g, project, s) {
       case 'drape': { // black drape with folds, any width / height, turned in 90° steps
         const H = Math.max(0.5, hgt || 3), len = it.w;
         o = new THREE.Group();
-        const cloth = new THREE.Mesh(new THREE.PlaneGeometry(len, H), mat(s.drapeColor)); cloth.position.y = H / 2; o.add(cloth);
-        for (let x = -len / 2 + 0.25; x < len / 2; x += 0.5) { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.04, H), mat('#0A0A0C')); f.position.set(x, H / 2, 0.01); o.add(f); }
+        // real pleats: the cloth waves in and out, so stage light shows the folds
+        const cg = new THREE.PlaneGeometry(len, H, Math.min(600, Math.ceil(len * 18)), 1);
+        const cp = cg.attributes.position; for (let i = 0; i < cp.count; i++) cp.setZ(i, Math.sin(cp.getX(i) * 7.5) * 0.06);
+        cg.computeVertexNormals();
+        const cloth = new THREE.Mesh(cg, mat(s.drapeColor, { side: THREE.DoubleSide })); cloth.position.y = H / 2; o.add(cloth);
         const pipe = cyl(0.025, 0.025, len, '#9AA1AB', 8); pipe.rotation.z = Math.PI / 2; pipe.position.y = H; o.add(pipe);
         o.position.set(it.x, 0, it.y);
         o = compact(o);
@@ -323,6 +326,34 @@ export function buildSeating(g, project, seating, s, separate = new Set()) {
 
 // ---------- Lighting: trusses and fixtures ----------
 const BODY_COLOR = '#1E2026';
+const ROD = new THREE.CylinderGeometry(0.012, 0.012, 1, 6, 1, true); ROD.userData.shared = true;
+let beeTex = null;
+function beeEyeTexture() { // the many small lenses of a bee-eye wash
+  if (beeTex) return beeTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#16181D'; x.fillRect(0, 0, 128, 128);
+  for (let r = 0; r < 4; r++) for (let k = 0, n = r ? r * 6 : 1; k < n; k++) {
+    const an = (k / n) * Math.PI * 2, cx = 64 + Math.cos(an) * r * 17, cy = 64 + Math.sin(an) * r * 17;
+    const gr = x.createRadialGradient(cx, cy, 0, cx, cy, 9); gr.addColorStop(0, '#FFFFFF'); gr.addColorStop(0.55, '#AEB7C4'); gr.addColorStop(1, '#16181D');
+    x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, 8, 0, Math.PI * 2); x.fill();
+  }
+  beeTex = new THREE.CanvasTexture(c); beeTex.colorSpace = THREE.SRGBColorSpace;
+  return beeTex;
+}
+const lensMats = {};
+function lensMat(kind) {
+  if (!lensMats[kind]) {
+    lensMats[kind] = kind === 'bee' ? new THREE.MeshBasicMaterial({ map: beeEyeTexture(), color: '#D5DBE5' }) : new THREE.MeshLambertMaterial({ color: '#C9D2DE', emissive: '#5A6475', emissiveIntensity: 0.5 });
+    lensMats[kind].userData.shared = true;
+  }
+  return lensMats[kind];
+}
+const LENS_GEO = {};
+const lensGeo = (r) => LENS_GEO[r] || (LENS_GEO[r] = Object.assign(new THREE.CircleGeometry(r, 24), { userData: { shared: true } }));
+/**
+ * One light. Moving heads have a base, a yoke that pans and a head that tilts; other lights hang in a bracket
+ * and turn their can. Heads and cans point at the light's aim point (`target`, in the room) after `aimFixture`.
+ */
 function fixtureModel(f) {
   const o = new THREE.Group();
   const type = f.type || '';
@@ -331,27 +362,64 @@ function fixtureModel(f) {
     const len = (f.lib && f.lib.optics && f.lib.optics.length) || 1;
     const bar = box(len, 0.12, 0.14, BODY_COLOR); bar.position.y = -0.18; o.add(bar);
     const cells = (f.lib && f.lib.optics && f.lib.optics.cells) || (f.lib && f.lib.optics && f.lib.optics.style === 'strip' ? 0 : 12);
-    if (cells) for (let i = 0; i < cells; i++) { const c = box(len / cells - 0.02, 0.02, 0.1, accent); c.position.set(-len / 2 + (len / cells) * (i + 0.5), -0.25, 0); o.add(c); }
+    if (cells) for (let i = 0; i < cells; i++) { const c = box(len / cells - 0.02, 0.02, 0.1, '#C9D2DE', { emissive: '#5A6475', emissiveIntensity: 0.5 }); c.position.set(-len / 2 + (len / cells) * (i + 0.5), -0.25, 0); o.add(c); }
     else { const fr = box(len - 0.04, 0.02, 0.1, '#EDEFF2'); fr.position.y = -0.25; o.add(fr); }
     const base = box(len * 0.8, 0.08, 0.2, BODY_COLOR); base.position.y = -0.05; o.add(base);
     return o;
   }
+  const pivot = new THREE.Group(); // turns toward the aim point
   if (type.startsWith('Moving Head')) {
+    const wash = type === 'Moving Head Wash';
     const base = box(0.36, 0.14, 0.28, BODY_COLOR); base.position.y = -0.07; o.add(base);
-    [-0.15, 0.15].forEach((x) => { const arm = box(0.05, 0.3, 0.14, BODY_COLOR); arm.position.set(x, -0.28, 0); o.add(arm); });
-    const head = cyl(0.13, 0.11, 0.34, BODY_COLOR, 16); head.position.y = -0.48; o.add(head);
-    const lens = cyl(0.11, 0.11, 0.02, accent, 16, { emissive: accent, emissiveIntensity: 0.6 }); lens.position.y = -0.66; o.add(lens);
-    return o;
+    const yoke = new THREE.Group(); yoke.position.y = -0.14; o.add(yoke);
+    const top = box(0.36, 0.04, 0.12, BODY_COLOR); top.position.y = -0.02; yoke.add(top);
+    [-0.17, 0.17].forEach((x) => { const arm = box(0.045, 0.32, 0.12, BODY_COLOR); arm.position.set(x, -0.18, 0); yoke.add(arm); });
+    pivot.position.y = -0.3; yoke.add(pivot);
+    const hg = geo(wash ? 'mhw' : 'mhb', () => { const gg = new THREE.CylinderGeometry(wash ? 0.16 : 0.115, wash ? 0.14 : 0.095, wash ? 0.24 : 0.34, 20); gg.rotateX(Math.PI / 2); return gg; });
+    pivot.add(new THREE.Mesh(hg, mat(BODY_COLOR)));
+    const lens = new THREE.Mesh(lensGeo(wash ? 0.145 : 0.075), lensMat(wash ? 'bee' : 'glass')); lens.position.z = (wash ? 0.12 : 0.17) + 0.003; pivot.add(lens);
+    o.userData.yoke = yoke;
+  } else {
+    const bracket = box(0.04, 0.22, 0.3, BODY_COLOR); bracket.position.y = -0.11; o.add(bracket);
+    pivot.position.y = -0.22; o.add(pivot);
+    const cg = geo('par', () => { const gg = new THREE.CylinderGeometry(0.13, 0.11, 0.3, 18); gg.rotateX(Math.PI / 2); return gg; });
+    pivot.add(new THREE.Mesh(cg, mat(BODY_COLOR)));
+    const lens = new THREE.Mesh(lensGeo(0.115), lensMat(type === 'Profile' || type === 'Followspot' ? 'glass' : 'bee')); lens.position.z = 0.153; pivot.add(lens);
+    void accent;
   }
-  const can = cyl(0.12, 0.14, 0.3, BODY_COLOR, 14); can.position.y = -0.2; o.add(can);
-  const lens = cyl(0.11, 0.11, 0.02, accent, 14, { emissive: accent, emissiveIntensity: 0.6 }); lens.position.y = -0.36; o.add(lens);
+  o.userData.pivot = pivot;
   return o;
+}
+/** Point a light's yoke (pan) and head (tilt) at a spot in the room. */
+function aimFixture(m, target) {
+  const { yoke, pivot } = m.userData;
+  if (!pivot) return;
+  m.updateMatrixWorld(true);
+  if (yoke) {
+    const lt = m.worldToLocal(target.clone());
+    yoke.rotation.y = Math.atan2(lt.x, lt.z);
+    m.updateMatrixWorld(true);
+  }
+  pivot.lookAt(target);
 }
 
 export function buildLx(g, project, fixtures, s) {
   disposeGroup(g);
   const lx = project.lx;
   const metal = { metalness: 0.6, roughness: 0.35 };
+  // the truss bracing as thin tubes (pairs of points), like real aluminium truss
+  const rods = (pts) => {
+    const out = [];
+    for (let i = 0; i + 1 < pts.length; i += 2) {
+      const a = pts[i], b = pts[i + 1], d = b.clone().sub(a), L = d.length();
+      if (L < 1e-4) continue;
+      const r = new THREE.Mesh(ROD, mat('#B9BFC8', metal));
+      r.scale.set(1, L, 1); r.position.copy(a).add(b).multiplyScalar(0.5);
+      r.quaternion.setFromUnitVectors(UP, d.normalize());
+      out.push(r);
+    }
+    return out;
+  };
   // a straight box truss `len` long along local +x, centred on its own axis
   const boxTruss = (len, sz = 0.29) => {
     const T = new THREE.Group();
@@ -364,7 +432,7 @@ export function buildLx(g, project, fixtures, s) {
       const x2 = Math.min(len, x + 0.5);
       [[-hs, -hs, -hs, hs], [hs, -hs, hs, hs], [-hs, -hs, hs, -hs], [-hs, hs, hs, hs]].forEach(([y1, z1, y2, z2]) => { pts.push(new THREE.Vector3(x, y1, z1), new THREE.Vector3(x2, y2, z2)); });
     }
-    T.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#9AA1AA' })));
+    rods(pts).forEach((r) => T.add(r));
     return T;
   };
   // an upright tower from the floor to `h`, with a base plate
@@ -389,7 +457,7 @@ export function buildLx(g, project, fixtures, s) {
       });
       const n = Math.max(12, Math.round((Math.PI * t.len) / 0.5)), pts = [];
       for (let i = 0; i < n; i++) { const a1 = (i / n) * Math.PI * 2, a2 = ((i + 1) / n) * Math.PI * 2; [[R - sz / 2, R + sz / 2]].forEach(([r0, r2]) => { pts.push(new THREE.Vector3(Math.cos(a1) * r0, -sz / 2, Math.sin(a1) * r0), new THREE.Vector3(Math.cos(a2) * r2, sz / 2, Math.sin(a2) * r2)); }); }
-      root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#9AA1AA' })));
+      rods(pts).forEach((r) => root.add(r));
       root.position.set(t.x, trim, t.y);
     } else {
       root.add(boxTruss(t.len));
@@ -409,6 +477,12 @@ export function buildLx(g, project, fixtures, s) {
     m.position.set(f.placed.x, y, f.placed.y);
     m.rotation.y = -((f.placed.rot || 0) * Math.PI) / 180;
     if (onFloor) m.rotation.x = Math.PI; // floor lights stand upright
+    // heads point where the light is focused; with no focus yet, hung lights look down and floor lights look up
+    const st = lx.show && lx.show.state && lx.show.state[f.key];
+    const tgt = st && st.ax !== undefined && st.ay !== undefined
+      ? new THREE.Vector3(st.ax, floorAt(project, s, st.ax, st.ay) + 1, st.ay)
+      : new THREE.Vector3(f.placed.x, y + (onFloor ? 6 : -6), f.placed.y + 0.001);
+    aimFixture(m, tgt);
     tag(m, 'fixture', f.key);
     g.add(compact(m));
   }

@@ -66,7 +66,7 @@ export default function View3D(props) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#E9EDF2');
+    scene.background = new THREE.Color('#151922');
     const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 900);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true; controls.dampingFactor = 0.15;
@@ -133,7 +133,8 @@ export default function View3D(props) {
 
   // ---------- rebuild parts only when their own data changes ----------
   const roomKey = JSON.stringify([project.venue, project.items, project.view3d]);
-  const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name]), project.lx.trusses]);
+  const aims = (project.lx.show && project.lx.show.state) || {};
+  const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name, aims[f.key] ? [Math.round(aims[f.key].ax * 10), Math.round(aims[f.key].ay * 10)] : null]), project.lx.trusses]);
   // hand-edited tables that are selected are built as their own objects, so they can be moved / turned / resized
   const tableSel = [...(sel && sel.kind === 'table' ? [sel.id] : []), ...multi.filter((m) => m.kind === 'table').map((m) => m.id)].join(',');
   useEffect(() => { const c = ctx.current; if (c) { buildRoom(c.groups.room, project, s); dirty(); } }, [roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,7 +177,7 @@ export default function View3D(props) {
     const c = ctx.current; if (!c) return undefined;
     c.hemi.intensity = showLight ? 0.1 : 1.7; c.sun.intensity = showLight ? 0.02 : 1.1;
     c.groups.labels.visible = !showLight; // names hidden for a clean show picture
-    c.scene.background = new THREE.Color(showLight ? '#05070D' : '#E9EDF2');
+    c.scene.background = new THREE.Color(showLight ? '#05070D' : '#151922');
     // a dark room for the show: no floor grid, room outlines dimmed so the light is what you see
     if (c.grid) c.grid.visible = !showLight;
     c.groups.room.traverse((o) => {
