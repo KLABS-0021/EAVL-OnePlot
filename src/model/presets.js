@@ -4,6 +4,7 @@
 import { stageRect, runwayX, rotPt } from './project.js';
 import { defaultPrefix } from './lx.js';
 import { spreadOn, along } from './truss.js';
+import { LOOK_PALETTES, roleOf, designLooks } from './looks.js';
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const BEAM350 = 'eavl-als-beam-350', BEAM230 = 'eavl-junpro-beam-230', K10 = 'eavl-als-k10', DOT = 'eavl-als-dotline', PIX = 'eavl-als-pixel-line-ip', PAR = 'eavl-generic-led-par';
@@ -83,7 +84,6 @@ export const PRESETS = [
 export const mountOf = (p) => p.mount || 'flown';
 
 export const STYLES = [['even', 'Even'], ['grouped', 'Grouped'], ['vshape', 'V-shape'], ['stagger', 'Staggered']];
-const PALETTES = [['#7A5AF8', '#1F5FD6'], ['#FFFFFF', '#FDB022'], ['#E31B54', '#7A5AF8'], ['#12B76A', '#1F5FD6'], ['#F79009', '#FFFFFF']];
 const MOVE_LIST = ['sweep', 'fan', 'circle', 'ballyhoo'];
 
 // small seeded random, so Shuffle gives repeatable results
@@ -99,7 +99,7 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
   const y0 = st0.y || 0, st = { ...st0, h: y0 + st0.h, d: st0.h };
   const W = venue.width, L = venue.length, cx = st.x + st.w / 2;
   const R = rng(seed + 1);
-  const palette = PALETTES[(preset.palette + seed) % PALETTES.length];
+  const pal = LOOK_PALETTES[((preset.palette || 0) + seed) % LOOK_PALETTES.length];
   let n = 0;
   const tid = () => `${idBase}_t${(n += 1)}`;
   const trusses = {};
@@ -255,11 +255,11 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
   Object.entries(placed).forEach(([k2, q]) => { (posOrder[q.pos] = posOrder[q.pos] || []).push(k2); });
   Object.values(posOrder).forEach((list) => list.sort((a, b) => placed[a].x - placed[b].x || (placed[b].h || 0) - (placed[a].h || 0)));
 
-  // colours and movement (the demo look)
+  // where every light points (its colour, level and movement come from the designed looks below)
   const state = {};
-  groups.forEach((g, k) => {
-    const color = palette[k % palette.length];
-    const mvType = preset.moves[g.lib] ? (seed ? MOVE_LIST[Math.floor(R() * MOVE_LIST.length)] : preset.moves[g.lib]) : null;
+  const moveLibs = Object.keys(preset.moves || {});
+  const partyMove = moveLibs.length ? (seed ? MOVE_LIST[Math.floor(R() * MOVE_LIST.length)] : preset.moves[moveLibs[0]]) : 'fan';
+  groups.forEach((g) => {
     for (let i = 0; i < g.qty; i++) {
       const key = `${g.id}:${i}`, p = placed[key];
       if (!p) continue;
@@ -281,7 +281,7 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       else if (tr && wash) { ax = r1(Math.max(st.x + 0.5, Math.min(st.x + st.w - 0.5, p.x))); aimY = r1(st.h - Math.min(1.2, st.d * 0.25)); } // over the stage: wash / back light on the stage
       else if (p.pos === 'Floor' && p.y < st.h && p.h) aimY = Math.min(L - 1, st.h + 5);          // upstage floor lights point out
       else if (tr && !wash) ax = r1(p.x + (cx - p.x) * 0.3);                                        // beams on side / audience trusses lean in toward the middle
-      state[key] = { color, intensity: 100, ax, ay: r1(aimY), ...(mvType ? { move: { type: mvType, speed: 0.8 + (k % 3) * 0.3, size: 3 } } : {}) };
+      state[key] = { ax, ay: r1(aimY) };
     }
   });
 
@@ -293,7 +293,19 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     Object.values(placed).forEach((p) => { Object.assign(p, T2(p.x, p.y)); p.rot = (((Number(p.rot) || 0) + rot) % 360 + 360) % 360; });
     Object.values(state).forEach((q) => { const a = T2(q.ax, q.ay); q.ax = a.x; q.ay = a.y; });
   }
-  return { trusses: Object.values(trusses), groups, placed, state, summary: rigSummary(groups, Object.values(trusses), library) };
+  // designed looks: Walk-in, Speech, Show, Party — the rig opens on "Show"
+  const trList = Object.values(trusses);
+  const lights = [];
+  groups.forEach((g) => {
+    const lib = library.find((l) => l.id === g.lib) || { id: g.lib, type: g.type };
+    for (let i = 0; i < g.qty; i++) {
+      const key = `${g.id}:${i}`;
+      if (!placed[key] || !state[key]) continue;
+      lights.push({ key, role: roleOf({ type: lib.type, lib, placed: placed[key] }, trList, venue), lib, ax: state[key].ax, ay: state[key].ay });
+    }
+  });
+  const { looks, start } = designLooks(lights, pal, { partyMove, idBase: `${idBase}_look`, party: moveLibs.length > 0 });
+  return { trusses: trList, groups, placed, state: JSON.parse(JSON.stringify(start.state)), looks, current: start.id, palette: pal.id, summary: rigSummary(groups, trList, library) };
 }
 
 /** What a rig needs: lights by model, trusses, weight, power, DMX channels and universes. */

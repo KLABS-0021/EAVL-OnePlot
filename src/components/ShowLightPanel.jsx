@@ -4,6 +4,7 @@ import Range from './Range.jsx';
 import { useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
 import { SWATCHES, GOBOS, MOVES } from '../model/showlight.js';
+import { LOOK_PALETTES } from '../model/looks.js';
 
 export default function ShowLightPanel({ show, move: moveProp, target, current, api, playing, setPlaying, lookPlay = { on: false, sec: 6 }, setLookPlay = () => {} }) {
   const appSet = useSettings();
@@ -15,6 +16,16 @@ export default function ShowLightPanel({ show, move: moveProp, target, current, 
       <div className="sl-target">
         <span><b>{target.count}</b> {target.count === 1 ? 'light' : 'lights'} · {target.label}</span>
         <span className="hint small">Select lights on the plot (click, or drag a box) to change only those. Drag the ✚ aim points to point them.</span>
+      </div>
+
+      <h4>Designed looks</h4>
+      <p className="muted small sl-tip">Pick a colour pair. Front light stays warm white for faces; back and side light carry the colour. Makes 4 looks: Walk-in, Speech, Show, Party.</p>
+      <div className="sl-pals" role="group" aria-label="Designed looks colour pair">
+        {LOOK_PALETTES.map((p) => (
+          <button key={p.id} className={'sl-pal' + (show.palette === p.id ? ' on' : '')} title={p.name} aria-label={`Make looks in ${p.name}`} aria-pressed={show.palette === p.id} onClick={() => api.designLooks(p.id)}>
+            <i style={{ background: p.a }} /><i style={{ background: p.b }} />
+          </button>
+        ))}
       </div>
 
       <h4>Colour{current.mixed.color && <Mixed />}</h4>

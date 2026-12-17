@@ -10,6 +10,7 @@ import { projectToFile } from '../store/projectFile.js';
 import { loadPlanFile, rotatePlan } from '../store/planImport.js';
 import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
 import { anyMove } from '../model/showlight.js';
+import { LOOK_PALETTES, designLooks, lightsOf } from '../model/looks.js';
 import { makeTruss, spreadOn, isLinear, along, TRUSS_KINDS } from '../model/truss.js';
 import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '../model/util.js';
 import UtilPanel from './UtilPanel.jsx';
@@ -73,7 +74,7 @@ export default function Editor({ initial, onClose }) {
   const [lookPlay, setLookPlay] = useState({ on: false, sec: 6 }); // play the saved looks one after another (client demo) // Trace from plan: { mode: 'scale' | 'trace', pts }
   const appSet = useSettings();
   // Switching 2D / 3D always shows the whole room.
-  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
+  const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, open: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
   const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
   const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [sel, setSelOne] = useState(null);
@@ -347,7 +348,15 @@ export default function Editor({ initial, onClose }) {
       const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } };
       return { ...sh, looks: [...sh.looks, l], current: l.id };
     }),
-    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; if (l.move && l.move.type !== 'none') setPlaying(true); else setPlaying(false); return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: id }; }),
+    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; setPlaying(anyMove({ move: l.move, state: l.state })); return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: id }; }),
+    // Designed looks (Walk-in, Speech, Show, Party) for whatever rig is on the plot; replaces earlier designed looks, keeps yours.
+    designLooks: (palId) => setShow((sh) => {
+      const pal = LOOK_PALETTES.find((q) => q.id === palId) || LOOK_PALETTES[0];
+      const hasBeams = fixtures.some((f) => f.placed && /Beam|Hybrid|Spot/.test(f.type || ''));
+      const { looks, start } = designLooks(lightsOf(fixtures, sh, lx.trusses, project.venue), pal, { idBase: newId('dl'), party: hasBeams || fixtures.some((f) => f.type === 'LED Bar') });
+      setPlaying(false);
+      return { ...sh, palette: pal.id, looks: [...looks, ...(sh.looks || []).filter((l) => !l.auto)], state: JSON.parse(JSON.stringify(start.state)), move: { type: 'none', speed: 1, size: 3 }, current: start.id };
+    }),
     updateLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.map((l) => (l.id === id ? { ...l, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } } : l)), current: id })),
     deleteLook: (id) => setShow((sh) => ({ ...sh, looks: sh.looks.filter((l) => l.id !== id), current: sh.current === id ? null : sh.current })),
     lookPng: async (id) => {
@@ -706,7 +715,7 @@ export default function Editor({ initial, onClose }) {
     setLx((l) => {
       const sh = { ...emptyShow(), ...(l.show || {}) };
       if (mode === 'add') return { ...l, groups: [...l.groups, ...r.groups], trusses: [...l.trusses, ...r.trusses], placed: { ...l.placed, ...r.placed }, show: { ...sh, on: true, state: { ...sh.state, ...r.state } } };
-      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: r.move || { type: 'none', speed: 1, size: 3 }, current: null } };
+      return { ...l, groups: r.groups, trusses: r.trusses, placed: r.placed, addr: {}, plotGroups: [], show: { ...sh, on: true, state: r.state, move: r.move || { type: 'none', speed: 1, size: 3 }, looks: r.looks || [], current: r.current || null, palette: r.palette || null } };
     });
     setDialog(null); setSel(null); setMulti([]);
     setPlaying(true);

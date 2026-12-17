@@ -188,8 +188,8 @@ export function beamShapes(b, f, t = 0, h = TRIM) {
       const cx = b.fx + ax * k, cy = b.fy + ay * k;
       const tx = cx + nx * dist, ty = cy + ny * dist;
       const r = throwR(cx, cy, tx, ty, width);
-      cone(cx, cy, tx, ty, r, { w0: 0.03 });
-      spot(tx, ty, r, { soft: width > 20 });
+      cone(cx, cy, tx, ty, r, { w0: 0.03, cell: n });
+      spot(tx, ty, r, { soft: width > 20, cell: n });
     }
     return { shapes: out, width, mode: 'spot', optics: o };
   }

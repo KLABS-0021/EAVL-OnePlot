@@ -406,10 +406,10 @@ function PlotCanvas(props) {
                 return (
                   <g key={id}>
                     <linearGradient id={'bm-' + id} gradientUnits="userSpaceOnUse" x1={b.fx} y1={b.fy} x2={b.mx} y2={b.my}>
-                      <stop offset="0" stopColor={b.color} stopOpacity={0.85 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0.18 * a} />
+                      <stop offset="0" stopColor={b.color} stopOpacity={0.6 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0.1 * a} />
                     </linearGradient>
                     <radialGradient id={'sp-' + id}>
-                      <stop offset="0" stopColor="#FFFFFF" stopOpacity={0.9 * a} /><stop offset="0.35" stopColor={b.color} stopOpacity={0.95 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0.35 * a} />
+                      <stop offset="0" stopColor={b.color} stopOpacity={0.85 * a} /><stop offset="0.55" stopColor={b.color} stopOpacity={0.55 * a} /><stop offset="1" stopColor={b.color} stopOpacity={0} />
                     </radialGradient>
                   </g>
                 );
@@ -426,7 +426,7 @@ function PlotCanvas(props) {
                         return (
                           <g key={i}>
                             <linearGradient id={`st-${id}`} gradientUnits="userSpaceOnUse" x1={sh.x0} y1={sh.y0} x2={sh.x1} y2={sh.y1}>
-                              <stop offset="0" stopColor={b.color} stopOpacity={0.9 * Math.min(1, b.intensity / 100)} /><stop offset="1" stopColor={b.color} stopOpacity={0.12 * Math.min(1, b.intensity / 100)} />
+                              <stop offset="0" stopColor={b.color} stopOpacity={0.55 * Math.min(1, b.intensity / 100)} /><stop offset="1" stopColor={b.color} stopOpacity={0} />
                             </linearGradient>
                             <polygon points={sh.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill={`url(#st-${id})`} />
                           </g>
@@ -437,10 +437,10 @@ function PlotCanvas(props) {
                         const nx = -(sh.y1 - sh.y0) / d, ny = (sh.x1 - sh.x0) / d;
                         const w0 = sh.w0 ?? 0.09;
                         const path = `M${sh.x0 + nx * w0} ${sh.y0 + ny * w0} L${sh.x1 + nx * sh.r} ${sh.y1 + ny * sh.r} L${sh.x1 - nx * sh.r} ${sh.y1 - ny * sh.r} L${sh.x0 - nx * w0} ${sh.y0 - ny * w0} Z`;
-                        return <path key={i} d={path} fill={`url(#bm-${id})`} opacity={sh.faint ? 0.45 : sh.hard ? 1 : 0.85} />;
+                        return <path key={i} d={path} fill={`url(#bm-${id})`} opacity={sh.faint ? 0.35 : sh.hard ? 0.9 : 0.6} />;
                       }
                       return (
-                        <circle key={i} cx={sh.x} cy={sh.y} r={sh.soft ? sh.r * 1.15 : sh.r} fill={`url(#sp-${id})`} opacity={sh.soft ? 0.75 : 1}
+                        <circle key={i} cx={sh.x} cy={sh.y} r={sh.soft ? sh.r * 1.15 : sh.r} fill={`url(#sp-${id})`} opacity={sh.soft ? 0.7 : 0.95}
                           transform={sh.rot ? `rotate(${(sh.rot * 180) / Math.PI} ${sh.x} ${sh.y})` : undefined}
                           mask={sh.gobo && sh.gobo !== 'open' ? `url(#gobo-${sh.gobo})` : undefined} />
                       );

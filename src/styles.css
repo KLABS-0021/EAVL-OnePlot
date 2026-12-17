@@ -267,6 +267,11 @@ textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .sl h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #3C4757; display: flex; justify-content: space-between; }
 .sl-target { background: #0B1020; color: #fff; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .sl-target .hint { color: #B8C2D0; }
+.sl-pals { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 4px; }
+.sl-pal { display: flex; height: 30px; min-width: 0; padding: 0; border: 2px solid #D0D5DD; border-radius: 15px; overflow: hidden; cursor: pointer; background: #fff; }
+.sl-pal i { flex: 1; }
+.sl-pal.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }
+.sl-pal:focus-visible { outline: 3px solid #1F5FD6; outline-offset: 2px; }
 .sl-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .sl-sw { aspect-ratio: 1; border-radius: 6px; border: 2px solid #D0D5DD; cursor: pointer; padding: 0; position: relative; overflow: hidden; }
 .sl-sw.on { outline: 3px solid #1F5FD6; outline-offset: 1px; }

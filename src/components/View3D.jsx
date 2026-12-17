@@ -8,7 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
-import { roomPolygon, pointInPolygon } from '../model/project.js';
+import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
 import { trussMid } from '../model/truss.js';
@@ -174,8 +174,19 @@ export default function View3D(props) {
   // SHOW LIGHT: beams follow the animation clock directly (no React re-render per frame)
   useEffect(() => {
     const c = ctx.current; if (!c) return undefined;
-    c.hemi.intensity = showLight ? 0.18 : 1.7; c.sun.intensity = showLight ? 0.05 : 1.1;
+    c.hemi.intensity = showLight ? 0.1 : 1.7; c.sun.intensity = showLight ? 0.02 : 1.1;
+    c.groups.labels.visible = !showLight; // names hidden for a clean show picture
     c.scene.background = new THREE.Color(showLight ? '#05070D' : '#E9EDF2');
+    // a dark room for the show: no floor grid, room outlines dimmed so the light is what you see
+    if (c.grid) c.grid.visible = !showLight;
+    c.groups.room.traverse((o) => {
+      if (!o.isLineSegments || !o.material || !o.material.color) return;
+      if (o.material.userData.c0 === undefined) o.material.userData.c0 = o.material.color.getHex();
+      o.material.color.set(showLight ? '#1C2333' : o.material.userData.c0);
+    });
+    // turning SHOW LIGHT on moves to the audience view (like a lighting visualiser); off goes back to the whole room
+    if (c.lastShow !== undefined && c.lastShow !== showLight) { if (showLight) preset('show'); else fitView(); }
+    c.lastShow = showLight;
     const draw = (t) => {
       const P = latest.current;
       if (P.showLight) buildBeams(c.groups.beams, P.project, P.fixtures, settings3d(P.project), t, c.quality); else hideBeams(c.groups.beams);
@@ -292,6 +303,7 @@ export default function View3D(props) {
       const grid = new THREE.GridHelper(size, div, '#AEB6C2', '#CDD3DB');
       grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false;
       grid.position.set(v.width / 2, 0.012, v.length / 2);
+      grid.visible = !latest.current.showLight;
       c.scene.add(grid); c.grid = grid;
     }
     c.dirty = true;
@@ -402,7 +414,11 @@ export default function View3D(props) {
     const p = latest.current.project, v = p.venue, s3 = settings3d(p);
     const st = v.stage && v.stage.w ? { h: v.stage.d } : null;
     const cx = v.width / 2;
+    const sr = stageRect(v);
+    const front = sr ? sr.front : 3, scx = sr ? sr.cx : cx;
     const views = {
+      // the show seen from a good audience seat: centre, a little raised, the whole stage and rig in frame
+      show: { pos: [scx, s3.stageH + 2.6, Math.min(v.length + 2, front + Math.max(9, (v.length - front) * 0.8))], target: [scx, s3.stageH + 2.2, sr ? sr.y + sr.h * 0.35 : 2] },
       foh: { pos: [cx, 4.5, v.length + 4], target: [cx, 1.5, st ? st.h : 3] },
       stage: { pos: [cx, s3.stageH + 1.7, st ? st.h - 0.5 : 2], target: [cx, 1.2, v.length * 0.7] },
       top: { pos: [cx, Math.max(v.width, v.length) * 1.25, v.length / 2 + 0.01], target: [cx, 0, v.length / 2] },
@@ -436,7 +452,7 @@ export default function View3D(props) {
     if (!cmd) return;
     if (cmd.type === 'preset') preset(cmd.name);
     if (cmd.type === 'walk') setWalkMode(!ctx.current?.walk);
-    if (cmd.type === 'fit') fitView(!!cmd.instant);
+    if (cmd.type === 'fit') { if (cmd.open && latest.current.showLight) preset('show', true); else fitView(!!cmd.instant); }
     if (cmd.type === 'tool') setTool(cmd.name);
     if (cmd.type === 'focus') { const c = ctx.current; const P = latest.current; if (c && c.focus) unfocus(); else if (P.sel) focusOn(P.sel); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -696,7 +712,7 @@ export default function View3D(props) {
               {menuOpen === 'view' && (
                 <div className="v3-menu" role="menu" onClick={() => setMenuOpen(null)}>
                   <button role="menuitem" onClick={() => fitView(false)}>Whole room<span>0</span></button>
-                  {[['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
+                  {[['show', 'Show view'], ['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
                 </div>
               )}
             </div>

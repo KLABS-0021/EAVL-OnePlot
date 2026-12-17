@@ -420,8 +420,9 @@ function goboTexture(kind) {
   if (goboTex[kind]) return goboTex[kind];
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const x = c.getContext('2d');
-  const grad = x.createRadialGradient(64, 64, 4, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.7, 'rgba(255,255,255,0.85)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  // a real pool of light: hot in the middle, soft at the edge (a hard-edged gobo still keeps its shape)
+  const grad = x.createRadialGradient(64, 64, 2, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.78)'); grad.addColorStop(0.8, 'rgba(255,255,255,0.32)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = grad; x.fillRect(0, 0, 128, 128);
   x.globalCompositeOperation = 'destination-in';
   x.fillStyle = '#fff';
@@ -447,17 +448,63 @@ function beamMesh(from, to, r0, r1, color, opacity) {
   return mesh;
 }
 // Beams are kept in a pool and only moved / recoloured on every animation frame (no rebuilding).
-const CONE = new THREE.ConeGeometry(1, 1, 20, 1, true); CONE.userData.shared = true;      // tip at +0.5 y
+// A beam in haze: an open tube, as wide as the lens at the light (+0.5 y) and the beam's spread at the floor (-0.5 y).
+// The shader makes it brighter near the lens and fading toward the floor, with soft edges (like a real visualiser).
+const CONE = new THREE.CylinderGeometry(1, 1, 1, 24, 6, true); CONE.userData.shared = true;
 const SPOT = new THREE.PlaneGeometry(1, 1); SPOT.userData.shared = true;
-const BALL = new THREE.SphereGeometry(0.14, 12, 8); BALL.userData.shared = true;
+const BALL = new THREE.SphereGeometry(0.08, 12, 8); BALL.userData.shared = true;
 const glow = () => { const m = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); m.userData.own = true; return m; };
+const BEAM_VERT = `
+uniform float lens; uniform float hard;
+varying float vT; varying vec3 vN; varying vec3 vV;
+void main() {
+  vT = position.y + 0.5;                                   // 0 at the floor, 1 at the lens
+  vec3 p = position;
+  p.xz *= mix(1.0, lens, vT);                              // narrow to the lens size at the light
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vV = normalize(-mv.xyz);
+  vN = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mv;
+}`;
+const BEAM_FRAG = `
+uniform vec3 color; uniform float opacity; uniform float hard;
+varying float vT; varying vec3 vN; varying vec3 vV;
+void main() {
+  float edge = abs(dot(normalize(vN), normalize(vV)));       // 1 = looking through the middle of the beam
+  float core = pow(edge, mix(1.8, 0.9, hard));                // soft edges (tight beams stay solid)
+  float along = mix(0.18, 1.0, pow(vT, 1.3));                 // brightest at the lens, fades to the floor
+  float tip = smoothstep(0.0, 0.06, vT);                      // no hard line where it meets the floor
+  gl_FragColor = vec4(color, opacity * core * along * tip);
+  #include <colorspace_fragment>
+}`;
+const beamMat = () => {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color() }, opacity: { value: 0.2 }, lens: { value: 0.1 }, hard: { value: 0 } },
+    vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  m.userData.own = true; return m;
+};
+// the glow of the lens itself (seen from the audience)
+let lensTex = null;
+function lensTexture() {
+  if (lensTex) return lensTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  lensTex = new THREE.CanvasTexture(c); lensTex.colorSpace = THREE.SRGBColorSpace;
+  return lensTex;
+}
 export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
-  const pool = g.userData.pool || (g.userData.pool = { cones: [], spots: [], balls: [], extra: [] });
+  const pool = g.userData.pool || (g.userData.pool = { cones: [], spots: [], balls: [], lenses: [], extra: [] });
+  if (!pool.lenses) pool.lenses = [];
   pool.extra.forEach((m) => { g.remove(m); m.geometry.dispose(); m.material.dispose(); });
   pool.extra = [];
-  let ci = 0, si = 0, bi = 0;
+  let ci = 0, si = 0, bi = 0, li = 0;
   const take = (list, make) => (i) => { let m = list[i]; if (!m) { m = make(); list.push(m); g.add(m); } m.visible = true; return m; };
-  const cone = take(pool.cones, () => new THREE.Mesh(CONE, glow()));
+  const cone = take(pool.cones, () => new THREE.Mesh(CONE, beamMat()));
+  const lensGlow = take(pool.lenses, () => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lensTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.material.userData.own = true; return sp; });
   const spot = take(pool.spots, () => { const m = new THREE.Mesh(SPOT, glow()); m.material.side = THREE.FrontSide; m.rotation.order = 'YXZ'; return m; });
   const ball = take(pool.balls, () => new THREE.Mesh(BALL, new THREE.MeshBasicMaterial()));
   const show = { ...emptyShow(), ...(project.lx.show || {}) };
@@ -467,6 +514,9 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
   const haze = Math.max(0, Math.min(1, Number(s.haze)));
   const dir = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
   const plan = movePlan(list, show);
+  // many beams on top of each other add up to white: scale each one down as the rig gets bigger
+  const lit = list.filter((b) => b.intensity > 0).length || 1;
+  const dense = Math.max(0.32, Math.min(1, 3.2 / Math.sqrt(lit)));
   list.forEach((b, i) => {
     const m = t !== null && t !== undefined ? moveAim(plan[i].move, t, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
     const h = hangHeight(b.f, project.lx.trusses);
@@ -474,7 +524,14 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
     const srcY = onFloor ? floorAt(project, s, b.f.placed.x, b.f.placed.y) + 0.75 : h - 0.82;
     const drawn = beamShapes({ ...b, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y }, b.f, t || 0, Math.max(0.5, srcY));
     const a = Math.max(0, Math.min(1, b.intensity / 100));
-    drawn.shapes.forEach((sh) => {
+    if (a > 0.01) {
+      const lg = lensGlow(li++);
+      lg.position.set(b.f.placed.x, srcY - (onFloor ? 0 : 0.05), b.f.placed.y);
+      const sz = (drawn.optics.style === 'cells' || drawn.optics.style === 'strip' ? 0.5 : 0.75) * (0.55 + 0.45 * a);
+      lg.scale.set(sz, sz, 1);
+      lg.material.color.set(b.color); lg.material.opacity = 0.9 * a;
+    }
+    (a > 0.01 ? drawn.shapes : []).forEach((sh) => {
       if (sh.kind === 'cone') {
         if (haze <= 0 || (quality === 'smooth' && sh.faint)) return;
         from.set(sh.x0, srcY, sh.y0); to.set(sh.x1, floorAt(project, s, sh.x1, sh.y1) + 0.02, sh.y1);
@@ -483,8 +540,12 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
         mesh.position.copy(to).addScaledVector(dir, 0.5);
         mesh.scale.set(sh.r, len, sh.r);
         mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
-        mesh.material.color.set(b.color);
-        mesh.material.opacity = (sh.faint ? 0.12 : sh.hard ? 0.3 : 0.2) * a * haze;
+        const u = mesh.material.uniforms;
+        u.color.value.set(b.color);
+        const cellK = sh.cell ? 2.2 / Math.sqrt(sh.cell) : 1; // a bar's cells share its light
+        u.opacity.value = (sh.faint ? 0.22 : sh.hard ? 1 : 0.42) * a * haze * dense * cellK;
+        u.lens.value = Math.min(1, (sh.w0 !== undefined ? sh.w0 * 1.4 : 0.09) / Math.max(0.05, sh.r));
+        u.hard.value = sh.hard ? 1 : 0;
       } else if (sh.kind === 'spot') {
         const mesh = spot(si++);
         mesh.position.set(sh.x, floorAt(project, s, sh.x, sh.y) + 0.02, sh.y);
@@ -492,10 +553,10 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
         mesh.scale.set(sh.r * 2.1, sh.r * 2.1, 1);
         mesh.material.map = goboTexture(sh.gobo || 'open'); mesh.material.needsUpdate = mesh.material.userData.lastMap !== mesh.material.map; mesh.material.userData.lastMap = mesh.material.map;
         mesh.material.color.set(b.color);
-        mesh.material.opacity = (sh.soft ? 0.55 : 0.85) * a;
+        mesh.material.opacity = (sh.soft ? 0.36 : 0.55) * a * Math.max(0.45, dense) * (sh.cell ? 1.6 / Math.sqrt(sh.cell) : 1);
       } else if (sh.kind === 'strip') {
         const shape = new THREE.Shape(sh.pts.map((q) => new THREE.Vector2(q.x, q.y)));
-        const m3 = glow(); m3.color.set(b.color); m3.opacity = 0.45 * a;
+        const m3 = glow(); m3.color.set(b.color); m3.opacity = 0.3 * a * dense;
         const plate = new THREE.Mesh(new THREE.ShapeGeometry(shape), m3);
         plate.rotation.x = Math.PI / 2; plate.position.y = floorAt(project, s, sh.x1, sh.y1) + 0.02;
         g.add(plate); pool.extra.push(plate);
@@ -510,10 +571,11 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
   for (let i = ci; i < pool.cones.length; i++) pool.cones[i].visible = false;
   for (let i = si; i < pool.spots.length; i++) pool.spots[i].visible = false;
   for (let i = bi; i < pool.balls.length; i++) { pool.balls[i].visible = false; pool.balls[i].userData.pick = null; }
+  for (let i = li; i < pool.lenses.length; i++) pool.lenses[i].visible = false;
 }
 export function hideBeams(g) {
   const pool = g.userData.pool; if (!pool) return;
-  [...pool.cones, ...pool.spots, ...pool.balls].forEach((m) => { m.visible = false; });
+  [...pool.cones, ...pool.spots, ...pool.balls, ...(pool.lenses || [])].forEach((m) => { m.visible = false; });
   pool.extra.forEach((m) => { g.remove(m); m.geometry.dispose(); m.material.dispose(); });
   pool.extra = [];
 }
