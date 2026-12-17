@@ -1,4 +1,4 @@
-// LX → Rig presets: pick a rig, choose a style (or Shuffle), check what it needs, then Apply.
+// LX → Light presets: pick a rig, choose a style (or Shuffle), check what it needs, then Apply.
 import { useMemo, useState } from 'react';
 import { PRESETS, STYLES, MOUNTS, mountOf, buildRig } from '../model/presets.js';
 
@@ -18,8 +18,8 @@ export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onAp
   function shuffle() { setStyle(STYLES[Math.floor(Math.random() * STYLES.length)][0]); setSeed((n) => n + 1 + Math.floor(Math.random() * 5)); }
   return (
     <div className="backdrop" onMouseDown={onClose}>
-      <div className="dialog wide presets" role="dialog" aria-label="Rig presets" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>Rig presets</h2>
+      <div className="dialog wide presets" role="dialog" aria-label="Light presets" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Light presets</h2>
         <div className="seg settings-seg preset-mounts" role="tablist" aria-label="Where the lights go">
           {MOUNTS.map(([id, label]) => <button key={id} role="tab" aria-selected={mount === id} className={mount === id ? 'on' : ''} onClick={() => pickMount(id)}>{label} <span className="muted">({PRESETS.filter((p) => mountOf(p) === id).length})</span></button>)}
         </div>

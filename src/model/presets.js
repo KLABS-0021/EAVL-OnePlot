@@ -1,4 +1,4 @@
-// Rig presets: one tap puts a whole lighting rig on the plot, sized to your stage and room.
+// Light presets: one tap puts a whole lighting rig on the plot, sized to your stage and room.
 // Each preset is a recipe (which lights, how many, on which truss), not a fixed drawing.
 // Styles change how the lights are laid out; Shuffle tries another style, colours and movement.
 import { stageRect, runwayX, rotPt } from './project.js';
@@ -29,13 +29,56 @@ export const PRESETS = [
   { id: 'runway', room: 'Special stage', name: 'Fashion Runway', note: 'Lights both sides of a T-stage runway.', specs: [[BEAM350, 8, 'RUNWAY'], [K10, 8, 'US'], [PAR, 12, 'FOH']], moves: { [BEAM350]: 'sweep' }, palette: 1 },
   { id: 'centre', room: 'Special stage', name: 'Centre Stage (round)', note: 'Circle truss over the stage.', specs: [[BEAM350, 12, 'CIRCLE'], [K10, 8, 'CIRCLE']], moves: { [BEAM350]: 'circle' }, palette: 0 },
   { id: 'dj', room: 'Special stage', name: 'DJ / Club Night', note: 'Beams, bars and pixels everywhere.', specs: [[BEAM230, 12, 'US'], [DOT, 8, 'US'], [PIX, 8, 'FLOOR'], [K10, 4, 'DS']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
-  // Vertical truss: towers, totems, ladders and booms standing on the floor — nothing hung from the ceiling
+  // more flown rigs
+  { id: 'box', room: 'Ballroom', name: 'Box Truss Stage', note: 'A box of four trusses over the stage, lights all round.', specs: [[BEAM350, 8, 'BOX'], [K10, 8, 'BOX'], [PAR, 6, 'FOH']], moves: { [BEAM350]: 'circle' }, palette: 0 },
+  { id: 'fingers', room: 'Large hall', name: 'Finger Fan', note: 'Five angled trusses fanning out from upstage centre.', specs: [[BEAM230, 10, 'FINGERS'], [DOT, 5, 'FINGERS'], [K10, 6, 'DS']], moves: { [BEAM230]: 'fan' }, palette: 2 },
+  { id: 'grid', room: 'Large hall', name: 'Three-Truss Grid', note: 'US, mid and DS trusses: deep looks and lots of layers.', specs: [[BEAM350, 12, 'GRID'], [K10, 9, 'GRID'], [PIX, 6, 'FLOOR']], moves: { [BEAM350]: 'sweep' }, palette: 3 },
+  { id: 'partyrig', room: 'Ballroom', name: 'Party Over the Audience', note: 'Trusses over the dance floor plus the stage.', specs: [[BEAM230, 8, 'AUDIENCE'], [K10, 6, 'US'], [DOT, 4, 'US']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'sidetruss', room: 'Large hall', name: 'Side Trusses Concert', note: 'Front-to-back trusses either side of the audience.', specs: [[BEAM350, 8, 'SIDES'], [K10, 8, 'US'], [BEAM230, 6, 'DS']], moves: { [BEAM350]: 'fan' }, palette: 0 },
+
+  // Vertical truss: towers, totems, ladders, booms and goalposts standing on the floor — nothing hung from the ceiling
   { id: 'totemwash', mount: 'vertical', room: 'Any room', name: 'Totem Stage Wash', note: 'Two totems out front for front light, two behind the stage for back light.', specs: [[PAR, 6, 'TOTEMS'], [K10, 4, 'TOTEMS_BACK']], moves: {}, palette: 1 },
   { id: 'ladders', mount: 'vertical', room: 'Ballroom', name: 'Concert Side Ladders', note: 'Truss ladders both sides of the stage, lights stacked up each one.', specs: [[BEAM230, 8, 'LADDERS'], [K10, 8, 'LADDERS'], [PIX, 6, 'FLOOR']], moves: { [BEAM230]: 'fan' }, palette: 2 },
   { id: 'booms', mount: 'vertical', room: 'Any room', name: 'Dance Booms', note: 'Booms in the wings with lights at shin, mid and head height, plus front totems.', specs: [[PAR, 18, 'BOOMS'], [K10, 4, 'TOTEMS']], moves: {}, palette: 3 },
-  // Floor & stage only
+  { id: 'v_talk', mount: 'vertical', room: 'Small room', name: 'Talk on Totems', note: 'Two front totems only: clean light for speakers.', specs: [[PAR, 4, 'TOTEMS'], [K10, 2, 'TOTEMS']], moves: {}, palette: 1 },
+  { id: 'v_party', mount: 'vertical', room: 'Small room', name: 'Small Party Totems', note: 'Beams on two towers beside the stage.', specs: [[BEAM230, 4, 'TOWERS'], [K10, 2, 'TOTEMS_BACK']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'v_goal', mount: 'vertical', room: 'Ballroom', name: 'Goalpost Gala', note: 'A ground-supported goalpost upstage, washes on totems out front.', specs: [[BEAM350, 8, 'GOALPOST'], [K10, 4, 'GOALPOST'], [PAR, 6, 'TOTEMS']], moves: { [BEAM350]: 'sweep' }, palette: 0 },
+  { id: 'v_goal2', mount: 'vertical', room: 'Large hall', name: 'Double Goalpost', note: 'Goalposts upstage and at FOH: a full rig with no ceiling rigging.', specs: [[BEAM350, 8, 'GOALPOST'], [K10, 6, 'GOALPOST'], [PAR, 8, 'GOALPOST_FOH']], moves: { [BEAM350]: 'fan' }, palette: 3 },
+  { id: 'v_wall', mount: 'vertical', room: 'Ballroom', name: 'Totem Light Wall', note: 'A row of short totems behind the stage, beams on each.', specs: [[BEAM230, 8, 'TOTEM_ROW'], [K10, 4, 'TOTEMS']], moves: { [BEAM230]: 'fan' }, palette: 2 },
+  { id: 'v_front4', mount: 'vertical', room: 'Ballroom', name: 'Four-Totem Front Light', note: 'Four totems across the stage front for even face light.', specs: [[PAR, 8, 'TOTEMS_FRONT4'], [K10, 4, 'TOTEMS_BACK']], moves: {}, palette: 1 },
+  { id: 'v_wedding', mount: 'vertical', room: 'Ballroom', name: 'Wedding Totems', note: 'Warm totem wash, uplit walls and beams for the march-in.', specs: [[K10, 4, 'TOTEMS'], [BEAM350, 4, 'TOWERS'], [PAR, 12, 'WALLS']], moves: { [BEAM350]: 'circle' }, palette: 4 },
+  { id: 'v_tall', mount: 'vertical', room: 'Large hall', name: 'Tall Towers Reveal', note: 'Two 6 m towers either side for a big product reveal.', specs: [[BEAM350, 8, 'TOWERS_TALL'], [K10, 4, 'TOTEMS'], [DOT, 4, 'TOTEM_ROW']], moves: { [BEAM350]: 'circle' }, palette: 0 },
+  { id: 'v_aud', mount: 'vertical', room: 'Ballroom', name: 'Audience Side Totems', note: 'Totems down both sides of the room for the dance floor.', specs: [[BEAM230, 6, 'AUD_TOTEMS'], [K10, 4, 'TOTEMS']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'v_dinner', mount: 'vertical', room: 'Ballroom', name: 'Dinner & Dance Totems', note: 'Calm totem wash for dinner, side totems for the party.', specs: [[K10, 4, 'TOTEMS'], [BEAM230, 6, 'AUD_TOTEMS'], [PAR, 8, 'WALLS']], moves: { [BEAM230]: 'fan' }, palette: 3 },
+  { id: 'v_awards', mount: 'vertical', room: 'Large hall', name: 'Award Night Ladders', note: 'Ladders, a goalpost and front totems for winner reveals.', specs: [[BEAM350, 8, 'LADDERS'], [K10, 6, 'GOALPOST'], [PAR, 6, 'TOTEMS']], moves: { [BEAM350]: 'ballyhoo' }, palette: 3 },
+  { id: 'v_band', mount: 'vertical', room: 'Ballroom', name: 'Band on Booms', note: 'Booms for the band, back-light totems and a pixel lip.', specs: [[K10, 6, 'BOOMS'], [BEAM230, 4, 'TOTEMS_BACK'], [PIX, 6, 'FLOOR']], moves: { [BEAM230]: 'fan' }, palette: 2 },
+  { id: 'v_dj', mount: 'vertical', room: 'Special stage', name: 'DJ Totem Club', note: 'Totems behind the DJ, side towers and floor pixels.', specs: [[BEAM230, 8, 'TOTEM_ROW'], [BEAM230, 4, 'TOWERS'], [PIX, 8, 'FLOOR']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'v_runway', mount: 'vertical', room: 'Special stage', name: 'Runway Totems', note: 'Front totems and towers framing a T-stage runway.', specs: [[K10, 6, 'TOTEMS_FRONT4'], [BEAM350, 4, 'TOWERS'], [PAR, 8, 'RUNWAY_FLOOR']], moves: { [BEAM350]: 'sweep' }, palette: 1 },
+  { id: 'v_conf', mount: 'vertical', room: 'Large hall', name: 'Conference Goalpost', note: 'Even front light from a FOH goalpost, nothing near the screens.', specs: [[PAR, 10, 'GOALPOST_FOH'], [K10, 4, 'TOTEMS_BACK']], moves: {}, palette: 1 },
+  { id: 'v_entrance', mount: 'vertical', room: 'Any room', name: 'Grand Entrance', note: 'Totems at the doors and down the sides for a walk-in.', specs: [[BEAM350, 4, 'ENTRANCE'], [K10, 6, 'AUD_TOTEMS'], [PAR, 4, 'TOTEMS']], moves: { [BEAM350]: 'circle' }, palette: 0 },
+  { id: 'v_centre', mount: 'vertical', room: 'Special stage', name: 'Centre Stage Towers', note: 'Four totems around a centre stage, plus side towers.', specs: [[K10, 8, 'TOTEMS_FRONT4'], [BEAM350, 4, 'TOWERS_TALL']], moves: { [BEAM350]: 'fan' }, palette: 0 },
+
+  // Floor & stage only: nothing rigged at all
   { id: 'uplight', mount: 'floor', room: 'Any room', name: 'Room Uplighting', note: 'Uplights around the walls plus a soft stage-front wash.', specs: [[PAR, 16, 'WALLS'], [PAR, 4, 'FLOOR']], moves: {}, palette: 4 },
   { id: 'floorpkg', mount: 'floor', room: 'Ballroom', name: 'Upstage Floor Package', note: 'Beams and bars on the stage floor upstage, pixel line on the lip.', specs: [[BEAM230, 8, 'FLOORPKG'], [DOT, 6, 'FLOORPKG'], [PIX, 6, 'FLOOR']], moves: { [BEAM230]: 'fan' }, palette: 0 },
+  { id: 'f_talk', mount: 'floor', room: 'Small room', name: 'Talk: Floor Front Light', note: 'Washes on the floor in front of the stage for speakers.', specs: [[K10, 4, 'FLOOR'], [PAR, 6, 'WALLS']], moves: {}, palette: 1 },
+  { id: 'f_smallparty', mount: 'floor', room: 'Small room', name: 'Small Party Floor', note: 'Beams upstage on the floor and uplit corners.', specs: [[BEAM230, 4, 'FLOORPKG'], [PAR, 6, 'CORNERS']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'f_wedding', mount: 'floor', room: 'Ballroom', name: 'Wedding Uplights', note: 'Warm uplighting all round and a soft stage wash.', specs: [[PAR, 20, 'WALLS'], [K10, 4, 'FLOOR']], moves: {}, palette: 4 },
+  { id: 'f_gala', mount: 'floor', room: 'Ballroom', name: 'Gala Floor Package', note: 'Hybrids upstage, washes on the lip, uplit walls.', specs: [[BEAM350, 8, 'FLOORPKG'], [K10, 6, 'FLOOR'], [PAR, 12, 'WALLS']], moves: { [BEAM350]: 'sweep' }, palette: 0 },
+  { id: 'f_sides', mount: 'floor', room: 'Ballroom', name: 'Stage Side Floor Light', note: 'Lights on the stage floor down both sides, lighting across.', specs: [[K10, 8, 'STAGE_SIDES'], [BEAM230, 4, 'FLOORPKG']], moves: { [BEAM230]: 'fan' }, palette: 3 },
+  { id: 'f_band', mount: 'floor', room: 'Ballroom', name: 'Band Floor Rig', note: 'Floor beams behind the band, side washes and a pixel lip.', specs: [[BEAM230, 6, 'FLOORPKG'], [K10, 6, 'STAGE_SIDES'], [PIX, 6, 'FLOOR']], moves: { [BEAM230]: 'fan' }, palette: 2 },
+  { id: 'f_dance', mount: 'floor', room: 'Ballroom', name: 'Dance Floor Ring', note: 'A ring of beams on the floor around the dance floor.', specs: [[BEAM230, 8, 'DANCE'], [PAR, 8, 'WALLS']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'f_dinnerdance', mount: 'floor', room: 'Ballroom', name: 'Dinner & Dance Floor', note: 'Uplights for dinner, a dance ring for the party.', specs: [[PAR, 12, 'WALLS'], [BEAM230, 6, 'DANCE'], [K10, 4, 'FLOOR']], moves: { [BEAM230]: 'fan' }, palette: 3 },
+  { id: 'f_awards', mount: 'floor', room: 'Large hall', name: 'Award Night Floor', note: 'Big floor package upstage and side washes for reveals.', specs: [[BEAM350, 10, 'FLOORPKG'], [K10, 8, 'STAGE_SIDES'], [DOT, 6, 'FLOORPKG']], moves: { [BEAM350]: 'ballyhoo' }, palette: 3 },
+  { id: 'f_launch', mount: 'floor', room: 'Large hall', name: 'Product Launch Floor', note: 'Beams from the floor and pixel lines for the reveal.', specs: [[BEAM350, 8, 'FLOORPKG'], [PIX, 8, 'FLOOR'], [K10, 6, 'STAGE_SIDES']], moves: { [BEAM350]: 'circle' }, palette: 0 },
+  { id: 'f_concert', mount: 'floor', room: 'Large hall', name: 'Concert Floor Package', note: 'Lots of floor beams, bars and pixels — no rigging needed.', specs: [[BEAM230, 12, 'FLOORPKG'], [DOT, 8, 'FLOORPKG'], [PIX, 8, 'FLOOR'], [K10, 6, 'STAGE_SIDES']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'f_conf', mount: 'floor', room: 'Large hall', name: 'Conference Floor Light', note: 'Floor washes for presenters, uplit walls, nothing on the screens.', specs: [[K10, 6, 'FLOOR'], [PAR, 12, 'WALLS']], moves: {}, palette: 1 },
+  { id: 'f_runway', mount: 'floor', room: 'Special stage', name: 'Runway Floor Line', note: 'Lights along both sides of the runway on the floor.', specs: [[PAR, 12, 'RUNWAY_FLOOR'], [BEAM350, 4, 'FLOORPKG']], moves: { [BEAM350]: 'sweep' }, palette: 1 },
+  { id: 'f_dj', mount: 'floor', room: 'Special stage', name: 'DJ Floor Club', note: 'Beams behind the DJ, pixel lip, a dance ring.', specs: [[BEAM230, 8, 'FLOORPKG'], [PIX, 6, 'FLOOR'], [BEAM230, 6, 'DANCE']], moves: { [BEAM230]: 'ballyhoo' }, palette: 2 },
+  { id: 'f_corners', mount: 'floor', room: 'Any room', name: 'Corner Washes', note: 'Big washes in the corners for an even room colour.', specs: [[K10, 6, 'CORNERS'], [PAR, 8, 'WALLS']], moves: {}, palette: 4 },
+  { id: 'f_cocktail', mount: 'floor', room: 'Any room', name: 'Cocktail Uplighting', note: 'Soft colour on the walls only, very low key.', specs: [[PAR, 14, 'WALLS']], moves: {}, palette: 3 },
+  { id: 'f_theatre', mount: 'floor', room: 'Ballroom', name: 'Theatre Floor Wash', note: 'Front washes on the floor plus side light on the stage.', specs: [[K10, 6, 'FLOOR'], [PAR, 8, 'STAGE_SIDES']], moves: {}, palette: 1 },
+  { id: 'f_centre', mount: 'floor', room: 'Special stage', name: 'Centre Stage Ring', note: 'A ring of lights on the floor around a centre stage.', specs: [[K10, 8, 'DANCE'], [PAR, 8, 'WALLS']], moves: {}, palette: 0 },
 ];
 export const mountOf = (p) => p.mount || 'flown';
 
@@ -89,6 +132,38 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
         const rcx = s.shape === 'T' ? runwayX(venue) + rw / 2 : cx;
         return [T('RWL', { kind: 'straight', name: 'Runway L', len: r1(rd), x: r1(rcx - rw / 2 - 1), y: r1(st.h), angle: 90, dir: 'v' }), T('RWR', { kind: 'straight', name: 'Runway R', len: r1(rd), x: r1(rcx + rw / 2 + 1), y: r1(st.h), angle: 90, dir: 'v' })];
       }
+      // ---- more flown positions ----
+      case 'MID': { const len = Math.max(4, Math.min(st.w + 4, W - 4)); return [T('MID', { kind: 'straight', name: 'Mid-room Truss', len: r1(len), x: r1(cx - len / 2), y: r1(Math.min(L - 2, st.h + (L - st.h) * 0.5)), angle: 0, dir: 'h', trim: 6.5 })]; }
+      case 'SIDES': { const len = r1(Math.max(4, Math.min(L - st.h - 3, 14))); const off = Math.min(W / 2 - 1.5, st.w / 2 + 3); return [T('SDL', { kind: 'straight', name: 'Side Truss SR', len, x: r1(cx - off), y: r1(st.h + 1.5), angle: 90, dir: 'v', trim: 6.5 }), T('SDR', { kind: 'straight', name: 'Side Truss SL', len, x: r1(cx + off), y: r1(st.h + 1.5), angle: 90, dir: 'v', trim: 6.5 })]; }
+      case 'BOX': { // a box of four trusses over the stage
+        const bw = r1(Math.max(4, st.w - 1)), bd = r1(Math.max(2, st.d - 1.5)), bx = r1(cx - bw / 2), by = r1(y0 + 0.8);
+        return [T('BXU', { kind: 'straight', name: 'Box US', len: bw, x: bx, y: by, angle: 0, dir: 'h' }), T('BXD', { kind: 'straight', name: 'Box DS', len: bw, x: bx, y: r1(by + bd), angle: 0, dir: 'h' }),
+          T('BXL', { kind: 'straight', name: 'Box SR', len: bd, x: bx, y: by, angle: 90, dir: 'v' }), T('BXR', { kind: 'straight', name: 'Box SL', len: bd, x: r1(bx + bw), y: by, angle: 90, dir: 'v' })];
+      }
+      case 'FINGERS': { // trusses fanning out from upstage centre
+        const len = r1(Math.max(3, Math.min(st.d + 1.5, 8))), ang = [50, 70, 90, 110, 130];
+        return ang.map((a, k) => T('FG' + k, { kind: 'straight', name: `Finger ${k + 1}`, len, x: r1(cx), y: r1(y0 + 0.6), angle: a, dir: a === 90 ? 'v' : 'h' }));
+      }
+      case 'GRID': return [0.2, 0.5, 0.8].map((f, k) => { const len = Math.max(4, Math.min(st.w, W - 2)); return T('GR' + k, { kind: 'straight', name: ['Grid US', 'Grid Mid', 'Grid DS'][k], len: r1(len), x: r1(cx - len / 2), y: r1(y0 + st.d * f), angle: 0, dir: 'h' }); });
+      case 'AUDIENCE': { // two trusses across the audience (party / dance floor light)
+        const len = Math.max(4, Math.min(W - 4, st.w + 6));
+        return [0.4, 0.75].map((f, k) => T('AU' + k, { kind: 'straight', name: `Audience Truss ${k + 1}`, len: r1(len), x: r1(cx - len / 2), y: r1(st.h + (L - st.h) * f), angle: 0, dir: 'h', trim: 6.5 }));
+      }
+      // ---- more ground-supported (vertical) positions ----
+      case 'GOALPOST': { const len = r1(Math.max(4, Math.min(st.w + 2, W - 2))); return [T('GP', { kind: 'goalpost', name: 'Goalpost US', len, x: r1(cx - len / 2), y: r1(y0 + Math.max(0.6, st.d * 0.25)), angle: 0, dir: 'h', trim: 5 })]; }
+      case 'GOALPOST_FOH': { const len = r1(Math.max(4, Math.min(st.w + 2, W - 2))); return [T('GPF', { kind: 'goalpost', name: 'Goalpost FOH', len, x: r1(cx - len / 2), y: r1(Math.min(L - 2, st.h + 3.5)), angle: 0, dir: 'h', trim: 5 })]; }
+      case 'TOTEM_ROW': { // a row of totems behind the stage (a light wall)
+        const k = Math.max(4, Math.min(8, Math.round(st.w / 2))), gap = (st.w - 1) / (k - 1);
+        return Array.from({ length: k }, (_, i) => T('TR' + i, { kind: 'tower', name: `Totem US ${i + 1}`, len: 0.3, x: r1(st.x + 0.5 + gap * i), y: r1(Math.max(0.4, y0 + 0.4)), trim: 3 }));
+      }
+      case 'TOTEMS_FRONT4': { const xs = [st.x - 1, st.x + st.w * 0.3, st.x + st.w * 0.7, st.x + st.w + 1]; return xs.map((x, i) => T('TF' + i, { kind: 'tower', name: `Totem front ${i + 1}`, len: 0.3, x: r1(Math.max(0.6, Math.min(W - 0.6, x))), y: r1(Math.min(L - 1, st.h + 2.5)), trim: 3.5 })); }
+      case 'AUD_TOTEMS': { // totems down both sides of the audience
+        const rows = 3; const out = [];
+        for (let i = 0; i < rows; i++) { const y = r1(Math.min(L - 1.5, st.h + 3 + ((L - st.h - 5) * i) / Math.max(1, rows - 1))); out.push(T('ATL' + i, { kind: 'tower', name: `Side totem SR ${i + 1}`, len: 0.3, x: 1.2, y, trim: 3, aud: true }), T('ATR' + i, { kind: 'tower', name: `Side totem SL ${i + 1}`, len: 0.3, x: r1(W - 1.2), y, trim: 3, aud: true })); }
+        return out;
+      }
+      case 'TOWERS_TALL': return [T('TTL', { kind: 'tower', name: 'Tall tower SR', len: 0.3, x: r1(Math.max(0.8, st.x - 1.5)), y: r1(y0 + st.d * 0.4), trim: 6 }), T('TTR', { kind: 'tower', name: 'Tall tower SL', len: 0.3, x: r1(Math.min(W - 0.8, st.x + st.w + 1.5)), y: r1(y0 + st.d * 0.4), trim: 6 })];
+      case 'ENTRANCE': return [T('ENL', { kind: 'tower', name: 'Entrance totem L', len: 0.3, x: r1(W / 2 - 2), y: r1(L - 1), trim: 3, aud: true }), T('ENR', { kind: 'tower', name: 'Entrance totem R', len: 0.3, x: r1(W / 2 + 2), y: r1(L - 1), trim: 3, aud: true })];
       default: return [];
     }
   };
@@ -138,6 +213,21 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       // upstage on the stage floor, across the stage
       const len = st.w - 1.5;
       list.forEach((s, j) => { placed[`${s.g.id}:${s.i}`] = { x: r1(st.x + 0.75 + (list.length === 1 ? len / 2 : (len * j) / (list.length - 1))), y: r1(y0 + 0.7 + (j % 2) * 0.5), rot: 0, pos: 'Floor', h: r1(stageH + 0.3) }; });
+    } else if (where === 'STAGE_SIDES') {
+      // on the stage floor along both sides, lighting across
+      const half = Math.ceil(list.length / 2);
+      list.forEach((s, j) => { const left = j < half, k = left ? j : j - half, m = left ? half : list.length - half; placed[`${s.g.id}:${s.i}`] = { x: r1(left ? st.x + 0.4 : st.x + st.w - 0.4), y: r1(y0 + 0.8 + ((st.d - 1.6) * (m === 1 ? 0.5 : k / (m - 1)))), rot: 0, pos: 'Floor', h: r1(stageH + 0.3), _aim: { x: r1(cx), y: null } }; });
+    } else if (where === 'CORNERS') {
+      const pts = [[0.6, 0.6], [W - 0.6, 0.6], [0.6, L - 0.6], [W - 0.6, L - 0.6], [W / 2, L - 0.6], [0.6, L / 2], [W - 0.6, L / 2]];
+      list.forEach((s, j) => { const p = pts[j % pts.length]; placed[`${s.g.id}:${s.i}`] = { x: r1(p[0]), y: r1(p[1]), rot: 0, pos: 'Floor' }; });
+    } else if (where === 'DANCE') {
+      // a ring on the floor around the dance floor (middle of the audience)
+      const dx = cx, dy = r1(st.h + Math.min(5, (L - st.h) * 0.4)), rr = Math.min(4, (L - st.h) * 0.3);
+      list.forEach((s, j) => { const a = (j / list.length) * Math.PI * 2; placed[`${s.g.id}:${s.i}`] = { x: r1(dx + Math.cos(a) * rr), y: r1(dy + Math.sin(a) * rr), rot: 0, pos: 'Floor', _aim: { x: r1(dx), y: dy } }; });
+    } else if (where === 'RUNWAY_FLOOR') {
+      const s0 = venue.stage || {}, rw = s0.shape === 'T' ? s0.runW || 2 : 2, rd = s0.shape === 'T' ? s0.runD || 6 : Math.min(8, L - st.h - 2);
+      const rcx = s0.shape === 'T' ? runwayX(venue) + rw / 2 : cx, half = Math.ceil(list.length / 2);
+      list.forEach((s, j) => { const left = j < half, k = left ? j : j - half, m = left ? half : list.length - half; placed[`${s.g.id}:${s.i}`] = { x: r1(rcx + (left ? -1 : 1) * (rw / 2 + 0.6)), y: r1(st.h + 0.5 + (rd - 1) * (m === 1 ? 0.5 : k / (m - 1))), rot: 0, pos: 'Floor', _aim: { x: r1(rcx), y: null } }; });
     } else if (where === 'FLOOR') {
       const len = st.w - 1;
       list.forEach((s, j) => { placed[`${s.g.id}:${s.i}`] = { x: r1(st.x + 0.5 + (list.length === 1 ? len / 2 : (len * j) / (list.length - 1))), y: r1(st.h + 0.3), rot: 0, pos: 'Floor' }; });
@@ -161,7 +251,9 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       if (!p) continue;
       let ax = p.x, aimY = p.pos === 'Floor' ? p.y : Math.min(L - 1, Math.max(p.y + 4, st.h + 3));
       const tr = Object.values(trusses).find((z) => z.name === p.pos);
-      if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: light the stage under it
+      if (p._aim) { ax = p._aim.x ?? ax; aimY = p._aim.y ?? p.y; delete p._aim; } // set by the floor positions
+      else if (tr && tr.aud) { ax = r1(cx); aimY = r1(st.h + (L - st.h) * 0.4); } // audience totems light the dance floor
+      else if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: light the stage under it
       else if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx); aimY = p.y; }                     // booms light across the stage
       else if (tr && tr.kind === 'tower' && p.y > st.h) { ax = r1(cx); aimY = r1(y0 + st.d * 0.5); } // front totems light the stage
       else if (tr && tr.kind === 'tower') { ax = r1(cx); aimY = r1(Math.min(L - 1, st.h + 1)); }  // back light / ladders

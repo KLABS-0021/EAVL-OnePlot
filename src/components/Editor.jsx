@@ -691,7 +691,7 @@ export default function Editor({ initial, onClose }) {
     if (made.length === 1) setSel(made[0]); else { setSelOne(null); setMulti(made); }
   }
 
-  // ---------- Rig presets ----------
+  // ---------- Light presets ----------
   function applyPreset(preset, { style, seed, mode }) {
     const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
     const r = buildRig(preset, { venue: project.venue, stageH: Number((project.view3d && project.view3d.stageH) ?? 1), library, style, seed, idBase: newId('rig'), fidStart: mode === 'add' && lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101 });
@@ -867,7 +867,7 @@ export default function Editor({ initial, onClose }) {
               <option value="">+ Truss ▾</option>
               {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
-            <button className="btn small" onClick={() => setDialog('presets')}>Rig presets</button>
+            <button className="btn small" onClick={() => setDialog('presets')}>Light presets</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={lx.showLabels} onChange={() => setLx((l) => ({ ...l, showLabels: !l.showLabels }))} />DMX labels</label>
             <div className="seg mini" role="group" aria-label="Fixture view">

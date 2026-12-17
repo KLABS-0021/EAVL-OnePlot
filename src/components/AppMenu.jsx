@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 
-export const APP_VERSION = '0.9.0 beta';
+export const APP_VERSION = '0.9.1 beta';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);

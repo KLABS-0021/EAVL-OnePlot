@@ -14,7 +14,7 @@ const LIB = [
 ];
 
 test('every preset builds in every style, with every light placed inside the room', () => {
-  assert.equal(PRESETS.length, 20);
+  assert.equal(PRESETS.length, 60);
   const p = createProject();
   p.venue.width = 30; p.venue.length = 24;
   for (const pr of PRESETS) for (const [style] of STYLES) {
@@ -39,14 +39,15 @@ test('gala summary: counts, DMX universes, weight from the library', () => {
 
 test('three lists: flown, vertical truss, floor & stage', () => {
   const by = (m) => PRESETS.filter((x) => mountOf(x) === m).length;
-  assert.equal(by('flown'), 15); assert.equal(by('vertical'), 3); assert.equal(by('floor'), 2);
+  assert.equal(by('flown'), 20); assert.equal(by('vertical'), 20); assert.equal(by('floor'), 20);
 });
 
-test('vertical and floor presets hang nothing from the ceiling; booms stack shin / mid / head', () => {
+test('vertical presets stand on the floor, floor presets use no truss at all; booms stack shin / mid / head', () => {
   const p = createProject();
   for (const pr of PRESETS.filter((x) => mountOf(x) !== 'flown')) {
     const r = buildRig(pr, { venue: p.venue, library: LIB, stageH: 1 });
-    r.trusses.forEach((t) => assert.equal(t.kind, 'tower', `${pr.id} ${t.name}`));
+    r.trusses.forEach((t) => assert.ok(['tower', 'goalpost'].includes(t.kind), `${pr.id} ${t.name}`)); // ground-supported only
+    if (mountOf(pr) === 'floor') assert.equal(r.trusses.length, 0, pr.id);
   }
   const r = buildRig(PRESETS.find((x) => x.id === 'booms'), { venue: p.venue, library: LIB, stageH: 1 });
   const hs = Object.values(r.placed).filter((q) => q.pos.startsWith('Boom')).map((q) => q.h);
