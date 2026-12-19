@@ -34,6 +34,7 @@ export default function View3DPanel({ project, change, tablesApi, seating, model
       {tablesApi && seating && project.venue.seating !== 'none' && <><h4>Tables</h4><TablesBox tablesApi={tablesApi} seating={seating} /></>}
       <h4>Floor / carpet</h4>
       <Swatches list={FLOORS} value={s.floorColor} field="floorColor" />
+      <label className="field">Ceiling downlights (house lights)<NumInput min="0" max="400" step="1" aria-label="Number of ceiling downlights" presets={[0, 12, 24, 36, 48, 64, 96]} value={s.downlights ?? 24} onChange={(e) => { const n = Math.round(Number(e.target.value)); if (Number.isFinite(n) && n >= 0) set({ downlights: n }); }} /></label>
       <label className="field">Pattern<select value={s.floorPattern || 'plain'} onChange={(e) => set({ floorPattern: e.target.value })}>
         <option value="plain">Plain</option><option value="hotel">Hotel carpet (swirl)</option><option value="diamond">Carpet (diamond)</option><option value="wood">Wood boards</option><option value="marble">Marble</option><option value="tile">Tiles</option>
       </select></label>

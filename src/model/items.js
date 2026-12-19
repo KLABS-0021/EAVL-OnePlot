@@ -12,11 +12,13 @@ export const ITEM_GROUPS = [
   ['backstage', 'Backstage'],
   ['people', 'Audience & people'],
   ['gear', 'Gear & cases'],
+  ['backline', 'Backline'],
 ];
 
 const FT = 0.3048;
 // Choices shown in the right panel for an item (key on the item, list of [value, label]).
-const SKIRT = { key: 'skirt', label: 'Skirting', def: 'white', choices: [['white', 'White'], ['black', 'Black'], ['none', 'No skirting']] };
+const SKIRT = { key: 'skirt', label: 'Skirting', def: 'black', choices: [['white', 'White'], ['black', 'Black'], ['none', 'No skirting']] };
+// face: how an item turns when placed — 'stage' = front to the stage, 'operator' = operator faces the stage
 const POSE = { key: 'pose', label: 'Pose', def: 'stand', choices: [['stand', 'Standing'], ['sit', 'Sitting']] };
 
 export const ITEM_TYPES = [
@@ -27,7 +29,7 @@ export const ITEM_TYPES = [
   { id: 'power3p', group: 'building', label: 'Power 3-phase', w: 0.6, h: 0.6, z: null, shape: 'rect', fill: '#C4320A', stroke: '#C4320A', blocks: false, fixed: true },
   { id: 'smoke', group: 'building', label: 'Smoke detector', w: 0.5, h: 0.5, z: null, shape: 'smoke', fill: '#FFFFFF', stroke: '#B42318', blocks: false, fixed: true },
   { id: 'console', group: 'building', label: 'Console area (FOH)', w: 6, h: 3, z: 0.02, shape: 'area', fill: '#E8EFFC', stroke: '#1F5FD6', blocks: true },
-  { id: 'foyerout', group: 'building', label: 'Foyer (outside the room)', w: 14, h: 8, z: 0.02, shape: 'room', fill: '#FBF6EA', stroke: '#B54708', blocks: false },
+  { id: 'foyerout', group: 'building', label: 'Foyer (outside the room)', w: 14, h: 8, z: 0.02, shape: 'room', fill: '#FBF6EA', stroke: '#B54708', blocks: false, walled: true, c3d: '#5E4A3A' },
   { id: 'foyer', group: 'building', label: 'Foyer area (inside the room)', w: 10, h: 4, z: 0.02, shape: 'area', fill: '#FBF6EA', stroke: '#B54708', blocks: false },
   { id: 'label', group: 'building', label: 'Text label', w: 3, h: 0.8, z: null, shape: 'text', fill: 'none', stroke: 'none', blocks: false },
   // Stage area (decks: people stand on them, height = how high the top is)
@@ -46,7 +48,7 @@ export const ITEM_TYPES = [
   { id: 'registration', group: 'foh', label: 'Registration counter', w: 3, h: 0.6, z: 1.0, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true },
   { id: 'backdrop', group: 'foh', label: 'Photo backdrop', w: 3, h: 0.3, z: 2.4, shape: 'rect', fill: '#E0E7FF', stroke: '#3538CD', blocks: true },
   { id: 'carpet', group: 'foh', label: 'Red carpet', w: 1.5, h: 10, z: 0.01, shape: 'area', fill: '#FEE4E2', stroke: '#B42318', blocks: false, c3d: '#8E1B22' },
-  { id: 'fohtable', group: 'foh', label: 'FOH table (console drape)', w: 2.4, h: 0.9, z: 0.76, shape: 'rect', fill: '#2B2D33', stroke: '#1B2430', blocks: true, top: true,
+  { face: 'operator', id: 'fohtable', group: 'foh', label: 'FOH table (console drape)', w: 2.4, h: 0.9, z: 0.76, shape: 'rect', fill: '#2B2D33', stroke: '#1B2430', blocks: true, top: true,
     opts: [{ key: 'drape', label: 'Console drape', def: 'black', choices: [['black', 'Black drape'], ['none', 'No drape']] }] },
   { id: 'rope', group: 'foh', label: 'Rope barrier', w: 2, h: 0.1, z: 1.0, shape: 'rect', fill: '#C9A55B', stroke: '#8A6D2F', blocks: true },
   // Food & drinks
@@ -55,32 +57,46 @@ export const ITEM_TYPES = [
   { id: 'cake', group: 'fnb', label: 'Cake table', w: 1.2, h: 1.2, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true, top: true },
   // Tables
   { id: 'ibm', group: 'tables', label: 'IBM table (narrow)', w: 1.8, h: 0.45, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true, opts: [SKIRT] },
-  { id: 'chairbanquet', group: 'tables', label: 'Banquet chair', w: 0.45, h: 0.5, z: 0.95, shape: 'chair', fill: '#C9A55B', stroke: '#8A6D2F', blocks: true },
-  { id: 'chairplain', group: 'tables', label: 'Plain chair', w: 0.45, h: 0.5, z: 0.85, shape: 'chair', fill: '#2B2D33', stroke: '#1B2430', blocks: true },
-  { id: 'oblong', group: 'tables', label: 'Oblong table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true, opts: [SKIRT] },
+  { face: 'stage', id: 'chairbanquet', group: 'tables', label: 'Banquet chair', w: 0.45, h: 0.5, z: 0.95, shape: 'chair', fill: '#C9A55B', stroke: '#8A6D2F', blocks: true },
+  { face: 'stage', id: 'chairplain', group: 'tables', label: 'Plain chair', w: 0.45, h: 0.5, z: 0.85, shape: 'chair', fill: '#2B2D33', stroke: '#1B2430', blocks: true },
+  { id: 'oblong', group: 'tables', label: 'Oblong table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true, opts: [{ ...SKIRT, def: 'white' }] },
   { id: 'roundtable', group: 'tables', label: 'Round table', w: 1.8, h: 1.8, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true, top: true },
   // Backstage
   { id: 'drape', group: 'backstage', label: 'Drape (pipe & drape)', w: 3, h: 0.1, z: 3, shape: 'rect', fill: '#1B2430', stroke: '#1B2430', blocks: true },
-  { id: 'greenroom', group: 'backstage', label: 'Green room / holding area', w: 5, h: 4, z: 0.02, shape: 'area', fill: '#ECFDF3', stroke: '#039855', blocks: true },
+  { id: 'greenroom', group: 'backstage', label: 'Green room / holding area', w: 5, h: 4, z: 0.02, shape: 'room', fill: '#ECFDF3', stroke: '#039855', blocks: true, walled: true, c3d: '#4E6B57' },
+  { id: 'dressing', group: 'backstage', label: 'Dressing room', w: 4, h: 3, z: 0.02, shape: 'room', fill: '#FDF2FA', stroke: '#C11574', blocks: true, walled: true, c3d: '#6B4E5E' },
+  { id: 'crewroom', group: 'backstage', label: 'Crew / store room', w: 4, h: 3, z: 0.02, shape: 'room', fill: '#F2F4F7', stroke: '#475467', blocks: true, walled: true, c3d: '#4A4F59' },
   { id: 'crewtable', group: 'backstage', label: 'Crew table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#F2F4F7', stroke: '#3C4757', blocks: true, top: true },
   // Building structure (warns when a truss hits it)
   { id: 'ceilbeam', group: 'building', label: 'Ceiling beam', w: 12, h: 0.6, z: 0.8, shape: 'beam', fill: '#D0D5DD', stroke: '#667085', blocks: false,
     opts: [{ key: 'depth', label: 'Beam depth (drops below the ceiling)', def: 0.8, choices: [[0.4, '0.4 m'], [0.6, '0.6 m'], [0.8, '0.8 m'], [1.0, '1.0 m'], [1.2, '1.2 m'], [1.5, '1.5 m']] }] },
   // Audience & people (real heights: men 1.85 m, women 1.65 m)
   ...[['presenter', 'Presenter / emcee'], ['singer', 'Singer'], ['keynote', 'Keynote speaker'], ['guest', 'Guest']].flatMap(([r, l]) => [
-    { id: r + 'M', group: 'people', label: l + ' (male)', w: 0.55, h: 0.4, z: 1.85, shape: 'person', fill: '#1F5FD6', stroke: '#1B2430', blocks: true, person: { sex: 'M', role: r }, opts: [POSE] },
-    { id: r + 'F', group: 'people', label: l + ' (female)', w: 0.5, h: 0.38, z: 1.65, shape: 'person', fill: '#C11574', stroke: '#1B2430', blocks: true, person: { sex: 'F', role: r }, opts: [POSE] },
+    { id: r + 'M', face: r === 'guest' ? 'stage' : undefined, group: 'people', label: l + ' (male)', w: 0.55, h: 0.4, z: 1.85, shape: 'person', fill: '#1F5FD6', stroke: '#1B2430', blocks: true, person: { sex: 'M', role: r }, opts: [POSE] },
+    { id: r + 'F', face: r === 'guest' ? 'stage' : undefined, group: 'people', label: l + ' (female)', w: 0.5, h: 0.38, z: 1.65, shape: 'person', fill: '#C11574', stroke: '#1B2430', blocks: true, person: { sex: 'F', role: r }, opts: [POSE] },
   ]),
   // Gear & cases
   { id: 'flightcase', group: 'gear', label: 'Flight case (on wheels)', w: 1.2, h: 0.6, z: 0.8, shape: 'case', fill: '#2B2D33', stroke: '#98A2B3', blocks: true, top: true, tilt: true },
   { id: 'laptop', group: 'gear', label: 'Laptop', w: 0.34, h: 0.24, z: 0.24, shape: 'rect', fill: '#C3CAD4', stroke: '#475467', blocks: false },
   { id: 'desktop', group: 'gear', label: 'Desktop PC + monitor', w: 0.75, h: 0.35, z: 0.5, shape: 'rect', fill: '#344054', stroke: '#1B2430', blocks: false },
+  // Backline (moved in the SX tab)
+  { id: 'drumkit', group: 'backline', dept: 'sound', label: 'Drum kit', w: 1.8, h: 1.5, z: 1.5, shape: 'kit', fill: '#B42318', stroke: '#1B2430', blocks: true, words: 'drums kick snare cymbals',
+    opts: [{ key: 'finish', label: 'Shells', def: 'red', choices: [['red', 'Red sparkle'], ['black', 'Black'], ['wood', 'Natural wood'], ['white', 'White']] }] },
+  { id: 'drumriser', group: 'backline', dept: 'sound', label: 'Drum riser', w: 2.44, h: 2.44, z: 0.4, shape: 'rect', fill: '#3A3D44', stroke: '#1B2430', blocks: true, top: true, words: 'platform drum stage riser',
+    heights: [[0.2, '0.2 m (8")'], [0.4, '0.4 m (16")'], [0.6, '0.6 m (24")']] },
+  { id: 'gtramp', group: 'backline', dept: 'sound', label: 'Guitar amp (combo)', w: 0.65, h: 0.3, z: 0.55, shape: 'rect', fill: '#1A1B1F', stroke: '#C9A55B', blocks: true, words: 'guitar amplifier combo marshall fender' },
+  { id: 'bassamp', group: 'backline', dept: 'sound', label: 'Bass amp (head + cab)', w: 0.62, h: 0.45, z: 1.25, shape: 'rect', fill: '#1A1B1F', stroke: '#98A2B3', blocks: true, words: 'bass amplifier cabinet 4x10' },
+  { id: 'keys', group: 'backline', dept: 'sound', label: 'Keyboard on stand', w: 1.35, h: 0.45, z: 0.95, shape: 'rect', fill: '#2B2D33', stroke: '#D0D5DD', blocks: true, words: 'piano synth keyboard stand nord', face: 'stage',
+    opts: [{ key: 'tiers', label: 'Tiers', def: 1, choices: [[1, 'One keyboard'], [2, 'Two keyboards (double stand)']] }] },
+  { id: 'micstand', group: 'backline', dept: 'sound', label: 'Mic stand (boom)', w: 0.6, h: 0.6, z: 1.6, shape: 'circle', fill: '#344054', stroke: '#1B2430', blocks: false, round: false, words: 'microphone boom stand vocal' },
+  { id: 'dibox', group: 'backline', dept: 'sound', label: 'DI box', w: 0.13, h: 0.1, z: 0.05, shape: 'rect', fill: '#1F5FD6', stroke: '#1B2430', blocks: false, words: 'direct input di box radial' },
+  { id: 'gtrstand', group: 'backline', dept: 'sound', label: 'Guitar on stand', w: 0.4, h: 0.45, z: 1.05, shape: 'rect', fill: '#7A2E0E', stroke: '#1B2430', blocks: false, words: 'guitar bass stand instrument' },
   // Department gear (moved in its own tab)
-  { id: 'ltdesk', group: 'gear', label: 'Lighting desk', w: 0.95, h: 0.6, z: 0.2, shape: 'desk', fill: '#1B2430', stroke: '#1F5FD6', blocks: false, dept: 'lx',
+  { face: 'operator', id: 'ltdesk', group: 'gear', label: 'Lighting desk', w: 0.95, h: 0.6, z: 0.2, shape: 'desk', fill: '#1B2430', stroke: '#1F5FD6', blocks: false, dept: 'lx',
     opts: [{ key: 'model', label: 'Desk', def: 'tiger', choices: [['tiger', 'Avolites Tiger Touch II'], ['arena', 'Avolites Arena'], ['ma3l', 'grandMA3 light'], ['ma3f', 'grandMA3 full-size']] }] },
-  { id: 'camera', group: 'gear', label: 'Camera on tripod (with operator)', w: 0.9, h: 0.9, z: 1.6, shape: 'camera', fill: '#7A5AF8', stroke: '#1B2430', blocks: true, dept: 'led',
+  { face: 'stage', id: 'camera', group: 'gear', label: 'Camera on tripod (with operator)', w: 0.9, h: 0.9, z: 1.6, shape: 'camera', fill: '#7A5AF8', stroke: '#1B2430', blocks: true, dept: 'led',
     opts: [{ key: 'op', label: 'Operator', def: 'yes', choices: [['yes', 'With operator'], ['no', 'Camera only']] }, { key: 'kind', label: 'Camera', def: 'studio', choices: [['studio', 'Broadcast (long lens)'], ['ptz', 'PTZ on stand']] }] },
-  { id: 'switcher', group: 'gear', label: 'Vision switcher desk (FOH)', w: 1.2, h: 0.5, z: 0.45, shape: 'desk', fill: '#1B2430', stroke: '#7A5AF8', blocks: false, dept: 'led' },
+  { face: 'operator', id: 'switcher', group: 'gear', label: 'Vision switcher desk (FOH)', w: 1.2, h: 0.5, z: 0.45, shape: 'desk', fill: '#1B2430', stroke: '#7A5AF8', blocks: false, dept: 'led' },
 ];
 
 // Items that move with the main stage when you drag it (its steps and its back drape).

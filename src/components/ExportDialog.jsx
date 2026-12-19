@@ -8,6 +8,7 @@ import { buildPdf, plotPngBlob } from '../export/pdf.js';
 import { pixelMapBlob } from '../export/pixelMap.js';
 import { saveFile, safeName } from '../export/download.js';
 import PdfPreview from './PdfPreview.jsx';
+import Backdrop from './Backdrop.jsx';
 
 const DEPT_NAMES = { all: 'Combined', lx: 'Lighting', sound: 'Sound', led: 'LED' };
 
@@ -63,7 +64,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
   });
 
   return (
-    <div className="backdrop" onMouseDown={busy || preview ? undefined : onClose}>
+    <Backdrop onMouseDown={busy || preview ? undefined : onClose}>
       <div className="dialog export-dlg" role="dialog" aria-label="Export" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>Export</h2>
@@ -123,6 +124,6 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
         {err && <p className="error">⚠ {err}</p>}
       </div>
       {preview && <PdfPreview blob={preview.blob} titles={preview.titles} fileName={pdfName} onSave={savePreview} onClose={() => setPreview(null)} />}
-    </div>
+    </Backdrop>
   );
 }

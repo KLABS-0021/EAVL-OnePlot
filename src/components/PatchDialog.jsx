@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { TYPE_COLOR, pad3, rangeLabel } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
+import Backdrop from './Backdrop.jsx';
 
 export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose }) {
   const { res, occ, clash } = patch;
@@ -13,7 +14,7 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
   const used = A.filter(Boolean).length;
 
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog wide" role="dialog" aria-label="DMX patch" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>DMX patch</h2>
@@ -67,6 +68,6 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
           </div>
         )}
       </div>
-    </div>
+    </Backdrop>
   );
 }

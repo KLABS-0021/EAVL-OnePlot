@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { SOUND_KINDS, MIC_TYPES } from '../model/sound.js';
 import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
 
-export default function SoundPanel({ project, library, delays, placing, setPlacing, openLibrary, onSelect, cableDraft, startCable }) {
+export default function SoundPanel({ project, library, delays, placing, setPlacing, openLibrary, onSelect, cableDraft, startCable, openItems }) {
   const items = project.sound.items;
   const speakers = items.filter((i) => i.kind === 'speaker');
   const byLib = {};
@@ -22,18 +22,7 @@ export default function SoundPanel({ project, library, delays, placing, setPlaci
     <div className="panel-body">
       <button className="btn" onClick={openLibrary}>Speaker library</button>
 
-      <label className="field">Add speaker
-        <select value="" onChange={(e) => e.target.value && setPlacing({ type: 'sound', kind: 'speaker', libId: e.target.value })}>
-          <option value="">{library.length ? 'Choose speaker…' : 'Library is empty: open Speaker library'}</option>
-          {library.map((l) => <option key={l.id} value={l.id}>{l.brand} {l.model} ({l.type})</option>)}
-        </select>
-      </label>
-      <label className="field">Add other sound gear
-        <select value="" onChange={(e) => e.target.value && setPlacing({ type: 'sound', kind: e.target.value })}>
-          <option value="">Choose…</option>
-          {SOUND_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-        </select>
-      </label>
+      <button className="btn lib-open" onClick={openItems}><span aria-hidden="true">▦</span> Add from Library <kbd>L</kbd></button>
       {placingLabel && <span className="hint">Tap the plan to place: {placingLabel}. <button className="linkbtn" onClick={() => setPlacing(null)}>Done</button></span>}
       <button className="btn" onClick={startCable} disabled={!!cableDraft}>{cableDraft ? 'Drawing cable…' : 'Draw cable run'}</button>
 

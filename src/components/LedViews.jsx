@@ -2,6 +2,7 @@
 import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
 import { TestPattern } from './LedIcon.jsx';
 import { ledTestUrl } from '../model/ledPattern.js';
+import Backdrop from './Backdrop.jsx';
 
 export function WallFront({ wall, library, showContent, content, video = null, testPattern = false, maxW = 250, maxH = 150 }) {
   const s = wallSpec(wall, library);
@@ -40,7 +41,7 @@ export function LedPreviewDialog({ project, library, video = null, onClose }) {
   const { walls, screens, content } = project.led;
   const test = !!project.led.testPattern, vid = project.led.video ? video : null;
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog wide" role="dialog" aria-label="SHOW LED preview" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>SHOW LED · front view</h2>
@@ -72,6 +73,6 @@ export function LedPreviewDialog({ project, library, video = null, onClose }) {
           })}
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }

@@ -2,7 +2,7 @@
 // or the project info and venue summary when nothing is selected.
 import { Fragment } from 'react';
 import { itemType, itemOpt, itemHeight, itemBox, movesWithStage } from '../model/items.js';
-import { roomArea, SEATING, stageRect } from '../model/project.js';
+import { roomArea, SEATING, stageRect, faceRot, stageFocus } from '../model/project.js';
 import { rangeLabel } from '../model/lx.js';
 import { FixtureIcon } from './FixtureIcon.jsx';
 import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
@@ -95,6 +95,7 @@ function ItemProps({ project, change, id, onSelect, place }) {
       <div className="badge-row"><span className="badge">{t.label.toUpperCase()}</span></div>
       <label className="field">{t.shape === 'text' ? 'Text' : 'Name (optional)'}<input value={it.name || ''} placeholder={t.label} onChange={(e) => setItem({ name: e.target.value })} /></label>
       {it.type === 'door' && <button className="btn primary" onClick={() => setItem({ open: !it.open })}>{it.open ? 'Close door' : 'Open door'}</button>}
+      {t.face && <button className="btn small" onClick={() => { const f = stageFocus(project.venue); setItem({ rot: faceRot(it.x, it.y, f.x, f.y, t.face === 'operator') }); }} title="Turn it to face the stage">↻ Face the stage</button>}
       {(t.opts || []).map((o) => <label key={o.key} className="field">{o.label}<select value={String(itemOpt(it, o.key))} onChange={(e) => { const c = o.choices.find(([v]) => String(v) === e.target.value); setItem({ [o.key]: c ? c[0] : e.target.value }); }}>{o.choices.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>)}
       {t.heights && <label className="field">Height<select value={String(t.heights.find(([v]) => Math.abs(v - itemHeight(it)) < 0.01)?.[0] ?? '')} onChange={(e) => setItem({ height: Math.round(Number(e.target.value) * 1000) / 1000 })}>{!t.heights.some(([v]) => Math.abs(v - itemHeight(it)) < 0.01) && <option value="">{itemHeight(it)} m (custom)</option>}{t.heights.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>}
       {t.tilt && <div className="field"><span>Tilt (tip it on its side)</span><div className="pair">{[0, 15, 45, 90].map((a) => <button key={a} className={'btn small' + ((Number(it.tilt) || 0) === a ? ' primary' : '')} onClick={() => setItem({ tilt: a })}>{a}°</button>)}</div></div>}
@@ -179,6 +180,7 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect, pla
         </>
       )}
       {it.kind === 'mic' && <label className="field">Mic type<select value={it.micType || 'Wired'} onChange={(e) => set({ micType: e.target.value })}>{MIC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>}
+      {it.kind === 'console' && <button className="btn small" onClick={() => { const f = stageFocus(project.venue); set({ rot: faceRot(it.x, it.y, f.x, f.y, true, -1) }); }} title="Turn so the engineer looks at the stage">↻ Face the stage</button>}
       {it.kind === 'console' && <label className="field">Mixer<select value={['M32', 'X32', 'WING'].includes(it.model) ? it.model : it.model ? 'other' : 'M32'} onChange={(e) => { const m = e.target.value; set(m === 'other' ? { model: 'Other', brand: '' } : { model: m, brand: m === 'M32' ? 'Midas' : 'Behringer' }); }}>
         <option value="M32">Midas M32</option><option value="X32">Behringer X32</option><option value="WING">Behringer WING</option><option value="other">Other…</option>
       </select></label>}
@@ -275,6 +277,7 @@ function ScreenProps({ project, id, ledApi, onSelect, place }) {
         <label className="field">Size (inch)<NumInput min="10" max="150" value={t.size} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) set({ size: n }); }} /></label>
         <label className="field">Width<input value={`${tvWidth(t.size)} m`} readOnly /></label>
       </div>
+      <button className="btn small" onClick={() => { const f = stageFocus(project.venue); set({ rot: faceRot(t.x, t.y, f.x, f.y) }); }} title="Turn the screen to face the middle of the stage">↻ Face the stage</button>
       <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value, mount: tvMountFor(e.target.value) })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>
       <label className="field">Stand<select value={t.mount} onChange={(e) => set({ mount: e.target.value })}>{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
       <label className="check"><input type="checkbox" checked={!!t.pattern} onChange={(e) => set({ pattern: e.target.checked })} /> Show test pattern on this screen</label>
@@ -405,4 +408,71 @@ function UtilProps({ project, change, id, place, duplicate, onSelect }) {
       </div>
     </div>
   );
+}
+
+// ---------- Many selected at once: change a setting once, it goes to all of them ----------
+const NUM_LABEL = { rot: 'Rotation (°)', w: 'Width / length (m)', d: 'Depth (m)', h: 'Depth (m)', elev: 'Height (m)', z: 'Height (m)' };
+/**
+ * multi: the selected targets. api: { numbers(t), setNumber(field, value), setFields(kind, patch, filter), faceStage() }
+ */
+export function MultiEdit({ project, multi, api }) {
+  const objs = multi.map((t) => ({ t, o: objOf(project, t) })).filter((x) => x.o);
+  if (!objs.length) return null;
+  // numbers every selected thing has (rotation, height…)
+  const nums = multi.map((t) => api.numbers(t)).filter(Boolean);
+  const common = nums.length === multi.length ? Object.keys(NUM_LABEL).filter((k) => nums.every((n) => typeof n[k] === 'number')) : [];
+  const same = (k) => (nums.every((n) => n[k] === nums[0][k]) ? nums[0][k] : '');
+  const items = objs.filter((x) => x.t.kind === 'item').map((x) => x.o);
+  const types = [...new Set(items.map((i) => i.type))];
+  // item choices (skirting, desk model, pose…) shared by every selected item
+  const optLists = types.map((ty) => itemType(ty).opts || []);
+  const sharedOpts = optLists.length ? optLists[0].filter((o) => optLists.every((l) => l.some((x) => x.key === o.key))) : [];
+  const allHeights = types.length && types.every((ty) => itemType(ty).heights) ? itemType(types[0]).heights : null;
+  const allTilt = types.length && types.every((ty) => itemType(ty).tilt);
+  const screens = objs.filter((x) => x.t.kind === 'screen').map((x) => x.o);
+  const walls = objs.filter((x) => x.t.kind === 'wall').map((x) => x.o);
+  const val = (list, k, def) => (list.every((o) => (o[k] ?? def) === (list[0][k] ?? def)) ? list[0][k] ?? def : '');
+  return (
+    <div className="multi-edit">
+      <h4>Change all {multi.length} together</h4>
+      {common.map((k) => (
+        <label key={k} className="field">{NUM_LABEL[k]}
+          <NumInput key={k + same(k)} aria-label={NUM_LABEL[k]} step={k === 'rot' ? 15 : 0.1} placeholder="mixed" value={same(k)} onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) api.setNumber(k, n); }} />
+        </label>
+      ))}
+      {common.includes('rot') && <div className="pair">{[0, 90, 180, 270].map((a) => <button key={a} className="btn small" onClick={() => api.setNumber('rot', a)}>{a}°</button>)}<button className="btn small" onClick={api.faceStage} title="Turn every one to face the stage">↻ Face stage</button></div>}
+      {sharedOpts.map((o) => (
+        <label key={o.key} className="field">{o.label}
+          <select value={String(val(items, o.key, o.def))} onChange={(e) => { const c = o.choices.find(([v]) => String(v) === e.target.value); if (c) api.setFields('item', { [o.key]: c[0] }); }}>
+            {val(items, o.key, o.def) === '' && <option value="">mixed</option>}
+            {o.choices.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
+          </select>
+        </label>
+      ))}
+      {allHeights && <label className="field">Height<select value="" onChange={(e) => e.target.value && api.setFields('item', { height: Number(e.target.value) })}><option value="">Choose…</option>{allHeights.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+      {allTilt && <div className="field"><span>Tilt</span><div className="pair">{[0, 15, 45, 90].map((a) => <button key={a} className="btn small" onClick={() => api.setFields('item', { tilt: a })}>{a}°</button>)}</div></div>}
+      {items.length > 0 && items.every((i) => i.type === 'door') && <div className="pair"><button className="btn small" onClick={() => api.setFields('item', { open: true })}>Open all</button><button className="btn small" onClick={() => api.setFields('item', { open: false })}>Close all</button></div>}
+      {screens.length > 0 && <>
+        <label className="field">Screen stand<select value={val(screens, 'mount', '')} onChange={(e) => e.target.value && api.setFields('screen', { mount: e.target.value })}>{val(screens, 'mount', '') === '' && <option value="">mixed</option>}{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
+        <label className="field">Screen size (inch)<NumInput min="10" max="150" placeholder="mixed" value={val(screens, 'size', '')} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) api.setFields('screen', { size: n }); }} /></label>
+        <label className="check"><input type="checkbox" checked={screens.every((s) => s.pattern)} onChange={(e) => api.setFields('screen', { pattern: e.target.checked })} /> Test pattern on these screens</label>
+      </>}
+      {walls.length > 0 && <>
+        <div className="field"><span>LED brightness</span><input type="range" min="10" max="100" step="5" aria-label="LED brightness for all" value={val(walls, 'bright', 80) || 80} onChange={(e) => api.setFields('wall', { bright: Number(e.target.value) })} /></div>
+        <label className="field">LED frame<select value={val(walls, 'frame', 'none')} onChange={(e) => e.target.value && api.setFields('wall', { frame: e.target.value })}>{val(walls, 'frame', 'none') === '' && <option value="">mixed</option>}<option value="none">No frame</option><option value="ground">Ground stack</option><option value="flying">Flying bar</option></select></label>
+      </>}
+      {!common.length && !sharedOpts.length && !screens.length && !walls.length && <p className="muted small">These have no setting in common. Pick one to change it alone.</p>}
+    </div>
+  );
+}
+function objOf(project, t) {
+  if (t.kind === 'item') return project.items.find((i) => i.id === t.id);
+  if (t.kind === 'screen') return project.led.screens.find((i) => i.id === t.id);
+  if (t.kind === 'wall') return project.led.walls.find((i) => i.id === t.id);
+  if (t.kind === 'sitem') return project.sound.items.find((i) => i.id === t.id);
+  if (t.kind === 'uitem') return (project.util.items || []).find((i) => i.id === t.id);
+  if (t.kind === 'truss') return project.lx.trusses.find((i) => i.id === t.id);
+  if (t.kind === 'table') return project.tables && project.tables.list.find((i) => i.id === t.id);
+  if (t.kind === 'fixture') return project.lx.placed[t.id];
+  return null;
 }

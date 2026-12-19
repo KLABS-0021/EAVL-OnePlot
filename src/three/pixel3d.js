@@ -16,14 +16,17 @@ function glowTexture() {
 const channelMat = new THREE.MeshLambertMaterial({ color: '#B8BEC6' });
 
 export function buildPixel(g) {
-  g.traverse((o) => { if (o.geometry && o.geometry !== CH) o.geometry.dispose(); if (o.material && o.material.userData.own) o.material.dispose(); });
+  g.traverse((o) => { if (o.geometry && o.geometry !== CH && o.geometry !== HANDLE) o.geometry.dispose(); if (o.material && o.material.userData.own) o.material.dispose(); });
   g.clear();
   g.userData.strips = [];
 }
 const CH = new THREE.BoxGeometry(1, 1, 1);
+const HANDLE = new THREE.SphereGeometry(0.07, 16, 12);
+const handleMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' }), draftMat = new THREE.MeshBasicMaterial({ color: '#E5348A' });
 
 /** Build the strips of the project (call again when they change). */
-export function buildPixelStrips(g, project) {
+/** opts: { draft: points being drawn, selId: strip whose corners get handles } */
+export function buildPixelStrips(g, project, opts = {}) {
   buildPixel(g);
   const strips = (project.pixel && project.pixel.strips) || [];
   for (const strip of strips) {
@@ -39,16 +42,29 @@ export function buildPixelStrips(g, project) {
     core.material.userData.own = true; glow.material.userData.own = true;
     glow.renderOrder = 3;
     g.add(core, glow);
-    // aluminium channel along each straight piece
+    // aluminium channel along each straight piece (it can run up a wall: corners have their own heights)
     const pts = strip.closed && strip.points.length > 2 ? [...strip.points, strip.points[0]] : strip.points;
+    const zOf = (q) => (q.z ?? strip.z ?? 0);
     for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+      const a = pts[i - 1], b = pts[i];
+      const A = new THREE.Vector3(a.x, zOf(a) + 0.004, a.y), Bv = new THREE.Vector3(b.x, zOf(b) + 0.004, b.y), len = A.distanceTo(Bv);
       if (len < 0.01) continue;
       const m = new THREE.Mesh(CH, channelMat);
-      m.scale.set(len, 0.01, 0.022); m.position.set((a.x + b.x) / 2, (strip.z || 0) + 0.004, (a.y + b.y) / 2); m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+      m.scale.set(0.022, 0.01, len); m.position.copy(A).add(Bv).multiplyScalar(0.5); m.lookAt(Bv);
+      m.userData.pick = { kind: 'pstrip', id: strip.id };
       g.add(m);
     }
+    if (opts.selId === strip.id) strip.points.forEach((q, i) => { // corner handles: drag them in 3D
+      const h = new THREE.Mesh(HANDLE, handleMat); h.position.set(q.x, zOf(q) + 0.03, q.y); h.userData.pick = { kind: 'ppoint', id: `${strip.id}:${i}` }; g.add(h);
+    });
     g.userData.strips.push({ strip, samples: sm, color: ca });
+  }
+  const d = opts.draft || [];
+  if (d.length) { // the strip being drawn
+    const pos = d.flatMap((q) => [q.x, (q.z ?? 0) + 0.02, q.y]);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: '#E5348A' })); line.material.userData.own = true; g.add(line);
+    d.forEach((q) => { const h = new THREE.Mesh(HANDLE, draftMat); h.position.set(q.x, (q.z ?? 0) + 0.03, q.y); g.add(h); });
   }
 }
 

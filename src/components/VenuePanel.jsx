@@ -13,7 +13,7 @@ const num = (v, min, max) => { const n = parseFloat(v); return Number.isFinite(n
 const SUBS = [['room', 'Room'], ['stage', 'Stage'], ['audience', 'Audience'], ['doors', 'Doors'], ['foh', 'FOH'], ['more', 'More']];
 const SUB_GROUPS = { room: ['building'], stage: ['stage'], audience: ['tables', 'people'], foh: ['foh', 'fnb', 'gear'], more: ['backstage', 'building', 'stage', 'foh', 'fnb', 'tables', 'people', 'gear'] };
 
-export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect, tablesApi, traceApi, onLook }) {
+export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect, tablesApi, traceApi, onLook, openItems }) {
   const v = project.venue;
   const [sub, setSub] = useState('room');
   const app = useSettings();
@@ -126,7 +126,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
               </div>
             </div>
           )}
-          <p className="muted small">Risers, runways, steps and podium: Add item below. Steps hold on to the stage edge.</p>
+          <p className="muted small">Risers, runways, steps and podium: from the Library. Steps hold on to the stage edge.</p>
         </>
       )}
       </>}
@@ -169,18 +169,13 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
           </div>
         ))}
         <button className={'btn' + (placing === 'door' ? ' primary' : '')} onClick={() => setPlacing(placing === 'door' ? null : 'door')}>+ Add door</button>
+        <p className="muted small">Then tap a wall on the plan. Other items: {""}<button className="linkbtn" onClick={openItems}>Library</button>.</p>
         {project.items.some((i) => i.type === 'door') && <button className="btn small" onClick={() => { const all = project.items.filter((i) => i.type === 'door').every((i) => i.open); change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'door' ? { ...i, open: !all } : i)) })); }}>Open / close all</button>}
       </>}
 
       {sub !== 'doors' && <>
       <div className="section-title">{sub === 'more' ? 'ALL ITEMS' : 'ITEMS'}</div>
-      <label className="field">Add item
-        <select value={placing || ''} onChange={(e) => setPlacing(e.target.value || null)}>
-          <option value="">Choose item…</option>
-          {ITEM_GROUPS.filter(([g]) => SUB_GROUPS[sub].includes(g)).map(([g, gl]) => <optgroup key={g} label={gl}>{ITEM_TYPES.filter((t) => t.group === g && t.id !== 'door' && (!t.dept || t.id === 'scaffold')).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
-        </select>
-        {placing ? <span className="hint">Tap the plan to place a {itemType(placing).label.toLowerCase()}. <button className="linkbtn" onClick={() => setPlacing(null)}>Done</button></span> : <span className="muted">Then tap the plan to place it. Click it to set W × D × H.</span>}
-      </label>
+      <button className="btn lib-open" onClick={openItems}><span aria-hidden="true">▦</span> Add from Library <kbd>L</kbd></button>
 
       {project.items.length > 0 && (
         <div className="chips">

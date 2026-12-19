@@ -564,7 +564,7 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .lab-overview { position: absolute; left: 0; top: 116px; width: 72px; height: 52px; border-radius: 16px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
 .lab-overview.on { background: #F3F4F6; color: #0B0E14; }
 .lab.presenting .lab-overview { display: none; }
-.lab .dept-seg { position: absolute; left: 0; top: 178px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
+.lab .dept-seg { position: absolute; left: 0; top: 240px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
 .lab .dept-seg button { height: 56px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; border-radius: 14px; font-size: 11px; color: #E5E7EB; white-space: nowrap; }
 .lab .dept-seg button.on { background: #F3F4F6; color: #0B0E14; }
 .lab .dept-seg i { width: 10px; height: 10px; }
@@ -686,3 +686,83 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .sl-logo { display: inline-flex; align-items: center; gap: 4px; }
 .sl-logo img { width: 18px; height: 18px; border-radius: 50%; background: #000; }
 .sl-logo-row { margin-top: 6px; flex-wrap: wrap; align-items: center; }
+.lab .lab-overview { color: #E5E7EB; }
+.lab .lab-overview.on { color: #0B0E14; }
+
+/* Lab: Move / Rotate / Height / Scale as a small bar at the top centre, with each key shown */
+.lab .v3-toolbox { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); flex-direction: column; align-items: center; z-index: 6; }
+.lab .v3-tools { flex-direction: row; gap: 2px; padding: 3px; border-radius: 10px; }
+.lab .v3-tools button { flex-direction: row; min-width: 0; min-height: 30px; height: 30px; padding: 0 9px; gap: 5px; font-size: 11px; }
+.lab .v3-tools button svg { width: 13px; height: 13px; }
+.lab .v3-tools kbd { font: 600 10px ui-monospace, monospace; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.12); color: inherit; opacity: .85; }
+.lab .v3-tools button.on kbd { background: rgba(255,255,255,.25); }
+.v3-tools kbd { display: none; }
+.lab .v3-tools kbd { display: inline-block; }
+/* the OnePlot menu opens beside the left bar, not over it */
+.lab .app-menu-list { left: 76px; top: calc(100% + 10px); z-index: 90; }
+
+/* Library (L) */
+.lab .lab-lib { position: absolute; left: 0; top: 178px; width: 72px; height: 52px; border-radius: 16px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; color: #E5E7EB; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.lab .lab-lib span { font-size: 15px; line-height: 1; }
+.lab .lab-lib.on { background: #0A6CFF; color: #fff; border-color: #0A6CFF; }
+.lab.presenting .lab-lib { display: none; }
+.lib-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.lib-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); }
+.lib-search input { border: 0 !important; background: transparent !important; height: 34px; padding: 0; outline: none !important; }
+.lib-tabs { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.lib-tabs button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: var(--ink2); font: 600 11px Inter, system-ui, sans-serif; cursor: pointer; }
+.lib-tabs button i { width: 8px; height: 8px; border-radius: 50%; background: var(--cat); }
+.lib-tabs button.on { background: #F3F4F6; color: #0B0E14; border-color: #F3F4F6; }
+.lib-list { overflow-y: auto; flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px; }
+.lib-cat { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 10px 0 4px; padding: 5px 8px; border-radius: 7px; font: 700 11px Inter, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--cat); background: color-mix(in srgb, var(--cat) 16%, #121620); border-left: 3px solid var(--cat); }
+.lib-cat span { font-weight: 600; opacity: .7; }
+.lib-row { display: flex; align-items: center; border-radius: 8px; cursor: grab; }
+.lib-row:hover, .lib-row.on { background: rgba(255,255,255,.07); }
+.lib-row.on { outline: 1px solid #4D8DFF; }
+.lib-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 6px 6px; border: 0; background: transparent; color: var(--ink); cursor: inherit; font: inherit; }
+.lib-pick i { grid-row: span 2; width: 8px; height: 8px; border-radius: 2px; }
+.lib-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-star { flex: none; width: 30px; height: 30px; border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; border-radius: 6px; }
+.lib-star.on { color: #FDB022; }
+.lib-star:hover { background: rgba(255,255,255,.08); }
+.lib-empty { padding: 16px 6px; }
+.lib-foot { margin: 0; }
+.lab .lib-aside { display: flex; flex-direction: column; }
+.btn.lib-open { display: inline-flex; align-items: center; gap: 6px; justify-content: center; }
+.btn.lib-open kbd { font: 600 10px ui-monospace, monospace; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.14); }
+/* every category name stands out from the items under it */
+.lab .glass .section-title { color: #8FB6FF; letter-spacing: .07em; border-left: 3px solid #4D8DFF; padding-left: 7px; }
+.lab .glass optgroup { color: #8FB6FF; font-weight: 700; }
+
+/* Overview: department row at the bottom centre with pop-up summaries */
+.ov-dock-wrap { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.ov-dock { display: flex; gap: 4px; padding: 5px; border-radius: 16px; pointer-events: auto; }
+.ov-dock button { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-radius: 11px; border: 0; background: transparent; color: #E5E7EB; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.ov-dock button i { width: 9px; height: 9px; border-radius: 50%; }
+.ov-dock button b { font: 600 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 8px; background: rgba(255,255,255,.12); }
+.ov-dock button:hover { background: rgba(255,255,255,.08); }
+.ov-dock button.on { background: #F3F4F6; color: #0B0E14; }
+.ov-dock button.on b { background: rgba(0,0,0,.08); }
+.ov-pop { pointer-events: auto; width: min(420px, 90vw); max-height: 46vh; overflow: auto; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ov-pop-head { display: flex; align-items: center; gap: 10px; }
+.ov-pop-head b { font-size: 14px; }
+.ov-pop-head span { flex: 1; color: var(--ink2); font-size: 12px; }
+.ov-pop table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ov-pop td { padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.ov-pop td:last-child { text-align: right; color: var(--ink2); white-space: nowrap; }
+.ov-pop .btn { align-self: flex-end; }
+
+.pix-corners summary { cursor: pointer; font-size: 12px; color: var(--ink2); padding: 4px 0; }
+.pix-corners table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pix-corners th { text-align: left; font-weight: 600; color: var(--muted); padding: 2px; }
+.pix-corners td { padding: 2px; }
+.pix-corners input { height: 28px; padding: 0 4px; font-size: 12px; }
+
+.vid-rec { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 120; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; font: 600 13px Inter, system-ui, sans-serif; color: #F3F4F6; }
+.vid-dot { width: 10px; height: 10px; border-radius: 50%; background: #F04438; animation: vidBlink 1s infinite; }
+@keyframes vidBlink { 50% { opacity: .3; } }
+.vid-bar { width: 160px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
+.vid-bar i { display: block; height: 100%; background: #F04438; }
+.lab button.lab-overview.on { background: #F3F4F6; border-color: #F3F4F6; color: #0B0E14; }
+.lab button.lab-overview:not(.on) { color: #E5E7EB; }

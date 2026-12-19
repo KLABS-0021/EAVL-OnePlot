@@ -7,6 +7,7 @@ import Logo from './Logo.jsx';
 import NumInput from './NumInput.jsx';
 import { projectToFile, projectFromFile } from '../store/projectFile.js';
 import { saveFile, safeName } from '../export/download.js';
+import Backdrop from './Backdrop.jsx';
 
 export default function StartPage({ onOpen }) {
   const [projects, setProjects] = useState([]);
@@ -110,7 +111,7 @@ function NewProject({ onCancel, onCreate }) {
   }
 
   return (
-    <div className="backdrop" onMouseDown={onCancel}>
+    <Backdrop onMouseDown={onCancel}>
       <form className="dialog" onSubmit={submit} onMouseDown={(e) => e.stopPropagation()}>
         <h2>New project</h2>
         <label>Event name<input autoFocus value={f.event} onChange={set('event')} placeholder="e.g. Gala Dinner" /></label>
@@ -130,6 +131,6 @@ function NewProject({ onCancel, onCreate }) {
           <button type="submit" className="btn primary">Create &amp; open plot →</button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }

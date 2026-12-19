@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listSongs, addSong, updateSong, removeSong, songUrl, analyseSong, MAX_SONG_MB } from '../store/music.js';
 import { MAX_SONG_SEC, CUE_KINDS, mmss, cueAt } from '../model/musicCues.js';
+import Backdrop from './Backdrop.jsx';
 
 export default function MusicDialog({ project, change, looks = [], onClose }) {
   const music = project.sound.music || null;
@@ -76,7 +77,7 @@ export default function MusicDialog({ project, change, looks = [], onClose }) {
   const len = song ? song.end - song.start : 0;
   const curCue = plan ? cueAt(plan.cues, t) : -1;
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog wide music-dlg" role="dialog" aria-label="Music for the light show" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>♫ Music for the light show</h2>
@@ -145,7 +146,7 @@ export default function MusicDialog({ project, change, looks = [], onClose }) {
           </div>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { wallSpec } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
 
-export default function LedPanel({ project, library, ledApi, openLibrary, openPreview, onSelect, placing, setPlacing, videoHere = true }) {
+export default function LedPanel({ project, library, ledApi, openLibrary, openPreview, onSelect, placing, setPlacing, videoHere = true, openItems }) {
   const { walls, screens } = project.led;
   const specs = walls.map((w) => ({ w, s: wallSpec(w, library) }));
   const totals = {};
@@ -16,10 +16,7 @@ export default function LedPanel({ project, library, ledApi, openLibrary, openPr
   return (
     <div className="panel-body">
       <button className="btn" onClick={openLibrary}>LED panel library</button>
-      <div className="pair">
-        <button className="btn primary" onClick={ledApi.addWall} disabled={!library.length} title={library.length ? '' : 'Add a panel to the library first'}>+ LED wall</button>
-        <button className={'btn' + (placing?.type === 'tv' ? ' primary' : '')} onClick={() => setPlacing(placing?.type === 'tv' ? null : { type: 'tv' })}>+ TV / monitor</button>
-      </div>
+      <button className="btn lib-open" onClick={openItems}><span aria-hidden="true">▦</span> Add from Library <kbd>L</kbd></button>
       {!library.length && <p className="muted small">Add your panels (e.g. 1000 × 500 and 500 × 500 mm) in the LED panel library first.</p>}
       {placing?.type === 'tv' && <span className="hint">Tap the plan to place a screen. <button className="linkbtn" onClick={() => setPlacing(null)}>Done</button></span>}
 

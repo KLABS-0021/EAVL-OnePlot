@@ -27,3 +27,10 @@ test('following looks uses the look colours', () => {
   const s = { ...stripAlongLine('p', 'x', { x: 0, y: 0 }, { x: 1, y: 0 }, 0), effect: 'solid', follow: 'looks' };
   assert.deepEqual(pixelColor(s, 0.5, 0, { colors: lookColours(look) }), [0, 1, 0]);
 });
+
+test('a strip can climb: each corner has its own height', () => {
+  const s = { ...stripAlongLine('p', 'up the wall', { x: 0, y: 0 }, { x: 0, y: 0 }, 0), points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 3 }] };
+  assert.equal(stripLength(s), 3);
+  const pts = stripSamples(s, 10);
+  assert.ok(pts[0].z < 0.3 && pts[9].z > 2.7);
+});

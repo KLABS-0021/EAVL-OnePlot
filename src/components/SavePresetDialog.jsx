@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { MOUNTS } from '../model/presets.js';
 import { useSavedPresets } from '../store/teamPresets.js';
+import Backdrop from './Backdrop.jsx';
 
 export default function SavePresetDialog({ defaultMount = 'flown', lights = 0, onSave, onClose }) {
   const saved = useSavedPresets();
@@ -30,7 +31,7 @@ export default function SavePresetDialog({ defaultMount = 'flown', lights = 0, o
   }
 
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog" role="dialog" aria-label="Save as preset" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Save as preset</h2>
         {done ? (
@@ -59,6 +60,6 @@ export default function SavePresetDialog({ defaultMount = 'flown', lights = 0, o
           </>
         )}
       </div>
-    </div>
+    </Backdrop>
   );
 }

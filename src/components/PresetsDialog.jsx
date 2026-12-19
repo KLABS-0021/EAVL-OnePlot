@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PRESETS, STYLES, MOUNTS, mountOf, buildRig } from '../model/presets.js';
 import { placeSaved, savedCount } from '../model/savedPresets.js';
 import { useSavedPresets } from '../store/teamPresets.js';
+import Backdrop from './Backdrop.jsx';
 
 export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onApply, onClose }) {
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
@@ -24,7 +25,7 @@ export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onAp
   const sum = rig.summary;
   function shuffle() { setStyle(STYLES[Math.floor(Math.random() * STYLES.length)][0]); setSeed((n) => n + 1 + Math.floor(Math.random() * 5)); }
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog wide presets" role="dialog" aria-label="Light presets" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Light presets</h2>
         <div className="seg settings-seg preset-mounts" role="tablist" aria-label="Where the lights go">
@@ -103,6 +104,6 @@ export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onAp
             : <button className="btn primary" disabled={mount === 'saved' || missing.length > 0} onClick={() => onApply(preset, { style, seed, mode })}>Apply</button>}
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }

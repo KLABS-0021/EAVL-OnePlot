@@ -187,3 +187,21 @@ export function normalizeProject(p) {
   const out = { ...p, venue: { ...v, stage: { shape: 'rect', runW: 2, runD: 6, ...(v.stage || {}) } }, items: (p.items || []).map((i) => (i.type === 'scaffold' && (i.height === undefined || i.height === '') && i.w === 6 && i.h === 1.5 ? { ...i, height: 4 } : i)), lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) }, util: { ...emptyUtil(), ...(p.util || {}) }, pixel: { ...emptyPixel(), ...(p.pixel || {}) } };
   return ensureDrape(ensureSteps(out));
 }
+
+/**
+ * Turn something at (x, y) so its front faces the point (tx, ty) — or turns its back to it (back = true,
+ * e.g. a FOH desk: the operator stands at the front, looking at the stage). Degrees, like item.rot.
+ * sign = -1 for sound items (they turn the other way round in 3D).
+ */
+export function faceRot(x, y, tx, ty, back = false, sign = 1) {
+  let dx = tx - x, dy = ty - y;
+  if (back) { dx = -dx; dy = -dy; }
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return 0;
+  const deg = (Math.atan2(-dx, dy) * 180) / Math.PI * sign;
+  return Math.round(((deg % 360) + 360) % 360);
+}
+/** The point things face: the middle of the stage (or the top-centre of the room with no stage). */
+export function stageFocus(venue) {
+  const r = stageRect(venue);
+  return r ? { x: r.cx, y: r.cy } : { x: (venue.width || 20) / 2, y: 0 };
+}

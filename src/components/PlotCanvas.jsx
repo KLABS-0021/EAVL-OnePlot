@@ -141,7 +141,7 @@ function PlotCanvas(props) {
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
     if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
     if (t.kind === 'uitem') return (project.util.items || []).find((u) => u.id === t.id);
-    if (t.kind === 'pstrip') { const st = ((project.pixel && project.pixel.strips) || []).find((z) => z.id === t.id); return st && st.points.length ? st.points[0] : { x: 0, y: 0 }; }
+    if (t.kind === 'pstrip' || t.kind === 'ppoint') { const [sid, i] = String(t.id).split(':'); const st = ((project.pixel && project.pixel.strips) || []).find((z) => z.id === sid); return st && st.points.length ? st.points[t.kind === 'ppoint' ? Number(i) : 0] || st.points[0] : { x: 0, y: 0 }; }
     if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? rotPt(runwayX(v), s0.front, s0.cx, s0.cy, s0.rot) : { x: s0.x, y: s0.y }; }
     return lx.placed[t.id];
   }
@@ -354,7 +354,9 @@ function PlotCanvas(props) {
       const m = showTime !== null && showTime !== undefined ? moveAim(plan[i].move, showTime, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
       // aimed up: in the plan the beam reaches where it hits the ceiling or a wall
       const hh = hangHeight(b.f, lx.trusses);
-      const e = b.az !== undefined ? beamEnd(b.f.placed.x, b.f.placed.y, hh, m.x, m.y, b.az, { w: Number(v.width) || 30, l: Number(v.length) || 20, c: Number((props.project.view3d && props.project.view3d.wallH) || 6) }) : null;
+      const room = { w: Number(v.width) || 30, l: Number(v.length) || 20, c: Number((props.project.view3d && props.project.view3d.wallH) || 6) };
+      const outside = m.x < 0 || m.x > room.w || m.y < 0 || m.y > room.l; // light never leaves the room: stop at the wall
+      const e = b.az !== undefined ? beamEnd(b.f.placed.x, b.f.placed.y, hh, m.x, m.y, b.az, room) : outside ? beamEnd(b.f.placed.x, b.f.placed.y, hh, m.x, m.y, 0.06, room) : null;
       const full = { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: e ? e.x : m.x, my: e ? e.y : m.y, up: !!e };
       return { ...full, draw: beamShapes(full, b.f, showTime || 0, hangHeight(b.f, lx.trusses)) };
     });
@@ -376,7 +378,7 @@ function PlotCanvas(props) {
   const stageH = Number((project.view3d && project.view3d.stageH) ?? 1);
 
   const svgEl = (
-      <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} onContextMenu={(e) => e.preventDefault()} role="img" aria-label="Venue plot">
+      <svg ref={svg} className="plot" xmlns="http://www.w3.org/2000/svg" viewBox={`${view.x} ${view.y} ${view.w} ${vh}`} {...(exportView ? { width: exportView.px, height: Math.round((exportView.px * vh) / view.w), fontFamily: 'Inter, Helvetica, Arial, sans-serif' } : {})} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => onCursor(null)} onContextMenu={(e) => e.preventDefault()} onDragOver={(e) => { if (props.dragType && e.dataTransfer.types.includes(props.dragType)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { if (!props.onLibDrop || !props.dragType) return; const raw = e.dataTransfer.getData(props.dragType); if (!raw) return; e.preventDefault(); let d = null; try { d = JSON.parse(raw); } catch { return; } const m = toM(e); props.onLibDrop(d, m.x, m.y); }} role="img" aria-label="Venue plot">
         <defs>
           <pattern id="g1" width={gs} height={gs} patternUnits="userSpaceOnUse"><path d={`M${gs} 0H0V${gs}`} fill="none" stroke="#EEF0F3" strokeWidth={0.03 * Math.min(1, gs * 2)} /></pattern>
           <pattern id="g5" width={gs * 5} height={gs * 5} patternUnits="userSpaceOnUse"><rect width={gs * 5} height={gs * 5} fill="url(#g1)" /><path d={`M${gs * 5} 0H0V${gs * 5}`} fill="none" stroke="#DDE2E8" strokeWidth="0.05" /></pattern>
@@ -632,7 +634,8 @@ function PlotCanvas(props) {
         })}
         {project.pixel && project.pixel.strips && project.pixel.strips.length > 0 && !exportView && (
           <PixelLayer strips={project.pixel.strips} ctx={props.pixelCtx || {}} animate={!!props.editPixel || (props.pixelCtx && props.pixelCtx.songT !== undefined)} dim={!props.editPixel} selId={props.pixSel} lineW={lineW}
-            onDown={props.editPixel ? (e, id) => { if (props.onPixSel) props.onPixSel(id); down(e, { kind: 'pstrip', id }); } : null} />
+            onDown={props.editPixel ? (e, id) => { if (props.onPixSel) props.onPixSel(id); down(e, { kind: 'pstrip', id }); } : null}
+            onPointDown={props.editPixel ? (e, id) => { e.stopPropagation(); down(e, { kind: 'ppoint', id }); } : null} />
         )}
         {props.pixelDraft && props.pixelDraft.length > 0 && (
           <g pointerEvents="none">
@@ -838,6 +841,7 @@ function Item({ it, fs, editable, onDown, on, dims, stageH }) {
     case 'case': shape = <g><rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.08 : 0.05} />{[[x, y], [x + W, y], [x, y + H], [x + W, y + H]].map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.04} fill="#D0D5DD" />)}</g>; break;
     case 'desk': shape = <g><rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.08 : 0.04} /><path d={Array.from({ length: 8 }, (_, i) => `M${x + (W * (i + 0.5)) / 8} ${y + H * 0.45}v${H * 0.4}`).join('')} stroke="#D0D5DD" strokeWidth={0.02} /><rect x={x + W * 0.3} y={y + 0.04} width={W * 0.4} height={H * 0.25} fill="#3A8DDE" /></g>; break;
     case 'camera': shape = <g><path d={`M0 0L${-W / 2} ${-H / 2}M0 0L${W / 2} ${-H / 2}M0 0L0 ${H / 2}`} stroke={stroke} strokeWidth={0.04} /><rect x={-0.08} y={-0.15} width={0.16} height={0.4} fill={t.fill} stroke={stroke} strokeWidth={0.03} /><path d={`M0 0.25l-0.12 0.3h0.24z`} fill={t.fill} opacity={0.6} /></g>; break;
+    case 'kit': shape = <g>{[[0, 0.2, 0.28], [-0.3, -0.15, 0.18], [0.55, -0.15, 0.2], [-0.16, 0.12, 0.13], [0.16, 0.12, 0.14], [-0.62, -0.12, 0.18], [-0.55, 0.25, 0.22], [0.62, 0.2, 0.26]].map(([cx, cy, r], i) => <circle key={i} cx={cx} cy={-cy} r={r} fill={i > 4 ? '#E9C46A' : t.fill} fillOpacity={i > 4 ? 0.5 : 0.85} stroke={stroke} strokeWidth={0.02} />)}<circle cx={0} cy={0.6} r={0.17} fill="#1B2430" /></g>; break;
     case 'beam': shape = <rect x={x} y={y} width={W} height={H} fill="none" stroke={stroke} strokeWidth={0.06} strokeDasharray="0.3 0.2" />; break;
     default: shape = <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
   }
@@ -922,7 +926,7 @@ function TraceDraft({ d, cur, fs, lw }) {
 export default memo(PlotCanvas, (a, b) => a.frozen && b.frozen);
 
 // Pixel tab on the plan: each LED tape strip as a line of coloured dots, playing its effect.
-const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, lineW, onDown }) {
+const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, lineW, onDown, onPointDown }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!animate) return undefined;
@@ -944,6 +948,7 @@ const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, 
             <polyline points={path} fill="none" stroke={sel ? '#E5348A' : '#1B2430'} strokeWidth={lineW * (sel ? 9 : 6)} strokeLinejoin="round" opacity={sel ? 0.9 : 0.75} />
             {sm.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={lineW * 2.6} fill={toCss(pixelColor(st, p.u, time, ctx))} />)}
             <polyline points={path} fill="none" stroke="transparent" strokeWidth={lineW * 16} />
+            {sel && onPointDown && st.points.map((q, i) => <circle key={'h' + i} cx={q.x} cy={q.y} r={lineW * 7} fill="#fff" stroke="#E5348A" strokeWidth={lineW * 2.5} style={{ cursor: 'move' }} onPointerDown={(e) => onPointDown(e, `${st.id}:${i}`)}><title>Corner {i + 1}: drag to move</title></circle>)}
           </g>
         );
       })}

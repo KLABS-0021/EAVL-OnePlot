@@ -17,7 +17,7 @@ function path(strip) { const p = strip.points || []; return strip.closed && p.le
 export function stripLength(strip) {
   const p = path(strip);
   let L = 0;
-  for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+  for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y, (p[i].z ?? strip.z ?? 0) - (p[i - 1].z ?? strip.z ?? 0));
   return Math.round(L * 100) / 100;
 }
 export const pixelCount = (strip) => Math.round(stripLength(strip) * (strip.ppm || 60));
@@ -28,12 +28,14 @@ export function stripSamples(strip, max = 900) {
   if (p.length < 2 || L <= 0) return [];
   const n = Math.max(2, Math.min(max, pixelCount(strip)));
   const out = [];
-  let seg = 1, segStart = 0, segLen = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
+  const zz = (q) => q.z ?? strip.z ?? 0;
+  let seg = 1, segStart = 0, segLen = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y, zz(p[1]) - zz(p[0]));
   for (let i = 0; i < n; i++) {
     const d = ((i + 0.5) / n) * L;
-    while (d > segStart + segLen && seg < p.length - 1) { segStart += segLen; seg += 1; segLen = Math.hypot(p[seg].x - p[seg - 1].x, p[seg].y - p[seg - 1].y); }
+    while (d > segStart + segLen && seg < p.length - 1) { segStart += segLen; seg += 1; segLen = Math.hypot(p[seg].x - p[seg - 1].x, p[seg].y - p[seg - 1].y, zz(p[seg]) - zz(p[seg - 1])); }
     const k = segLen ? (d - segStart) / segLen : 0, a = p[seg - 1], b = p[seg];
-    out.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: strip.z || 0, u: d / L });
+    const za = a.z ?? strip.z ?? 0, zb = b.z ?? strip.z ?? 0; // each corner can have its own height (up a wall, onto a truss…)
+    out.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: za + (zb - za) * k, u: d / L });
   }
   return out;
 }

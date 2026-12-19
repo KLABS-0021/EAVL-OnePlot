@@ -1,20 +1,18 @@
 // Left panel → Utilities: what is on the plan, cable totals by type, power and rigging.
 import { UTIL_TYPES, UTIL_GROUPS, utilType, utilSummary, CABLE_TYPES, cableLabel, cableColor } from '../model/util.js';
 
-export default function UtilPanel({ project, onSelect, setPlacing }) {
+export default function UtilPanel({ project, onSelect, setPlacing, openItems }) {
   const items = project.util.items || [];
   const sum = utilSummary(project);
   return (
     <div className="panel-body util-panel">
+      <button className="btn lib-open" onClick={openItems}><span aria-hidden="true">▦</span> Add from Library <kbd>L</kbd></button>
       <p className="hint small">Power, cables, rigging, crew and safety. These stay hidden in LX, SX and LED/Vid so those plots stay clean.</p>
       {UTIL_GROUPS.map(([g, gl]) => {
         const list = items.filter((i) => utilType(i.type).group === g);
         return (
           <div key={g}>
             <div className="section-title">{gl.toUpperCase()}{list.length ? ` (${list.length})` : ''}</div>
-            <div className="chips">
-              {UTIL_TYPES.filter((t) => t.group === g).map((t) => <button key={t.id} className="chip" onClick={() => setPlacing({ type: 'util', id: t.id })} title={`Add ${t.label}`}>+ {t.label}</button>)}
-            </div>
             {list.map((i) => (
               <button key={i.id} className="row-btn" onClick={() => onSelect({ kind: 'uitem', id: i.id })}>
                 <span className="grow">{i.name}</span>

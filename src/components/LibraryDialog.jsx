@@ -12,6 +12,7 @@ import { LED_COLOR, panelPx } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
 import NumInput from './NumInput.jsx';
 import { opticsOf } from '../model/showlight.js';
+import Backdrop from './Backdrop.jsx';
 
 const blank = (kind) => (kind === 'led'
   ? { id: null, brand: '', model: '', type: 'LED panel', desc: '', weight: '', power: '', size: '', photo: null, panelW: 1000, panelH: 500, pitch: 2.976 }
@@ -90,7 +91,7 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
   }
 
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className="dialog wide" role="dialog" aria-label={isLed ? 'LED panel library' : isSound ? 'Speaker library' : 'Fixture library'} onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>{isLed ? 'LED panel library' : isSound ? 'Speaker library' : 'Fixture library'}</h2>
@@ -228,7 +229,7 @@ export default function LibraryDialog({ kind = 'lx', library, update, onAddToSho
           </div>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

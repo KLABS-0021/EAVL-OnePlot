@@ -56,6 +56,8 @@ export function parseCommand(q, { trusses = [], library = [] } = {}) {
     const level = [100, 70, 50, 30, 0].reduce((best, x) => (Math.abs(x - v) < Math.abs(best - v) ? x : best), 100);
     return { kind: 'house', level, label: level ? `House lights ${level}%` : 'House lights off' };
   }
+  const dl = text.match(/\b(\d{1,3})\s*(ceiling )?(down ?lights?|downlight)\b|\b(down ?lights?)\s*(\d{1,3})\b/);
+  if (dl) { const n = Number(dl[1] || dl[5]); return { kind: 'downlights', n, label: `${n} ceiling downlights, spread evenly` }; }
   // lights: "<n> <kind> on <truss>"
   const k = KINDS.find(([re]) => re.test(text));
   let lib = null;
@@ -98,6 +100,7 @@ export const COMMAND_SHEET = [
   ['Room', [
     ['house 50', 'House lights to 50% (100 / 70 / 50 / 30 / off)'],
     ['house off', 'House lights off for the show'],
+    ['48 downlights', 'How many ceiling downlights (spread evenly over the room)'],
     ['2d plan / 3d view', 'Switch the view'],
     ['present', 'Full screen for the client'],
   ]],

@@ -3,6 +3,7 @@ import { COMMAND_SHEET } from '../model/commands.js';
 import { useEffect, useRef, useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
+import Backdrop from './Backdrop.jsx';
 
 export const APP_VERSION = '0.9.5 Lab 5';
 
@@ -44,13 +45,13 @@ function Shell({ title, onClose, children, wide }) {
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <Backdrop onMouseDown={onClose}>
       <div className={'dialog' + (wide ? ' wide' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {children}
         <div className="dialog-actions"><button className="btn primary" onClick={onClose}>Done</button></div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

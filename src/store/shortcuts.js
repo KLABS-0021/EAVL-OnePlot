@@ -12,7 +12,7 @@ export const ACTIONS = [
     ['duplicate', 'Duplicate', ['Ctrl+D']], ['delete', 'Delete', ['Delete', 'Backspace']], ['selectAll', 'Select everything in this department', ['Ctrl+A']],
   ]],
   ['Groups & grid', [['group', 'Group', ['Ctrl+G']], ['ungroup', 'Ungroup', ['Ctrl+Shift+G']], ['grid', 'Grid on / off', ['G']]]],
-  ['View', [['fit', 'Fit the room to the screen', ['0']], ['zoomIn', 'Zoom in (2D)', ['+', '=']], ['zoomOut', 'Zoom out (2D)', ['-']], ['focus', 'Focus on the selected item (3D)', ['F']]]],
+  ['View', [['fit', 'Fit the room to the screen', ['0']], ['zoomIn', 'Zoom in (2D)', ['+', '=']], ['zoomOut', 'Zoom out (2D)', ['-']], ['focus', 'Focus on the selected item (3D)', ['F']], ['bird', "Bird's-eye view of the whole room (3D)", ['O']], ['library', 'Library: add any item', ['L']]]],
   ['3D tools', [['toolMove', 'Move', ['M']], ['toolRotate', 'Rotate', ['R']], ['toolHeight', 'Height', ['H']], ['toolScale', 'Scale', ['S']]]],
   ['Files', [['command', 'Command bar', ['Ctrl+K']], ['present', 'Present (full-screen show)', ['P']], ['save', 'Save the project as a file', ['Ctrl+S']], ['export', 'Export (PDF / PNG)', ['Ctrl+P']], ['help', 'Keyboard shortcuts list', ['?']]]],
 ];

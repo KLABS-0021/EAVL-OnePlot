@@ -229,6 +229,96 @@ function table(it, w, d, h, skirt) {
   }
   return o;
 }
+// ---------- backline ----------
+const DRUM_COL = { red: '#9B1C1C', black: '#141518', wood: '#8A5A33', white: '#EDEBE6' };
+function drum(r, d, shell, head = pm('#F2EFE6', { r: 0.6 })) { // a drum standing up (axis y)
+  const g = new THREE.Group();
+  g.add(C(r, r, d, shell, 24));
+  g.add(at(C(r * 0.98, r * 0.98, 0.004, head, 24), 0, d / 2 + 0.002, 0));
+  g.add(at(C(r * 1.02, r * 1.02, 0.012, pm('#C7CCD3', { r: 0.25, m: 0.35 }), 24), 0, d / 2 - 0.004, 0)); // hoop
+  return g;
+}
+function cymbal(x, y, z, r, standM, tilt = 0.12) {
+  const g = new THREE.Group();
+  g.add(rod([x, 0, z], [x, y, z], 0.011, standM));
+  [0, 2.1, 4.2].forEach((a) => g.add(rod([x, 0.25, z], [x + Math.cos(a) * 0.22, 0, z + Math.sin(a) * 0.22], 0.008, standM)));
+  const c = new THREE.Mesh(cache(`cym${r}`, () => new THREE.CylinderGeometry(r * 0.15, r, 0.012, 28)), pm('#C9A23A', { r: 0.25, m: 0.35 }));
+  c.position.set(x, y + 0.01, z); c.rotation.x = tilt; g.add(c);
+  return g;
+}
+function drumKit(finish) {
+  const o = new THREE.Group(), shell = pm(DRUM_COL[finish] || DRUM_COL.red, { r: 0.3, m: finish === 'red' ? 0.2 : 0 }), steel = pm('#9AA1AB', { r: 0.35, m: 0.35 });
+  const kick = drum(0.28, 0.42, shell); kick.rotation.x = Math.PI / 2; kick.position.set(0, 0.29, 0.2); o.add(kick); // bass drum faces the audience
+  { const m0 = at(C(0.12, 0.12, 0.003, pm('#1A1B1F')), 0, 0.29, 0.415); m0.rotation.x = Math.PI / 2; o.add(m0); }
+  [[-0.16, 0.8, 0.12, 0.17], [0.16, 0.82, 0.12, 0.19]].forEach(([x, y, z, r]) => { const t = drum(r * 0.8, 0.18, shell); t.position.set(x, y, z); t.rotation.x = -0.35; o.add(t); }); // rack toms
+  const ft = drum(0.2, 0.4, shell); ft.position.set(0.55, 0.45, -0.15); o.add(ft); // floor tom
+  [0, 2.1, 4.2].forEach((a) => o.add(rod([0.55 + Math.cos(a) * 0.19, 0.4, -0.15 + Math.sin(a) * 0.19], [0.55 + Math.cos(a) * 0.23, 0, -0.15 + Math.sin(a) * 0.23], 0.008, steel)));
+  const sn = drum(0.18, 0.14, shell); sn.position.set(-0.3, 0.62, -0.15); sn.rotation.x = -0.12; o.add(sn); // snare
+  o.add(rod([-0.3, 0, -0.15], [-0.3, 0.55, -0.15], 0.01, steel));
+  o.add(cymbal(-0.62, 0.95, -0.12, 0.18, steel, 0)); o.add(at(C(0.18, 0.04, 0.012, pm('#C9A23A', { r: 0.25, m: 0.35 }), 28), -0.62, 0.935, -0.12)); // hi-hat
+  o.add(cymbal(-0.55, 1.4, 0.25, 0.22, steel)); o.add(cymbal(0.62, 1.32, 0.2, 0.26, steel)); // crash, ride
+  o.add(at(C(0.17, 0.17, 0.08, pm('#141518', { r: 0.8 }), 20), 0, 0.52, -0.6)); o.add(rod([0, 0, -0.6], [0, 0.48, -0.6], 0.02, steel)); // throne
+  return o;
+}
+function amp(w, h, d, kind) {
+  const o = new THREE.Group(), tolex = pm('#151517', { r: 0.85 }), grille = pm(kind === 'bass' ? '#2B2D33' : '#C8B48A', { r: 0.95 }), panel = pm('#C7CCD3', { r: 0.3, m: 0.35 });
+  if (kind === 'bass') {
+    o.add(at(B(w, 1.0, d, tolex), 0, 0.5, 0)); o.add(at(B(w - 0.06, 0.94, 0.01, grille), 0, 0.5, d / 2 + 0.002)); // 4x10 cab
+    for (let i = 0; i < 4; i++) { const m0 = at(C(0.11, 0.11, 0.01, pm('#0B0B0C'), 18), (i % 2 ? 0.14 : -0.14), 0.27 + Math.floor(i / 2) * 0.46, d / 2 + 0.006); m0.rotation.x = Math.PI / 2; o.add(m0); }
+    o.add(at(B(w, 0.22, d * 0.8, tolex), 0, 1.11, 0)); o.add(at(B(w - 0.06, 0.08, 0.01, panel), 0, 1.11, d * 0.4 + 0.002)); // head
+  } else {
+    o.add(at(B(w, h, d, tolex), 0, h / 2, 0)); o.add(at(B(w - 0.05, h * 0.66, 0.01, grille), 0, h * 0.36, d / 2 + 0.002));
+    o.add(at(B(w - 0.05, h * 0.16, 0.01, panel), 0, h * 0.83, d / 2 + 0.002));
+    for (let i = 0; i < 7; i++) { const m0 = at(C(0.012, 0.012, 0.02, pm('#111'), 10), -w / 2 + 0.1 + i * ((w - 0.2) / 6), h * 0.83, d / 2 + 0.012); m0.rotation.x = Math.PI / 2; o.add(m0); }
+    o.add(at(B(0.16, 0.025, 0.04, pm('#1A1B1F')), 0, h + 0.012, 0)); // handle
+  }
+  return o;
+}
+function keyboardStand(tiers) {
+  const o = new THREE.Group(), steel = pm('#1A1B1F', { r: 0.4, m: 0.35 });
+  [-0.4, 0.4].forEach((x) => { o.add(rod([x - 0.18, 0, -0.18], [x + 0.18, 0.78, 0.12], 0.016, steel)); o.add(rod([x - 0.18, 0, 0.18], [x + 0.18, 0.78, -0.12], 0.016, steel)); });
+  const kb = (y, z) => {
+    o.add(at(B(1.3, 0.1, 0.34, pm('#20232A', { r: 0.4 })), 0, y, z));
+    o.add(at(B(1.2, 0.025, 0.15, pm('#F4F3EF', { r: 0.4 })), 0, y + 0.055, z + 0.08)); // white keys
+    for (let i = 0; i < 36; i++) if ([1, 3, 6, 8, 10].includes(i % 12)) o.add(at(B(0.014, 0.02, 0.09, pm('#0B0B0C')), -0.6 + (i + 0.5) * (1.2 / 36), y + 0.075, z + 0.045));
+    o.add(at(B(0.3, 0.01, 0.05, pm('#2E5C8A', { e: '#2E5C8A', ei: 0.6 })), 0.2, y + 0.052, z - 0.08));
+  };
+  kb(0.85, 0);
+  if (Number(tiers) === 2) { [-0.5, 0.5].forEach((x) => o.add(rod([x, 0.8, -0.1], [x, 1.15, -0.2], 0.014, steel))); kb(1.18, -0.18); }
+  return o;
+}
+function micStand() {
+  const o = new THREE.Group(), blk = pm('#141518', { r: 0.35, m: 0.35 });
+  [0, 2.1, 4.2].forEach((a) => o.add(rod([0, 0.2, 0], [Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3], 0.01, blk)));
+  o.add(rod([0, 0, 0], [0, 1.15, 0], 0.012, blk));
+  o.add(rod([0, 1.15, 0.25], [0, 1.25, -0.45], 0.008, blk)); // boom (towards the singer)
+  { const m0 = at(C(0.022, 0.016, 0.16, pm('#2B2D33', { r: 0.3, m: 0.35 }), 12), 0, 1.22, -0.5); m0.rotation.x = 1.2; o.add(m0); }
+  return o;
+}
+function diBox() {
+  const o = new THREE.Group();
+  o.add(at(B(0.12, 0.05, 0.09, pm('#1F4FBF', { r: 0.5, m: 0.2 })), 0, 0.025, 0));
+  [-0.025, 0.025].forEach((x) => { const m0 = at(C(0.009, 0.009, 0.015, pm("#C7CCD3", { m: 0.35 }), 8), x, 0.03, 0.05); m0.rotation.x = Math.PI / 2; o.add(m0); });
+  return o;
+}
+function guitarOnStand() {
+  const o = new THREE.Group(), blk = pm('#141518', { r: 0.4 });
+  [[-0.15, 0.12], [0.15, 0.12], [0, -0.15]].forEach(([x, z]) => o.add(rod([0, 0.3, -0.05], [x, 0, z], 0.008, blk)));
+  o.add(rod([0, 0, -0.08], [0, 0.75, -0.12], 0.008, blk));
+  const body = new THREE.Mesh(cache('gtrbody', () => { const g = new THREE.CylinderGeometry(0.17, 0.17, 0.05, 24); g.rotateX(Math.PI / 2); return g; }), pm('#7A2E0E', { r: 0.25 }));
+  body.scale.set(1, 1.25, 1); body.position.set(0, 0.35, 0.02); body.rotation.x = -0.15; o.add(body);
+  { const m0 = at(C(0.12, 0.12, 0.051, pm('#7A2E0E', { r: 0.25 }), 24), 0, 0.55, -0.01); m0.rotation.x = Math.PI / 2 - 0.15; o.add(m0); }
+  o.add(rod([0, 0.6, -0.02], [0, 1.05, -0.09], 0.022, pm('#3B2A1E', { r: 0.5 }))); // neck
+  return o;
+}
+function drumRiser(it, H) {
+  const o = new THREE.Group();
+  o.add(at(B(it.w, 0.03, it.h, pm('#2B2D33', { r: 0.95 })), 0, H - 0.015, 0)); // carpeted top
+  const sm = pm('#101114', { r: 0.95, ds: true });
+  [[0, it.h / 2, 0, it.w], [0, -it.h / 2, Math.PI, it.w], [it.w / 2, 0, Math.PI / 2, it.h], [-it.w / 2, 0, -Math.PI / 2, it.h]].forEach(([x, z, ry, L]) => { const p = pleats(L, H - 0.03, sm); p.position.set(x, 0, z); p.rotation.y = ry; o.add(p); });
+  return o;
+}
+
 /** A door in its frame: double doors from 1.4 m wide. Open = leaves swung 100° into the room (+z). */
 function door(it, H, open) {
   const o = new THREE.Group(), W = Math.max(0.7, it.w);
@@ -436,6 +526,14 @@ export function propModel(it, T, ctx, opt) {
   const v = (k) => opt(it, k);
   switch (it.type) {
     case 'door': return door(it, ctx.hgt || 2.2, !!it.open);
+    case 'drumkit': return drumKit(v('finish'));
+    case 'drumriser': return drumRiser(it, ctx.hgt || 0.4);
+    case 'gtramp': return amp(it.w, it.z || 0.55, it.h, 'guitar');
+    case 'bassamp': return amp(it.w, 1.25, it.h, 'bass');
+    case 'keys': return keyboardStand(v('tiers'));
+    case 'micstand': return micStand();
+    case 'dibox': return diBox();
+    case 'gtrstand': return guitarOnStand();
     case 'rostrum': return lectern(v('finish'));
     case 'ibm': case 'oblong': return table(it, it.w, it.h, ctx.hgt || 0.76, v('skirt'));
     case 'fohtable': return fohTable(it, v('drape'));

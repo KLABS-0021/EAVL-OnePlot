@@ -99,6 +99,22 @@ export function floorAt(project, s, x, y, skip) {
 function onSurface(project, it) {
   return project.items.some((o) => o !== it && itemType(o.type).top && (o.w || 0) * (o.h || 0) > (it.w || 0) * (it.h || 0) && inItem(o, it.x, it.y));
 }
+/**
+ * Floor height for walking: on stage steps it rises one step at a time along the run (climbing towards
+ * the stage), everywhere else it is the normal floor / stage / deck height.
+ */
+export function walkFloorAt(project, s, x, y) {
+  for (const it of project.items) {
+    if (it.type !== 'steps' || !inItem(it, x, y)) continue;
+    const top = itemHeight(it, s.stageH), run = it.h || 0.9;
+    const a = (-(Number(it.rot) || 0) * Math.PI) / 180, dx = x - it.x, dy = y - it.y;
+    const ly = dx * Math.sin(a) + dy * Math.cos(a); // + = bottom of the steps, - = top (the stage)
+    const f = Math.max(0, Math.min(1, (run / 2 - ly) / run));
+    const n = Math.max(1, Math.round(top / 0.18)); // about 18 cm risers
+    return (Math.min(n, Math.floor(f * (n + 1))) / n) * top;
+  }
+  return floorAt(project, s, x, y);
+}
 const isSurface = (it) => { const T = itemType(it.type); return !!(T.deck || T.top); };
 const areaOf = (it) => (it.w || 0) * (it.h || 0);
 /** Where an item stands: on the stage, or on top of a bigger deck / table under its centre. Never under them. */
@@ -152,7 +168,7 @@ function poolTexture() {
   if (poolTex) return poolTex;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,214,160,0.9)'); gr.addColorStop(0.45, 'rgba(255,200,140,0.35)'); gr.addColorStop(1, 'rgba(255,190,120,0)');
+  gr.addColorStop(0, 'rgba(255,222,180,0.85)'); gr.addColorStop(0.35, 'rgba(255,214,168,0.6)'); gr.addColorStop(0.7, 'rgba(255,205,155,0.22)'); gr.addColorStop(1, 'rgba(255,200,150,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   poolTex = new THREE.CanvasTexture(c); poolTex.colorSpace = THREE.SRGBColorSpace;
   return poolTex;
@@ -162,16 +178,29 @@ function addHouseLights(g, poly, s) {
   const lvl = houseLevel(s) / 100;
   const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
   const inside = (x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
-  const sp = 3.5, pts = [];
-  for (let x = Math.min(...xs) + sp / 2; x < Math.max(...xs); x += sp) for (let y = Math.min(...ys) + sp / 2; y < Math.max(...ys); y += sp) if (inside(x, y)) pts.push([x, y]);
+  // N downlights spread evenly in a grid that follows the room's shape (s.downlights, default 24)
+  const N = Math.max(0, Math.round(Number(s.downlights ?? 24)));
+  if (!N) return;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), RW = x1 - x0, RL = y1 - y0;
+  const pts = [];
+  for (let extra = 0; extra < 6 && pts.length < N; extra++) { // grow the grid until N fit inside the room
+    pts.length = 0;
+    const n = N + extra * Math.ceil(N * 0.15);
+    const cols = Math.max(1, Math.round(Math.sqrt((n * RW) / RL))), rows = Math.max(1, Math.ceil(n / cols));
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const x = x0 + (RW * (c + 0.5)) / cols, y = y0 + (RL * (r + 0.5)) / rows; if (inside(x, y)) pts.push([x, y]); }
+  }
+  pts.splice(N);
   if (!pts.length) return;
+  // a downlight with a 60° beam: the pool on the floor is wallH × tan(30°) across each way, so the pools overlap into one even wash
+  const poolD = Math.max(2, 2 * s.wallH * Math.tan(Math.PI / 6));
   const m4 = new THREE.Matrix4();
   const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFE6C4').multiplyScalar(0.25 + 0.75 * lvl) }), pts.length);
   pts.forEach(([x, y], i) => { m4.makeTranslation(x, s.wallH - 0.015, y); disc.setMatrixAt(i, m4); });
   disc.material.userData.own = true; disc.geometry.userData.own = true;
   g.add(disc);
   if (lvl > 0) {
-    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0.55 * lvl, depthWrite: false, blending: THREE.AdditiveBlending }), pts.length);
+    const spacing = Math.sqrt((RW * RL) / pts.length), over = Math.max(1, poolD / spacing); // fewer lights → each pool a bit brighter, more → softer
+    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(poolD, poolD), new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: Math.min(0.75, (0.9 * lvl) / over), depthWrite: false, blending: THREE.AdditiveBlending }), pts.length);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), one = new THREE.Vector3(1, 1, 1);
     pts.forEach(([x, y], i) => { m4.compose(new THREE.Vector3(x, 0.03, y), q, one); pool.setMatrixAt(i, m4); });
     pool.material.userData.own = true;
@@ -199,15 +228,36 @@ export function buildRoom(g, project, s) {
   for (let i = 0; i < poly.length; i++) {
     const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
     const len = Math.hypot(x2 - x1, y2 - y1);
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(len, s.wallH), mat(s.wallColor, { side: THREE.FrontSide }));
+    // doors on this wall cut a real opening (open the door and you look outside)
+    const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
+    const gaps = project.items.filter((it) => it.type === 'door').map((it) => {
+      const t = (it.x - x1) * ux + (it.y - y1) * uy, d = Math.abs((it.x - x1) * uy - (it.y - y1) * ux);
+      const w = Math.max(0.7, it.w || 1.8);
+      return d <= 0.6 && t > -w / 2 && t < len + w / 2 ? [Math.max(0.02, t - w / 2), Math.min(len - 0.02, t + w / 2), Math.min(s.wallH - 0.1, itemHeight(it, s.stageH) || 2.2)] : null;
+    }).filter(Boolean).sort((p1, p2) => p1[0] - p2[0]);
+    let wallGeo;
+    if (gaps.length) {
+      const H2 = s.wallH / 2, L2 = len / 2, sh = new THREE.Shape();
+      sh.moveTo(-L2, -H2);
+      let cur = 0;
+      gaps.forEach(([a, b, dh]) => { if (a < cur) return; sh.lineTo(a - L2, -H2); sh.lineTo(a - L2, dh - H2); sh.lineTo(b - L2, dh - H2); sh.lineTo(b - L2, -H2); cur = b; });
+      sh.lineTo(L2, -H2); sh.lineTo(L2, H2); sh.lineTo(-L2, H2); sh.lineTo(-L2, -H2);
+      wallGeo = new THREE.ShapeGeometry(sh);
+    } else wallGeo = new THREE.PlaneGeometry(len, s.wallH);
+    const wall = new THREE.Mesh(wallGeo, mat(s.wallColor, { side: THREE.FrontSide }));
     wall.position.set((x1 + x2) / 2, s.wallH / 2, (y1 + y2) / 2);
     wall.rotation.y = -Math.atan2(y2 - y1, x2 - x1); // front side faces into the room
     if (s.edges) edges(wall, '#B8BDC6');
     g.add(wall);
-    // skirting line
-    const sk = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.12), mat('#5B6170'));
-    sk.position.copy(wall.position); sk.position.y = 0.06; sk.rotation.copy(wall.rotation); sk.translateZ(0.005);
-    g.add(sk);
+    // skirting line (broken at the doors)
+    const pieces = []; let from = 0;
+    gaps.forEach(([a, b]) => { if (a > from) pieces.push([from, a]); from = Math.max(from, b); });
+    if (from < len) pieces.push([from, len]);
+    pieces.forEach(([a, b]) => {
+      const sk = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 0.12), mat('#5B6170'));
+      sk.position.copy(wall.position); sk.position.y = 0.06; sk.rotation.copy(wall.rotation); sk.translateX((a + b) / 2 - len / 2); sk.translateZ(0.005);
+      g.add(sk);
+    });
   }
   if (s.ceiling) {
     const ceil = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat('#F7F6F3'));
@@ -281,11 +331,23 @@ export function buildRoom(g, project, s) {
         break;
       }
       default: {
-        if (T.shape === 'room') { // a space outside the room: its own floor and low wall outline
+        if (T.shape === 'room') { // a room of its own (green room, dressing room, foyer…): floor and real walls, a doorway facing the main room
           o = new THREE.Group();
-          const fl = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), mat('#5E4A3A')); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.005; o.add(fl);
-          [[0, -it.h / 2, it.w, 0.15], [0, it.h / 2, it.w, 0.15], [-it.w / 2, 0, 0.15, it.h], [it.w / 2, 0, 0.15, it.h]].forEach(([x, z, w, d]) => { const wl = box(w, 0.6, d, s.wallColor); wl.position.set(x, 0.3, z); o.add(wl); });
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), mat(T.c3d || '#5E4A3A')); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.005; o.add(fl);
+          const wh = Math.min(s.wallH, it.type === 'foyerout' ? Math.max(3, s.wallH * 0.7) : 2.8), th = 0.1, gap = Math.min(1.6, it.w * 0.5, it.h * 0.5);
+          // which side faces the middle of the main room (in the item's own turned frame)
+          const cx = (Number(project.venue.width) || 20) / 2 - it.x, cy = (Number(project.venue.length) || 20) / 2 - it.y, ra = ((Number(it.rot) || 0) * Math.PI) / 180;
+          const lx0 = cx * Math.cos(ra) + cy * Math.sin(ra), ly0 = -cx * Math.sin(ra) + cy * Math.cos(ra);
+          const doorSide = Math.abs(lx0) / it.w > Math.abs(ly0) / it.h ? (lx0 > 0 ? 'E' : 'W') : ly0 > 0 ? 'S' : 'N';
+          const wm = mat(it.type === 'foyerout' ? s.wallColor : '#E7E3DC');
+          const side = (name, x, z, len, along) => {
+            const parts = name === doorSide ? [[-len / 2, -gap / 2], [gap / 2, len / 2]] : [[-len / 2, len / 2]];
+            parts.forEach(([a, b]) => { const L = b - a; if (L < 0.05) return; const wl = new THREE.Mesh(along === 'x' ? new THREE.BoxGeometry(L, wh, th) : new THREE.BoxGeometry(th, wh, L), wm); wl.position.set(along === 'x' ? x + (a + b) / 2 : x, wh / 2, along === 'x' ? z : z + (a + b) / 2); o.add(wl); });
+            if (name === doorSide) { const lin = new THREE.Mesh(along === 'x' ? new THREE.BoxGeometry(gap, wh - 2.2, th) : new THREE.BoxGeometry(th, wh - 2.2, gap), wm); lin.position.set(x, 2.2 + (wh - 2.2) / 2, z); if (wh > 2.3) o.add(lin); }
+          };
+          side('N', 0, -it.h / 2, it.w, 'x'); side('S', 0, it.h / 2, it.w, 'x'); side('W', -it.w / 2, 0, it.h, 'z'); side('E', it.w / 2, 0, it.h, 'z');
           o.position.set(it.x, 0, it.y);
+          o = compact(o);
           break;
         }
         if (T.shape === 'area') { o = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), mat(T.c3d || (T.fill === '#E8EFFC' ? '#3B4A63' : T.fill))); o.rotation.x = -Math.PI / 2; o.position.set(it.x, Math.max(0.01, hgt), it.y); break; }
@@ -749,7 +811,8 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
     dir.set(m.x - fx, aimZ - pivotY, m.y - fy); if (dir.lengthSq() < 1e-6) dir.set(0, onFloor ? 1 : -1, 0); dir.normalize();
     const lens = new THREE.Vector3(fx, pivotY, fy).addScaledVector(dir, lensOff);
     const srcY = lens.y;
-    const end = b.az !== undefined ? beamEnd(lens.x, lens.z, lens.y, m.x, m.y, aimZ, room) : null;
+    const outside = m.x < 0 || m.x > room.w || m.y < 0 || m.y > room.l; // light stays inside the room: stop at the wall
+    const end = b.az !== undefined ? beamEnd(lens.x, lens.z, lens.y, m.x, m.y, aimZ, room) : outside ? beamEnd(lens.x, lens.z, lens.y, m.x, m.y, Math.max(0.06, aimZ), room) : null;
     const mx = end ? end.x : m.x, my = end ? end.y : m.y;
     const drawn = beamShapes({ ...b, fx, fy, mx, my }, b.f, t || 0, Math.max(0.5, srcY));
     const a = Math.max(0, Math.min(1, b.intensity / 100));

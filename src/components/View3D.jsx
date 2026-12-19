@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { buildPixelStrips, updatePixel } from '../three/pixel3d.js';
-import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom, houseLevel } from '../three/build.js';
+import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, walkFloorAt, wallBottom, houseLevel } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
@@ -201,7 +201,7 @@ export default function View3D(props) {
 
   // Pixel tab: LED tape strips, recoloured ~30 times a second while the 3D view is on screen
   const pixKey = JSON.stringify(project.pixel || null);
-  useEffect(() => { const c = ctx.current; if (c) { buildPixelStrips(c.groups.pixel, project); updatePixel(c.groups.pixel, 0, latest.current.pixelCtx || {}); dirty(); } }, [pixKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { buildPixelStrips(c.groups.pixel, project, { draft: props.pixelDraft, selId: props.editPixel ? props.pixSel : null }); updatePixel(c.groups.pixel, 0, latest.current.pixelCtx || {}); dirty(); } }, [pixKey, props.pixelDraft, props.pixSel, props.editPixel]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPixels = !!(project.pixel && project.pixel.strips && project.pixel.strips.length);
   useEffect(() => {
     const c = ctx.current; if (!c || !active || !hasPixels) return undefined;
@@ -375,6 +375,54 @@ export default function View3D(props) {
     if (d.lengthSq() > 1e-6) { c.camera.position.add(d); c.controls.target.add(d); c.focus.last = center; c.dirty = true; }
   }
 
+  // ---------- one-click client video: the camera flies through the room while the looks play ----------
+  function startRecord(cmd) {
+    const c = ctx.current; if (!c || c.recording) return;
+    const types = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+    const mime = typeof MediaRecorder !== 'undefined' ? types.find((t) => MediaRecorder.isTypeSupported(t)) : null;
+    if (!mime) { if (cmd.onDone) cmd.onDone(null, null, 'This browser cannot record video. Try Chrome or Safari.'); return; }
+    const p = latest.current.project, v = p.venue, s3 = settings3d(p);
+    const sr = stageRect(v), cx = v.width / 2, front = sr ? sr.front : 3, scx = sr ? sr.cx : cx, sh = s3.stageH;
+    const big = Math.max(v.width, v.length);
+    // the path: high over the room → down to the back → glide in to a good seat → round to the side → on stage looking out → the show view
+    const keys = [
+      { p: [cx, big * 0.8 + 4, v.length + big * 0.3], t: [cx, 0, v.length * 0.45] },
+      { p: [cx + v.width * 0.3, 6, v.length + 1], t: [scx, sh + 1.5, front] },
+      { p: [scx - v.width * 0.15, sh + 2.2, front + Math.max(7, (v.length - front) * 0.5)], t: [scx, sh + 2, sr ? sr.y + sr.h * 0.4 : 2] },
+      { p: [Math.min(v.width - 1.5, scx + v.width * 0.35), sh + 3, front + 3], t: [scx, sh + 1.6, sr ? sr.cy : 3] },
+      { p: [scx, sh + 1.7, sr ? sr.y + sr.h * 0.6 : 3], t: [scx, 1.6, v.length * 0.7] },
+      { p: [scx, sh + 2.6, Math.min(v.length + 2, front + Math.max(9, (v.length - front) * 0.8))], t: [scx, sh + 2.2, sr ? sr.y + sr.h * 0.35 : 2] },
+    ];
+    const curve = (k) => new THREE.CatmullRomCurve3(keys.map((x) => new THREE.Vector3(...x[k])), false, 'centripetal');
+    const canvas = c.renderer.domElement;
+    const old = { w: canvas.clientWidth, h: canvas.clientHeight, ratio: c.renderer.getPixelRatio(), aspect: c.camera.aspect, labels: c.groups.labels.visible, sel: c.groups.sel.visible };
+    c.renderer.setPixelRatio(1); c.renderer.setSize(1920, 1080, false); c.camera.aspect = 16 / 9; c.camera.updateProjectionMatrix();
+    c.groups.labels.visible = false; c.groups.sel.visible = false;
+    c.beams && c.groups.beams.traverse((o) => { if (o.userData && o.userData.aimBall) o.visible = false; });
+    const stream = canvas.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      c.renderer.setPixelRatio(old.ratio); c.renderer.setSize(old.w, old.h, false); c.camera.aspect = old.aspect; c.camera.updateProjectionMatrix();
+      c.groups.labels.visible = old.labels; c.groups.sel.visible = old.sel; c.controls.enabled = true; c.dirty = true;
+      if (cmd.onDone) cmd.onDone(new Blob(chunks, { type: mime.split(';')[0] }), mime.includes('mp4') ? 'mp4' : 'webm');
+    };
+    c.recording = { t0: performance.now(), secs: cmd.secs || 30, pos: curve('p'), tgt: curve('t'), rec, onTick: cmd.onTick };
+    c.controls.enabled = false; c.fly = null; c.focus = null;
+    if (c.walk) setWalkMode(false);
+    rec.start(500);
+  }
+  function recordStep(c, now) {
+    const r = c.recording, u = Math.min(1, (now - r.t0) / 1000 / r.secs);
+    const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2; // ease in and out
+    c.camera.position.copy(r.pos.getPoint(e)); c.camera.lookAt(r.tgt.getPoint(e)); c.controls.target.copy(r.tgt.getPoint(e));
+    c.dirty = true;
+    if (r.onTick) r.onTick(u);
+    if (u >= 1) { c.recording = null; setTimeout(() => r.rec.state !== 'inactive' && r.rec.stop(), 300); }
+  }
+  function stopRecord() { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; r.rec.stop(); } }
+
   // ---------- render loop: runs while 3D is on screen, but only draws when something changed ----------
   useEffect(() => {
     const c = ctx.current; if (!c || !active) return undefined;
@@ -388,8 +436,9 @@ export default function View3D(props) {
         if (k >= 1) c.fly = null;
         c.dirty = true;
       }
+      if (c.recording) recordStep(c, now);
       if (c.focus && !c.fly) followFocus(c);
-      if (c.walk) walkStep(c, dt); else c.controls.update();
+      if (c.walk) walkStep(c, dt); else if (!c.recording) c.controls.update();
       if (c.videoOn && now - (c.lastVid || 0) > 33) { c.lastVid = now; c.dirty = true; } // a playing video on the LED: ~30 frames a second
       if (c.dirty) { c.renderer.render(c.scene, c.camera); c.dirty = false; c.frames += 1; }
       if (now - c.fpsT > 1000) { if (fpsRef.current) setFps(Math.round((c.frames * 1000) / (now - c.fpsT))); c.frames = 0; c.fpsT = now; }
@@ -420,7 +469,12 @@ export default function View3D(props) {
       else if (inside(c.camera.position.x, next.z)) next.x = c.camera.position.x;
       else return;
     }
-    next.y = floorAt(pr, settings3d(pr), next.x, next.z) + 1.6;
+    // climb only by the steps: a jump of more than a step (e.g. straight up the stage front) stops you
+    const s3 = settings3d(pr);
+    const here = walkFloorAt(pr, s3, c.camera.position.x, c.camera.position.z), there = walkFloorAt(pr, s3, next.x, next.z);
+    if (there - here > 0.3) return;
+    const want = there + 1.6;
+    next.y = c.camera.position.y + (want - c.camera.position.y) * Math.min(1, dt * 12); // ease up / down each step
     c.camera.position.copy(next);
     c.dirty = true;
   }
@@ -466,6 +520,8 @@ export default function View3D(props) {
       top: { pos: [cx, Math.max(v.width, v.length) * 1.25, v.length / 2 + 0.01], target: [cx, 0, v.length / 2] },
       guest: { pos: [cx + v.width * 0.18, 1.2, v.length * 0.65], target: [cx, 2, st ? st.h / 2 : 2] },
       corner: { pos: [-4, v.length * 0.9, v.length + 6], target: [cx, 0, v.length / 2] },
+      // bird's-eye: high above the back of the room, the whole room and stage in view (key O)
+      bird: { pos: [cx, Math.max(v.width, v.length) * 0.85 + 4, v.length + Math.max(v.width, v.length) * 0.35], target: [cx, 0, v.length * 0.45] },
     };
     const vw = views[name] || views.foh;
     if (c.walk) setWalkMode(false);
@@ -479,7 +535,7 @@ export default function View3D(props) {
       const p = latest.current.project;
       const pos = c.camera.position.clone();
       if (!pointInPolygon(pos.x, pos.z, roomPolygon(p.venue))) pos.set(p.venue.width / 2, 0, p.venue.length - 1.5);
-      pos.y = floorAt(p, settings3d(p), pos.x, pos.z) + 1.6;
+      pos.y = walkFloorAt(p, settings3d(p), pos.x, pos.z) + 1.6;
       c.camera.position.copy(pos);
       c.camera.lookAt(p.venue.width / 2, 1.6, 0);
       setHint('Walk: W A S D or arrows to move (Shift = faster), drag to look around. Esc to stop.');
@@ -494,6 +550,9 @@ export default function View3D(props) {
     if (!cmd) return;
     if (cmd.type === 'preset') preset(cmd.name);
     if (cmd.type === 'walk') setWalkMode(!ctx.current?.walk);
+    if (cmd.type === 'preset' && cmd.name) preset(cmd.name);
+    if (cmd.type === 'record') startRecord(cmd);
+    if (cmd.type === 'stopRecord') stopRecord();
     if (cmd.type === 'fit') { if (cmd.open && latest.current.showLight) preset('show', true); else fitView(!!cmd.instant); }
     if (cmd.type === 'tool') setTool(cmd.name);
     if (cmd.type === 'focusOn' && cmd.t) focusOn(cmd.t);
@@ -528,10 +587,22 @@ export default function View3D(props) {
     ray.current.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), c.camera);
     return ray.current.ray.clone();
   }
+  // Library: drop an item onto the 3D floor (or the stage)
+  function onDragOverLib(e) { if (latest.current.dragType && e.dataTransfer.types.includes(latest.current.dragType)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }
+  function onDropLib(e) {
+    const L = latest.current; if (!L.onLibDrop || !L.dragType) return;
+    const raw = e.dataTransfer.getData(L.dragType); if (!raw) return;
+    e.preventDefault();
+    setRay(e);
+    const p = new THREE.Vector3();
+    if (!ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return;
+    let data = null; try { data = JSON.parse(raw); } catch { return; }
+    L.onLibDrop(data, p.x, p.z);
+  }
   function pick(e) {
     const c = ctx.current;
     const rayObj = setRay(e);
-    const list = [c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
+    const list = [c.groups.pixel, c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
     if (c.groups.util.visible) list.push(c.groups.util);
     if (latest.current.seating && latest.current.seating.manual) list.push(c.groups.seating);
     const hits = ray.current.intersectObjects(list, true);
@@ -569,6 +640,7 @@ export default function View3D(props) {
     if (t.kind === 'table') { const u = P.seating && P.seating.units.find((z) => z.id === t.id); return u ? { x: u.x, y: u.y } : null; }
     if (t.kind === 'uitem') { const u = (p.util.items || []).find((z) => z.id === t.id); return u ? { x: u.x, y: u.y } : null; }
     if (t.kind === 'aim') return { x: 0, y: 0 };
+    if (t.kind === 'pstrip' || t.kind === 'ppoint') { const [sid, i] = String(t.id).split(':'); const st = ((p.pixel && p.pixel.strips) || []).find((z) => z.id === sid); const q = st && st.points[t.kind === 'ppoint' ? Number(i) : 0]; return q ? { x: q.x, y: q.y } : null; }
     return null;
   }
   // Hover (mouse): outline what is under the pointer and show its name and size
@@ -631,6 +703,7 @@ export default function View3D(props) {
     if (e.button === 2) { c.rdown = { x: e.clientX, y: e.clientY }; return; }
     if (e.button !== 0) return;
     if (c.tc.dragging || c.tc.axis) return; // using the handles
+    if (latest.current.placing3d) { c.placeDown = { x: e.clientX, y: e.clientY }; return; } // placing: a click puts it where you point
     const { hit, t, ray: r } = pick(e);
     if (!t) { c.down = { x: e.clientX, y: e.clientY, empty: true }; return; }
     const P = latest.current;
@@ -704,6 +777,20 @@ export default function View3D(props) {
     }
     c.look = null;
     const P = latest.current;
+    if (c.placeDown) {
+      const pd = c.placeDown; c.placeDown = null;
+      if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < 5 && P.placing3d && P.onPlace3d) {
+        setRay(e);
+        let pt = null;
+        if (P.placing3d.type === 'pixel') { // LED tape sticks to whatever you click: stage, truss, wall, podium…
+          const hits = ray.current.intersectObjects([c.groups.room, c.groups.lx, c.groups.led, c.groups.sound], true).filter((h) => h.object.visible && !h.object.isSprite);
+          if (hits[0]) pt = hits[0].point.clone().add(hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld).multiplyScalar(0.01) : new THREE.Vector3());
+        }
+        if (!pt) { const v = new THREE.Vector3(); if (ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v)) pt = v; }
+        if (pt) P.onPlace3d(pt.x, pt.z, Math.max(0, pt.y));
+      }
+      return;
+    }
     if (c.drag) {
       const d = c.drag; c.drag = null; c.controls.enabled = !c.walk; setLive('');
       if (d.moved && d.last) {
@@ -747,7 +834,7 @@ export default function View3D(props) {
 
   return (
     <div className="view3d" style={{ display: active ? 'block' : 'none' }}>
-      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={(e) => { onUp(e); clearHover(); }} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} />
+      <div ref={wrap} className="view3d-canvas" onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={(e) => { onUp(e); clearHover(); }} onDoubleClick={onDbl} onContextMenu={(e) => e.preventDefault()} onDragOver={onDragOverLib} onDrop={onDropLib} />
       <div className="v3-overlay">
         <div className="v3-top">
           <div className="v3-cams">
@@ -756,7 +843,7 @@ export default function View3D(props) {
               {menuOpen === 'view' && (
                 <div className="v3-menu" role="menu" onClick={() => setMenuOpen(null)}>
                   <button role="menuitem" onClick={() => fitView(false)}>Whole room<span>0</span></button>
-                  {[['show', 'Show view'], ['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
+                  {[['bird', "Bird's-eye (O)"], ['show', 'Show view'], ['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
                 </div>
               )}
             </div>
@@ -789,7 +876,7 @@ export default function View3D(props) {
             <div className="v3-tools" role="toolbar" aria-label="3D tools">
               {TOOLS.map(([id, label, key]) => (
                 <button key={id} className={tool === id ? 'on' : ''} aria-pressed={tool === id} title={`${label} (${key})`} onClick={() => setTool(id)}>
-                  <ToolIcon id={id} /><span>{label}</span>
+                  <ToolIcon id={id} /><span>{label}</span><kbd>{key}</kbd>
                 </button>
               ))}
             </div>
