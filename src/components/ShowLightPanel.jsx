@@ -69,6 +69,12 @@ export default function ShowLightPanel({ show, move: moveProp, target, current, 
       <h4>Gobo / effect{current.mixed.gobo && <Mixed />}</h4>
       <div className="seg sl-seg sl-gobos">
         {GOBOS.map((g) => <button key={g.id} className={current.gobo === g.id ? 'on' : ''} onClick={() => api.apply({ gobo: g.id })}>{g.label}</button>)}
+        {show.logoGobo && <button className={'sl-logo' + (current.gobo === 'logo' ? ' on' : '')} onClick={() => api.apply({ gobo: 'logo' })} title={`Custom gobo: ${show.logoGobo.name}`}><img src={show.logoGobo.data} alt="" />Logo</button>}
+      </div>
+      <div className="pair sl-logo-row">
+        <label className="btn small upload" title="A client logo as a custom glass gobo (e.g. for the Jun Pro Beam 230). Light parts of the picture let light through.">{show.logoGobo ? 'Change logo gobo' : '+ Custom gobo (client logo)'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) api.loadLogoGobo(f); }} /></label>
+        {show.logoGobo && <label className="check small"><input type="checkbox" checked={!!show.logoGobo.invert} onChange={() => api.invertLogoGobo()} /> Invert</label>}
+        {show.logoGobo && <button className="linkbtn danger" onClick={() => api.removeLogoGobo()}>Remove</button>}
       </div>
 
       {current.canSpin && (

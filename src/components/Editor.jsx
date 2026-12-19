@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory } from '../store/useHistory.js';
 import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
-import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt } from '../model/project.js';
+import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt, runwayX } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
 import { actionFor } from '../store/shortcuts.js';
 import { projectToFile } from '../store/projectFile.js';
@@ -21,13 +21,16 @@ import SavePresetDialog from './SavePresetDialog.jsx';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { tvMountFor } from '../model/led.js';
-import { itemType, movesWithStage, snapSteps, pushOut, trussClashes, itemDept } from '../model/items.js';
+import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
 import CommandBar from './CommandBar.jsx';
 import LooksBar from './LooksBar.jsx';
 import TipLayer from './TipLayer.jsx';
+import PixelPanel from './PixelPanel.jsx';
+import { emptyPixel, stripAlongLine, stripAroundBox, lookColours } from '../model/pixel.js';
+import { floorAt, itemBase, settings3d } from '../three/build.js';
 import { parseCommand } from '../model/commands.js';
 import View3D from './View3D.jsx';
 import View3DPanel from './View3DPanel.jsx';
@@ -65,6 +68,7 @@ const DEPT_TIPS = {
   sound: 'Sound: speakers, mics, mixers, delays and coverage (3)',
   led: 'LED walls, TVs, cameras and the vision desk (4)',
   util: 'Utilities: cable runs, power, rigging points, crew (5)',
+  pixel: 'Pixel: LED tape on the stage edge, truss or podium, with effects (6)',
 };
 
 export default function Editor({ initial, onClose }) {
@@ -73,6 +77,8 @@ export default function Editor({ initial, onClose }) {
   const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
   const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
   const [cableDraft, setCableDraft] = useState(null);
+  const [pixelDraft, setPixelDraft] = useState(null);
+  const [pixSel, setPixSel] = useState(null);
   const [dept, setDept] = useState('all');
   const [tab, setTab] = useState('dept'); // kept for older calls; the left panel always shows the department
   const [venueOpen, setVenueOpen] = useState(false);
@@ -324,7 +330,43 @@ export default function Editor({ initial, onClose }) {
   })();
   const setShow = (fn, record = true) => setLx((l) => ({ ...l, show: fn({ ...emptyShow(), ...(l.show || {}) }) }), record);
   const lookData = () => ({ project, seating, fixtures, patch, soundLib, delays, ledLib });
+  // custom gobo: a client logo turned into a light / dark mask (white = light passes)
+  async function makeLogoMask(src, invert) {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+    g.fillStyle = invert ? '#fff' : '#000'; g.fillRect(0, 0, N, N);
+    const k = Math.min((N * 0.86) / img.width, (N * 0.86) / img.height), w = img.width * k, h = img.height * k;
+    g.drawImage(img, (N - w) / 2, (N - h) / 2, w, h);
+    const d = g.getImageData(0, 0, N, N), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = (0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]) / 255;
+      const on = invert ? lum < 0.5 : lum > 0.5;
+      px[i] = px[i + 1] = px[i + 2] = on ? 255 : 0; px[i + 3] = on ? 255 : 0;
+    }
+    g.putImageData(d, 0, 0);
+    return c.toDataURL('image/png');
+  }
   const slApi = {
+    loadLogoGobo: (file) => {
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          // a dark logo on a light background is the usual case: auto-invert so the logo itself lets the light through
+          const src = String(r.result);
+          const probe = await makeLogoMask(src, false);
+          const im = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = probe; });
+          const cc = document.createElement('canvas'); cc.width = cc.height = 32; const gg = cc.getContext('2d'); gg.drawImage(im, 0, 0, 32, 32);
+          const dd = gg.getImageData(0, 0, 32, 32).data; let lit = 0; for (let i = 3; i < dd.length; i += 4) if (dd[i] > 128) lit += 1;
+          const invert = lit > 32 * 32 * 0.5;
+          const data = invert ? await makeLogoMask(src, true) : probe;
+          setLx((l) => ({ ...l, show: { ...emptyShow(), ...(l.show || {}), logoGobo: { name: file.name, src, data, invert } } }));
+          slApi.apply({ gobo: 'logo' });
+        } catch { window.alert('That picture could not be read. Try a PNG or JPG.'); }
+      };
+      r.readAsDataURL(file);
+    },
+    invertLogoGobo: async () => { const lg = show.logoGobo; if (!lg) return; const data = await makeLogoMask(lg.src, !lg.invert); setLx((l) => ({ ...l, show: { ...l.show, logoGobo: { ...lg, data, invert: !lg.invert } } })); },
+    removeLogoGobo: () => setLx((l) => { const sh = { ...l.show }; delete sh.logoGobo; const state = Object.fromEntries(Object.entries(sh.state || {}).map(([k, v]) => [k, v && v.gobo === 'logo' ? { ...v, gobo: 'open' } : v])); return { ...l, show: { ...sh, state } }; }),
     busy: slBusy,
     commit: () => commit(),
     toggle: () => { setPlaying(false); setShow((sh) => ({ ...sh, on: !sh.on })); },
@@ -484,6 +526,7 @@ export default function Editor({ initial, onClose }) {
       }, false);
       return;
     }
+    if (target.kind === 'pstrip') { pixApi.moveTo(target.id, x, y); return; }
     if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => {
       if (i.id !== target.id) return i;
       if (i.type === 'steps') { const sn = snapSteps(p.venue, i, x, y); if (sn) return { ...i, ...sn }; } // steps never leave the stage edge
@@ -536,6 +579,7 @@ export default function Editor({ initial, onClose }) {
       return;
     }
     if (placing?.type === 'cable') { setCableDraft((d) => [...(d || []), { x, y }]); return; }
+    if (placing?.type === 'pixel') { setPixelDraft((d) => [...(d || []), { x, y }]); return; }
     if (placing?.type === 'tv') {
       const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: tvMountFor('DSM'), x, y, rot: 0 };
       setLed((l) => ({ ...l, screens: [...l.screens, t] }));
@@ -693,6 +737,7 @@ export default function Editor({ initial, onClose }) {
     if (sel.kind === 'screen') ledApi.removeScreen(sel.id);
     if (sel.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.filter((u) => u.id !== sel.id) } }));
     if (sel.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.filter((u) => u.id !== sel.id) } } : p));
+    if (sel.kind === 'pstrip') { pixApi.remove(sel.id); setPixSel(null); }
     if (sel.kind === 'stage') return; // the stage is changed in Venue, not deleted here
     setSel(null);
   }
@@ -825,7 +870,8 @@ export default function Editor({ initial, onClose }) {
       }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
-      else if (e.key === 'Escape' && !dialog) { if (presenting) setPresenting(false); setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setAddrEdit(null); setMenu(null); }
+      else if (e.key === 'Enter' && pixelDraft && !typing) { e.preventDefault(); pixDraw.finish(); }
+      else if (e.key === 'Escape' && !dialog) { if (presenting) setPresenting(false); setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setPixelDraft(null); setAddrEdit(null); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -903,6 +949,7 @@ export default function Editor({ initial, onClose }) {
       case 'sound': return t.kind === 'sitem' || mine;
       case 'led': return t.kind === 'wall' || t.kind === 'screen' || mine;
       case 'util': return t.kind === 'uitem' || t.kind === 'cable';
+      case 'pixel': return t.kind === 'pstrip';
       default: return false; // Overview
     }
   };
@@ -913,6 +960,57 @@ export default function Editor({ initial, onClose }) {
     if (!show.on && fixtures.length) slApi.toggle();
     if (dept !== 'lx' && dept !== 'all') switchDept('all');
   }
+  // ---------- Pixel tab: LED tape strips ----------
+  const pixel = project.pixel || emptyPixel();
+  const setPixel = (fn, record = true) => change((p) => ({ ...p, pixel: fn(p.pixel || emptyPixel()) }), record);
+  const pixApi = {
+    add: (strip) => { setPixel((px) => ({ ...px, strips: [...px.strips, strip] })); setPixSel(strip.id); },
+    set: (id, patch) => setPixel((px) => ({ ...px, strips: px.strips.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+    remove: (id) => setPixel((px) => ({ ...px, strips: px.strips.filter((x) => x.id !== id) })),
+    duplicate: (id) => { const o = pixel.strips.find((x) => x.id === id); if (!o) return null; const c = { ...o, id: newId('px'), name: o.name + ' copy', points: o.points.map((q) => ({ x: r1(q.x + 0.5), y: r1(q.y + 0.5) })) }; pixApi.add(c); return c.id; },
+    moveTo: (id, x, y) => setPixel((px) => ({ ...px, strips: px.strips.map((st) => { if (st.id !== id || !st.points.length) return st; const dx = x - st.points[0].x, dy = y - st.points[0].y; return { ...st, points: st.points.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) })) }; }) }), false),
+  };
+  const s3d = settings3d(project);
+  const nextName = (base) => { const n = pixel.strips.filter((x) => x.name.startsWith(base)).length; return n ? `${base} ${n + 1}` : base; };
+  const pixQuick = {
+    hasStage: !!stageRect(project.venue),
+    trusses: lx.trusses.filter((t) => isLinear(t) || t.kind === 'circle'),
+    items: project.items.filter((i) => ['rostrum', 'riser', 'runway', 'ibm', 'oblong', 'djbooth', 'bar', 'registration', 'fohtable', 'scaffold', 'roundstage', 'backdrop', 'flightcase'].includes(i.type)).map((i) => ({ id: i.id, label: i.name || itemType(i.type).label })),
+    stage: () => { // along the front edge of the stage; with a runway, round its sides and front too
+      const st = stageRect(project.venue); if (!st) return;
+      const sv = project.venue.stage || {}, f = st.front + 0.01;
+      let pts = [{ x: st.x, y: f }, { x: st.x + st.w, y: f }];
+      if (sv.shape === 'T' && sv.runW > 0 && sv.runD > 0) { const rx = runwayX(project.venue), rw = Number(sv.runW), rd = Number(sv.runD); pts = [{ x: st.x, y: f }, { x: rx - 0.01, y: f }, { x: rx - 0.01, y: f + rd }, { x: rx + rw + 0.01, y: f + rd }, { x: rx + rw + 0.01, y: f }, { x: st.x + st.w, y: f }]; }
+      if (st.rot) pts = pts.map((q) => rotPt(q.x, q.y, st.cx, st.cy, st.rot));
+      pixApi.add({ ...stripAlongLine(newId('px'), nextName('Stage edge'), pts[0], pts[1], Math.max(0.02, s3d.stageH - 0.05)), points: pts.map((q) => ({ x: r1(q.x), y: r1(q.y) })) });
+    },
+    truss: (id) => {
+      const t = lx.trusses.find((x) => x.id === id); if (!t) return;
+      const z = Math.max(0.3, Number(t.trim ?? 6) - 0.05);
+      if (t.kind === 'circle') { const R = t.len / 2, n = 24; pixApi.add({ ...stripAroundBox(newId('px'), nextName(t.name + ' tape'), { x: 0, y: 0, w: 0, h: 0 }, z), points: Array.from({ length: n }, (_, i) => ({ x: r1(t.x + Math.cos((i / n) * Math.PI * 2) * R), y: r1(t.y + Math.sin((i / n) * Math.PI * 2) * R) })), effect: 'chase' }); return; }
+      pixApi.add({ ...stripAlongLine(newId('px'), nextName(t.name + ' tape'), { x: t.x, y: t.y }, along(t, t.len), z), effect: 'wave' });
+    },
+    item: (id) => {
+      const it = project.items.find((i) => i.id === id); if (!it) return;
+      const z = itemBase(project, s3d, it) + itemHeight(it, s3d.stageH) - 0.03;
+      const a = ((Number(it.rot) || 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+      const corner = (lx0, ly0) => ({ x: r1(it.x + lx0 * c - ly0 * sn), y: r1(it.y + lx0 * sn + ly0 * c) });
+      const hw = it.w / 2 + 0.01, hh = it.h / 2 + 0.01;
+      pixApi.add({ ...stripAroundBox(newId('px'), nextName((it.name || itemType(it.type).label) + ' tape'), { x: 0, y: 0, w: 0, h: 0 }, z), points: [corner(-hw, -hh), corner(hw, -hh), corner(hw, hh), corner(-hw, hh)] });
+    },
+  };
+  const pixDraw = {
+    start: () => { setSel(null); setPixelDraft([]); setPlacing({ type: 'pixel' }); },
+    finish: () => {
+      const pts = pixelDraft || [];
+      if (pts.length >= 2) pixApi.add({ ...stripAlongLine(newId('px'), nextName('LED tape'), pts[0], pts[1], r1(Math.max(0.02, floorAt(project, s3d, pts[0].x, pts[0].y)))), points: pts.map((q) => ({ x: r1(q.x), y: r1(q.y) })) });
+      setPixelDraft(null); setPlacing(null);
+    },
+    cancel: () => { setPixelDraft(null); setPlacing(null); },
+  };
+  const curLook = (show.looks || []).find((l) => l.id === show.current);
+  const pixelCtx = { colors: lookColours(curLook || { state: show.state }), bpm: musicShow.on && project.sound.music ? project.sound.music.bpm : null, songT: musicShow.on ? musicShow.t : undefined };
+
   // plain-words commands ("add 6 beams on front truss"); missing parts are guessed and shown
   function addLights(lib, n, trussId) {
     const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
@@ -940,7 +1038,7 @@ export default function Editor({ initial, onClose }) {
   const inDept = (id, fn) => () => { if (id === 'venue') openVenue(); else if (dept !== id || venueOpen) switchDept(id); fn && fn(); };
   const commands = [
     { id: 'go-venue', label: 'Venue: room, stage and seating', group: 'Go to', keywords: 'room stage seating', run: openVenue },
-    ...DEPARTMENTS.map((x) => ({ id: 'go-' + x.id, label: x.label, group: 'Go to', keywords: { all: 'overview everything', lx: 'lighting lights', sound: 'sx sound audio speakers', led: 'led video screens', util: 'utilities power cable' }[x.id], run: () => switchDept(x.id) })),
+    ...DEPARTMENTS.map((x) => ({ id: 'go-' + x.id, label: x.label, group: 'Go to', keywords: { all: 'overview everything', lx: 'lighting lights', sound: 'sx sound audio speakers', led: 'led video screens', util: 'utilities power cable', pixel: 'pixel led tape strip madrix' }[x.id], run: () => switchDept(x.id) })),
     { id: 'plan', label: '2D plan', group: 'View', keywords: '2d plan drawing flat', run: () => show3d(false), top: view === '3d' },
     { id: 'venue3d', label: '3D view', group: 'View', keywords: '3d venue model', run: () => show3d(true), top: view !== '3d' },
     { id: 'present', label: 'Present the show (full screen)', group: 'View', keywords: 'present client boss show demo fullscreen', run: enterPresent, top: true },
@@ -1100,6 +1198,7 @@ export default function Editor({ initial, onClose }) {
           {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
           {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
+          {deptTab && dept === 'pixel' && <PixelPanel pixel={pixel} pixApi={pixApi} selId={pixSel} onSelect={setPixSel} quick={pixQuick} drawing={pixelDraft} startDraw={pixDraw.start} finishDraw={pixDraw.finish} cancelDraw={pixDraw.cancel} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} onLook={lookAtItem} />}
           {view === '3d' && venueOpen && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
@@ -1112,7 +1211,7 @@ export default function Editor({ initial, onClose }) {
             <View3D active={view === '3d'} ledVideo={ledVideo} onModelInfo={setModelInfo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
-              onContext={(target, x, y) => openMenu(target, x, y, true)} canEdit={canEdit}
+              onContext={(target, x, y) => openMenu(target, x, y, true)} canEdit={canEdit} pixelCtx={pixelCtx}
               onHelp={() => setAppDialog('shortcuts')}
               showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
@@ -1129,7 +1228,7 @@ export default function Editor({ initial, onClose }) {
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn || (dept === 'all' && (musicShow.on || show.on))} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => openMenu(target, x, y, false)}
-            canEditItem={(it) => canEdit({ kind: 'item', id: it.id })} selectAll={false} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
+            canEditItem={(it) => canEdit({ kind: 'item', id: it.id })} pixelCtx={pixelCtx} pixelDraft={pixelDraft} pixSel={pixSel} editPixel={dept === 'pixel' && !venueOpen} onPixSel={(id) => setPixSel(id)} selectAll={false} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
           </div>
           {menu && (

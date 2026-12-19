@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { buildPixelStrips, updatePixel } from '../three/pixel3d.js';
 import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom, houseLevel } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
@@ -78,7 +79,7 @@ export default function View3D(props) {
     const sun = new THREE.DirectionalLight('#FFFFFF', 1.1); sun.position.set(-20, 40, 30);
     scene.add(hemi, sun);
     const groups = {};
-    ['room', 'model', 'seating', 'lx', 'sound', 'led', 'util', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
+    ['room', 'model', 'seating', 'lx', 'sound', 'led', 'util', 'pixel', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now(), ptrs: new Set() };
     controls.addEventListener('change', () => { c.dirty = true; });
     // Move / Rotate / Height / Scale handles
@@ -197,6 +198,26 @@ export default function View3D(props) {
     draw(clock ? clock.t : null);
     return clock && showLight ? clock.sub(draw) : undefined;
   }, [showLight, lxKey, project.lx.show, roomKey, clock]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pixel tab: LED tape strips, recoloured ~30 times a second while the 3D view is on screen
+  const pixKey = JSON.stringify(project.pixel || null);
+  useEffect(() => { const c = ctx.current; if (c) { buildPixelStrips(c.groups.pixel, project); updatePixel(c.groups.pixel, 0, latest.current.pixelCtx || {}); dirty(); } }, [pixKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasPixels = !!(project.pixel && project.pixel.strips && project.pixel.strips.length);
+  useEffect(() => {
+    const c = ctx.current; if (!c || !active || !hasPixels) return undefined;
+    let raf = 0, last = 0; const t0 = performance.now();
+    const tick = (now) => {
+      if (now - last > 33) {
+        last = now;
+        const pc = latest.current.pixelCtx || {};
+        updatePixel(c.groups.pixel, pc.songT ?? (now - t0) / 1000, pc);
+        c.dirty = true;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [active, hasPixels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // SHOW LIGHT extras: house-light pools on the floor, LED walls glowing onto the room (with shadows on Best)
   const [ledTick, setLedTick] = useState(0);

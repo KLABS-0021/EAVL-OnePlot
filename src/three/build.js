@@ -610,6 +610,27 @@ export function buildLx(g, project, fixtures, s) {
 
 // ---------- SHOW LIGHT in 3D: haze beams + floor spots ----------
 const goboTex = {};
+// The client-logo gobo (Show Light → Custom gobo): the soft pool of light cut by the logo mask.
+const logoTex = new Map();
+function logoTexture(lg) {
+  if (!lg || !lg.data) return goboTexture('open');
+  if (logoTex.has(lg.data)) return logoTex.get(lg.data);
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const img = new Image();
+  img.onload = () => {
+    const x = c.getContext('2d');
+    const grad = x.createRadialGradient(128, 128, 4, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.6, 'rgba(255,255,255,0.85)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = grad; x.fillRect(0, 0, 256, 256);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(img, 0, 0, 256, 256);
+    t.needsUpdate = true; window.dispatchEvent(new Event('oneplot:redraw'));
+  };
+  img.src = lg.data;
+  if (logoTex.size > 6) logoTex.clear();
+  logoTex.set(lg.data, t);
+  return t;
+}
 function goboTexture(kind) {
   if (goboTex[kind]) return goboTex[kind];
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -773,7 +794,7 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
           mesh.rotation.set(-Math.PI / 2, 0, 0); mesh.rotateZ(sh.rot || 0);
         }
         mesh.scale.set(sh.r * 2.1, sh.r * 2.1, 1);
-        mesh.material.map = goboTexture(sh.gobo || 'open'); mesh.material.needsUpdate = mesh.material.userData.lastMap !== mesh.material.map; mesh.material.userData.lastMap = mesh.material.map;
+        mesh.material.map = sh.gobo === 'logo' ? logoTexture(project.lx.show && project.lx.show.logoGobo) : goboTexture(sh.gobo || 'open'); mesh.material.needsUpdate = mesh.material.userData.lastMap !== mesh.material.map; mesh.material.userData.lastMap = mesh.material.map;
         mesh.material.color.set(b.color);
         mesh.material.opacity = (sh.soft ? 0.36 : 0.55) * a * Math.max(0.45, dense) * (sh.cell ? 1.6 / Math.sqrt(sh.cell) : 1);
       } else if (sh.kind === 'strip') {

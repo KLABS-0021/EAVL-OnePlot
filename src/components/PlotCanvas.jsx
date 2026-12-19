@@ -17,6 +17,7 @@ import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
 import { smartSnap } from '../model/guides.js';
+import { stripSamples, pixelColor } from '../model/pixel.js';
 import { beamOf, beamEnd, moveAim, emptyShow, beamShapes, hangHeight, isLit, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
@@ -140,6 +141,7 @@ function PlotCanvas(props) {
     if (t.kind === 'screen') return led.screens.find((i) => i.id === t.id);
     if (t.kind === 'table') return seating && seating.units.find((u) => u.id === t.id);
     if (t.kind === 'uitem') return (project.util.items || []).find((u) => u.id === t.id);
+    if (t.kind === 'pstrip') { const st = ((project.pixel && project.pixel.strips) || []).find((z) => z.id === t.id); return st && st.points.length ? st.points[0] : { x: 0, y: 0 }; }
     if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? rotPt(runwayX(v), s0.front, s0.cx, s0.cy, s0.rot) : { x: s0.x, y: s0.y }; }
     return lx.placed[t.id];
   }
@@ -440,6 +442,7 @@ function PlotCanvas(props) {
               <mask id="gobo-dots" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{GOBO_DOTS.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.085} fill="#fff" />)}</mask>
               <mask id="gobo-breakup" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={GOBO_BREAKUP} fill="#fff" fillRule="evenodd" /></mask>
               {Object.entries(GOBO_SHAPES).map(([gid, d]) => <mask key={gid} id={`gobo-${gid}`} maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><path d={d} fill="#fff" fillRule="evenodd" /></mask>)}
+              {lx.show && lx.show.logoGobo && <mask id="gobo-logo" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" /><image href={lx.show.logoGobo.data} x="0" y="0" width="1" height="1" preserveAspectRatio="none" /></mask>}
               <mask id="gobo-stripes" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#000" />{[0.08, 0.28, 0.48, 0.68, 0.88].map((x) => <rect key={x} x={x - 0.06} y={0} width={0.11} height={1} fill="#fff" />)}</mask>
               {beams.map((b) => {
                 const id = b.key.replace(/[^\w-]/g, '_');
@@ -627,6 +630,16 @@ function PlotCanvas(props) {
             </g>
           );
         })}
+        {project.pixel && project.pixel.strips && project.pixel.strips.length > 0 && !exportView && (
+          <PixelLayer strips={project.pixel.strips} ctx={props.pixelCtx || {}} animate={!!props.editPixel || (props.pixelCtx && props.pixelCtx.songT !== undefined)} dim={!props.editPixel} selId={props.pixSel} lineW={lineW}
+            onDown={props.editPixel ? (e, id) => { if (props.onPixSel) props.onPixSel(id); down(e, { kind: 'pstrip', id }); } : null} />
+        )}
+        {props.pixelDraft && props.pixelDraft.length > 0 && (
+          <g pointerEvents="none">
+            <polyline points={props.pixelDraft.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#E5348A" strokeWidth={lineW * 3} />
+            {props.pixelDraft.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={lineW * 5} fill="#E5348A" />)}
+          </g>
+        )}
         {guides.map((g, i) => g.dir === 'gap'
           ? <g key={i} stroke="#E5348A" strokeWidth={lineW * 1.6} pointerEvents="none">{g.axis === 'x'
             ? <><path d={`M${g.a} ${g.at}H${g.b}M${g.c} ${g.at}H${g.d}`} /><path d={`M${g.a} ${g.at - view.w / 160}v${view.w / 80}M${g.b} ${g.at - view.w / 160}v${view.w / 80}M${g.c} ${g.at - view.w / 160}v${view.w / 80}M${g.d} ${g.at - view.w / 160}v${view.w / 80}`} /></>
@@ -907,3 +920,33 @@ function TraceDraft({ d, cur, fs, lw }) {
 
 // While the 3D view is on screen the 2D plan is hidden: skip redrawing it until it is shown again.
 export default memo(PlotCanvas, (a, b) => a.frozen && b.frozen);
+
+// Pixel tab on the plan: each LED tape strip as a line of coloured dots, playing its effect.
+const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, lineW, onDown }) {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    if (!animate) return undefined;
+    let raf = 0, last = 0; const t0 = performance.now();
+    const tick = (now) => { if (now - last > 66) { last = now; setT((now - t0) / 1000); } raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [animate]);
+  const time = ctx.songT ?? t;
+  const toCss = (c) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
+  return (
+    <g opacity={dim ? 0.55 : 1}>
+      {strips.map((st) => {
+        const sm = stripSamples(st, 160);
+        const sel = st.id === selId;
+        const path = (st.closed && st.points.length > 2 ? [...st.points, st.points[0]] : st.points).map((q) => `${q.x},${q.y}`).join(' ');
+        return (
+          <g key={st.id} onPointerDown={onDown ? (e) => onDown(e, st.id) : undefined} style={{ cursor: onDown ? 'grab' : 'default' }}>
+            <polyline points={path} fill="none" stroke={sel ? '#E5348A' : '#1B2430'} strokeWidth={lineW * (sel ? 9 : 6)} strokeLinejoin="round" opacity={sel ? 0.9 : 0.75} />
+            {sm.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={lineW * 2.6} fill={toCss(pixelColor(st, p.u, time, ctx))} />)}
+            <polyline points={path} fill="none" stroke="transparent" strokeWidth={lineW * 16} />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
