@@ -79,11 +79,22 @@ export default function ShowLightPanel({ show, move: moveProp, target, current, 
           </div>
         </>
       )}
+      <h4>Aim {target.label === 'selected' ? <span className="muted">these {target.count}</span> : <span className="muted">all lights</span>}</h4>
       <div className="row-actions sl-aim">
-        <button className="btn small" onClick={() => api.aimPreset('centre')}>Aim at centre stage</button>
-        <button className="btn small" onClick={() => api.aimPreset('audience')}>Aim at audience</button>
+        <button className="btn small" onClick={() => api.aimPreset('centre')} title="All on the middle of the stage">Centre stage</button>
+        <button className="btn small" onClick={() => api.aimPreset('audience')} title="Spread across the audience floor">Audience</button>
+        <button className="btn small" onClick={() => api.aimPreset('fan')} title="Fan out and shoot up to the ceiling">Fan up</button>
+        <button className="btn small" onClick={() => api.aimPreset('up')} title="Straight up to the ceiling">Ceiling</button>
+        <button className="btn small" onClick={() => api.aimPreset('back')} title="The back wall of the room">Back wall</button>
+        <button className="btn small" onClick={() => api.aimPreset('front')} title="The upstage wall behind the stage">Front wall</button>
+        <button className="btn small" onClick={() => api.aimPreset('floor')} title="Bring the aim back down to the floor">Floor</button>
         <button className="btn small ghost" onClick={() => api.aimPreset('reset')}>Reset aim</button>
       </div>
+      <label className="sl-azrow">Aim height <span className="muted">{current.az === undefined ? 'floor' : current.az >= 49 ? 'to the ceiling' : `${current.az} m`}</span>
+        <Range min="0" max="12" step="0.5" aria-label="Aim height above the floor" value={current.az === undefined ? 0 : Math.min(12, current.az)}
+          onChange={(e) => api.apply(Number(e.target.value) > 0 ? { az: Number(e.target.value) } : { az: undefined }, false)} onPointerUp={() => api.commit()} onKeyUp={() => api.commit()} />
+      </label>
+      <p className="muted small sl-tip">In 3D, drag an aim ball to move where a light points. Right-click a ball to hide all aim balls.</p>
       <label className="check sl-dots"><input type="checkbox" checked={appSet.aimDots !== false} onChange={(e) => setSettings({ aimDots: e.target.checked })} />Show aim points (untick for a clean look for the client)</label>
 
       <h4>Movement <span className="muted">{target.label === 'selected' ? `for these ${target.count} light${target.count > 1 ? 's' : ''}` : 'for all lights'}</span></h4>

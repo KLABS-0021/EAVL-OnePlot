@@ -93,7 +93,7 @@ export function makeLook(kind, lights, pal, { partyMove = 'fan', id } = {}) {
   lights.forEach((L) => {
     const rule = r[L.role] || { i: 0 };
     const k = (count[L.role] = (count[L.role] || 0) + 1) - 1;
-    const s = { color: colourOf(rule.c, pal, k), intensity: rule.i, ax: L.ax, ay: L.ay };
+    const s = { color: colourOf(rule.c, pal, k), intensity: rule.i, ax: L.ax, ay: L.ay, ...(L.az !== undefined ? { az: L.az } : {}) };
     const o = opticsOf(L.lib);
     if (rule.tight) { s.width = o.zoom[0]; if (o.modes) s.mode = 'beam'; s.gobo = 'open'; }
     if (rule.wide) s.width = Math.min(o.zoom[1], Math.max(o.zoom[0], 30));
@@ -116,6 +116,6 @@ export function designLooks(lights, pal, { partyMove = 'fan', idBase = 'look', p
 export function lightsOf(fixtures, show, trusses, venue) {
   return fixtures.filter((f) => f.placed && f.placed.pos !== 'Parking' && f.placed.y >= 0).map((f) => {
     const s = (show && show.state && show.state[f.key]) || {};
-    return { key: f.key, role: roleOf(f, trusses, venue), lib: f.lib, ax: s.ax ?? f.placed.x, ay: s.ay ?? f.placed.y + 5 };
+    return { key: f.key, role: roleOf(f, trusses, venue), lib: f.lib, ax: s.ax ?? f.placed.x, ay: s.ay ?? f.placed.y + 5, az: s.az };
   });
 }

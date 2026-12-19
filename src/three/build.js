@@ -9,7 +9,7 @@ import { wallSpec, tvWidth, tvHeight } from '../model/led.js';
 import { getSettings } from '../store/settings.js';
 import { ledTestCanvas } from '../model/ledPattern.js';
 import { videoPlayer } from '../store/media.js';
-import { beamOf, beamShapes, hangHeight, isLit, moveAim, emptyShow, movePlan, GOBO_SHAPES } from '../model/showlight.js';
+import { beamOf, beamShapes, beamEnd, hangHeight, isLit, moveAim, emptyShow, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 import { wallElev } from '../model/transform.js';
 import { itemType, itemHeight } from '../model/items.js';
 import { utilType, cableColor } from '../model/util.js';
@@ -85,14 +85,25 @@ function disposeGroup(g) {
 }
 
 // Floor height at a point: the stage, a deck item (riser, round stage, runway, steps), or the room floor.
-export function floorAt(project, s, x, y) {
+export function floorAt(project, s, x, y, skip) {
   let h = 0;
   if (stageParts(project.venue).some((p) => inStagePart(p, x, y))) h = s.stageH;
   for (const it of project.items) {
-    const T = itemType(it.type);
-    if (!T.deck) continue;
-    const inside = inItem(it, x, y);
-    if (inside) h = Math.max(h, itemHeight(it, s.stageH));
+    if (it === skip || !isSurface(it)) continue;
+    if (inItem(it, x, y)) h = Math.max(h, it.type === 'steps' ? itemHeight(it, s.stageH) : itemBase(project, s, it) + itemHeight(it, s.stageH));
+  }
+  return h;
+}
+const isSurface = (it) => { const T = itemType(it.type); return !!(T.deck || T.top); };
+const areaOf = (it) => (it.w || 0) * (it.h || 0);
+/** Where an item stands: on the stage, or on top of a bigger deck / table under its centre. Never under them. */
+export function itemBase(project, s, it) {
+  const T = itemType(it.type);
+  if (it.type === 'steps' || it.stageDrape || T.group === 'building' || it.type === 'scaffold') return 0;
+  let h = stageParts(project.venue).some((p) => inStagePart(p, it.x, it.y)) ? s.stageH : 0;
+  for (const o of project.items) {
+    if (o === it || o.type === 'steps' || !isSurface(o) || areaOf(o) <= areaOf(it)) continue; // only bigger things carry it
+    if (inItem(o, it.x, it.y)) h = Math.max(h, itemBase(project, s, o) + itemHeight(o, s.stageH));
   }
   return h;
 }
@@ -214,7 +225,7 @@ export function buildRoom(g, project, s) {
       const wrap = new THREE.Group(); wrap.position.set(it.x, 0, it.y);
       o.position.x -= it.x; o.position.z -= it.y; wrap.add(o); wrap.rotation.y = rot; o = wrap;
     }
-    if (o) g.add(tag(o, 'item', it.id));
+    if (o) { o.position.y += itemBase(project, s, it); g.add(tag(o, 'item', it.id)); } // sits on the stage / deck under it
   }
 }
 
@@ -360,11 +371,13 @@ function fixtureModel(f) {
   const accent = TYPE_COLOR[type] || '#1F5FD6';
   if (type === 'LED Bar') {
     const len = (f.lib && f.lib.optics && f.lib.optics.length) || 1;
-    const bar = box(len, 0.12, 0.14, BODY_COLOR); bar.position.y = -0.18; o.add(bar);
-    const cells = (f.lib && f.lib.optics && f.lib.optics.cells) || (f.lib && f.lib.optics && f.lib.optics.style === 'strip' ? 0 : 12);
-    if (cells) for (let i = 0; i < cells; i++) { const c = box(len / cells - 0.02, 0.02, 0.1, '#C9D2DE', { emissive: '#5A6475', emissiveIntensity: 0.5 }); c.position.set(-len / 2 + (len / cells) * (i + 0.5), -0.25, 0); o.add(c); }
-    else { const fr = box(len - 0.04, 0.02, 0.1, '#EDEFF2'); fr.position.y = -0.25; o.add(fr); }
     const base = box(len * 0.8, 0.08, 0.2, BODY_COLOR); base.position.y = -0.05; o.add(base);
+    const tilt = new THREE.Group(); tilt.position.y = -0.18; o.add(tilt); // the bar turns on its long axis to face where it points
+    const bar = box(len, 0.12, 0.14, BODY_COLOR); tilt.add(bar);
+    const cells = (f.lib && f.lib.optics && f.lib.optics.cells) || (f.lib && f.lib.optics && f.lib.optics.style === 'strip' ? 0 : 12);
+    if (cells) for (let i = 0; i < cells; i++) { const c = box(len / cells - 0.02, 0.02, 0.1, '#C9D2DE', { emissive: '#5A6475', emissiveIntensity: 0.5 }); c.position.set(-len / 2 + (len / cells) * (i + 0.5), -0.07, 0); tilt.add(c); }
+    else { const fr = box(len - 0.04, 0.02, 0.1, '#EDEFF2'); fr.position.y = -0.07; tilt.add(fr); }
+    o.userData.barTilt = tilt;
     return o;
   }
   const pivot = new THREE.Group(); // turns toward the aim point
@@ -392,7 +405,13 @@ function fixtureModel(f) {
 }
 /** Point a light's yoke (pan) and head (tilt) at a spot in the room. */
 function aimFixture(m, target) {
-  const { yoke, pivot } = m.userData;
+  const { yoke, pivot, barTilt } = m.userData;
+  if (barTilt) { // a bar only turns on its long axis: its face points at the target's direction across the bar
+    m.updateMatrixWorld(true);
+    const lt = m.worldToLocal(target.clone()); const dy = lt.y - barTilt.position.y, dz = lt.z;
+    barTilt.rotation.x = Math.atan2(-dz, -dy);
+    return;
+  }
   if (!pivot) return;
   m.updateMatrixWorld(true);
   if (yoke) {
@@ -479,8 +498,9 @@ export function buildLx(g, project, fixtures, s) {
     if (onFloor) m.rotation.x = Math.PI; // floor lights stand upright
     // heads point where the light is focused; with no focus yet, hung lights look down and floor lights look up
     const st = lx.show && lx.show.state && lx.show.state[f.key];
+    const az = st && st.az !== undefined && st.az !== null && st.az !== '' ? Number(st.az) : (onFloor && !(st && st.ax !== undefined) ? 50 : undefined);
     const tgt = st && st.ax !== undefined && st.ay !== undefined
-      ? new THREE.Vector3(st.ax, floorAt(project, s, st.ax, st.ay) + 1, st.ay)
+      ? new THREE.Vector3(st.ax, az !== undefined ? floorAt(project, s, st.ax, st.ay) + az : floorAt(project, s, st.ax, st.ay) + 1, st.ay)
       : new THREE.Vector3(f.placed.x, y + (onFloor ? 6 : -6), f.placed.y + 0.001);
     aimFixture(m, tgt);
     tag(m, 'fixture', f.key);
@@ -591,16 +611,30 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
   // many beams on top of each other add up to white: scale each one down as the rig gets bigger
   const lit = list.filter((b) => b.intensity > 0).length || 1;
   const dense = Math.max(0.32, Math.min(1, 3.2 / Math.sqrt(lit)));
+  const room = { w: Number(project.venue.width) || 30, l: Number(project.venue.length) || 20, c: Number(s.wallH) || 6 };
   list.forEach((b, i) => {
     const m = t !== null && t !== undefined ? moveAim(plan[i].move, t, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
     const h = hangHeight(b.f, project.lx.trusses);
     const onFloor = h < 1;
-    const srcY = onFloor ? floorAt(project, s, b.f.placed.x, b.f.placed.y) + 0.75 : h - 0.82;
-    const drawn = beamShapes({ ...b, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y }, b.f, t || 0, Math.max(0.5, srcY));
+    const fx = b.f.placed.x, fy = b.f.placed.y;
+    const base = onFloor ? floorAt(project, s, fx, fy) : h - 0.15;
+    // the lens: where the head (or can, or bar face) is, pushed out along the beam
+    const type = b.f.type || '';
+    const mover = type.startsWith('Moving Head'), bar = type === 'LED Bar';
+    const drop = bar ? 0.18 : mover ? 0.44 : 0.22; // base to the turning point, as built in fixtureModel
+    const pivotY = onFloor ? base + drop : base - drop;
+    const lensOff = bar ? 0.07 : mover ? (type === 'Moving Head Wash' ? 0.13 : 0.18) : 0.16;
+    const aimZ = b.az !== undefined ? floorAt(project, s, m.x, m.y) + b.az : floorAt(project, s, m.x, m.y);
+    dir.set(m.x - fx, aimZ - pivotY, m.y - fy); if (dir.lengthSq() < 1e-6) dir.set(0, onFloor ? 1 : -1, 0); dir.normalize();
+    const lens = new THREE.Vector3(fx, pivotY, fy).addScaledVector(dir, lensOff);
+    const srcY = lens.y;
+    const end = b.az !== undefined ? beamEnd(lens.x, lens.z, lens.y, m.x, m.y, aimZ, room) : null;
+    const mx = end ? end.x : m.x, my = end ? end.y : m.y;
+    const drawn = beamShapes({ ...b, fx, fy, mx, my }, b.f, t || 0, Math.max(0.5, srcY));
     const a = Math.max(0, Math.min(1, b.intensity / 100));
     if (a > 0.01) {
       const lg = lensGlow(li++);
-      lg.position.set(b.f.placed.x, srcY - (onFloor ? 0 : 0.05), b.f.placed.y);
+      lg.position.copy(lens).addScaledVector(dir, 0.02);
       const sz = (drawn.optics.style === 'cells' || drawn.optics.style === 'strip' ? 0.5 : 0.75) * (0.55 + 0.45 * a);
       lg.scale.set(sz, sz, 1);
       lg.material.color.set(b.color); lg.material.opacity = 0.9 * a;
@@ -608,7 +642,13 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
     (a > 0.01 ? drawn.shapes : []).forEach((sh) => {
       if (sh.kind === 'cone') {
         if (haze <= 0 || (quality === 'smooth' && sh.faint)) return;
-        from.set(sh.x0, srcY, sh.y0); to.set(sh.x1, floorAt(project, s, sh.x1, sh.y1) + 0.02, sh.y1);
+        from.set(sh.x0 + (lens.x - fx), srcY, sh.y0 + (lens.z - fy));
+        if (end) { // aimed up: the beam runs on to the ceiling or a wall
+          const e = sh.cell ? beamEnd(from.x, from.z, from.y, from.x + (mx - lens.x), from.z + (my - lens.z), end.z, room) : end;
+          to.set(e.x, e.z, e.y);
+          sh.r = Math.max(0.12, from.distanceTo(to) * Math.tan(((drawn.width / 2) * Math.PI) / 180));
+          sh.end = e;
+        } else to.set(sh.x1, floorAt(project, s, sh.x1, sh.y1) + 0.02, sh.y1);
         dir.subVectors(from, to); const len = dir.length() || 0.001;
         const mesh = cone(ci++);
         mesh.position.copy(to).addScaledVector(dir, 0.5);
@@ -622,8 +662,16 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
         u.hard.value = sh.hard ? 1 : 0;
       } else if (sh.kind === 'spot') {
         const mesh = spot(si++);
-        mesh.position.set(sh.x, floorAt(project, s, sh.x, sh.y) + 0.02, sh.y);
-        mesh.rotation.set(-Math.PI / 2, 0, 0); mesh.rotateZ(sh.rot || 0);
+        if (end) { // a pool on the ceiling or a wall, facing back into the room
+          const e = end, off = 0.03;
+          const pos = { floor: [e.x, e.z + off, e.y, -Math.PI / 2, 0], ceiling: [e.x, e.z - off, e.y, Math.PI / 2, 0], 'wall-x0': [e.x + off, e.z, e.y, 0, Math.PI / 2], 'wall-x1': [e.x - off, e.z, e.y, 0, -Math.PI / 2], 'wall-y0': [e.x, e.z, e.y + off, 0, 0], 'wall-y1': [e.x, e.z, e.y - off, 0, Math.PI] }[e.n];
+          mesh.position.set(pos[0], pos[1], pos[2]); mesh.rotation.set(pos[3], pos[4], 0); mesh.rotateZ(sh.rot || 0);
+          const r = Math.max(0.2, (e.dist || 4) * Math.tan(((drawn.width / 2) * Math.PI) / 180));
+          sh.r = sh.cell ? sh.r : r;
+        } else {
+          mesh.position.set(sh.x, floorAt(project, s, sh.x, sh.y) + 0.02, sh.y);
+          mesh.rotation.set(-Math.PI / 2, 0, 0); mesh.rotateZ(sh.rot || 0);
+        }
         mesh.scale.set(sh.r * 2.1, sh.r * 2.1, 1);
         mesh.material.map = goboTexture(sh.gobo || 'open'); mesh.material.needsUpdate = mesh.material.userData.lastMap !== mesh.material.map; mesh.material.userData.lastMap = mesh.material.map;
         mesh.material.color.set(b.color);
@@ -639,7 +687,8 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
     if (getSettings().aimDots === false) return; // aim points hidden (Show Light → Show aim points)
     const hb = ball(bi++);
     hb.material.color.set(b.color);
-    hb.position.set(b.ax, floorAt(project, s, b.ax, b.ay) + 0.15, b.ay);
+    if (end) hb.position.set(end.x, Math.min(room.c - 0.15, Math.max(0.15, end.z)), end.y);
+    else hb.position.set(b.ax, floorAt(project, s, b.ax, b.ay) + 0.15, b.ay);
     hb.userData.pick = { kind: 'aim', id: b.f.key };
   });
   for (let i = ci; i < pool.cones.length; i++) pool.cones[i].visible = false;

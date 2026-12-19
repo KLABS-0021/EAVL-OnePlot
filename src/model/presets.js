@@ -269,7 +269,11 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       const mates = posOrder[p.pos] || [key], j = Math.max(0, mates.indexOf(key)), n = mates.length;
       const sideOf = p.x < cx ? -1 : 1;                           // -1 = stage right side, +1 = stage left side
       const crossX = (k2) => AREAS[(sideOf < 0 ? AREAS.length - 1 - (k2 % AREAS.length) : k2 % AREAS.length)]; // far side first
-      if (p._aim) { ax = p._aim.x ?? ax; aimY = p._aim.y ?? p.y; delete p._aim; } // set by the floor positions
+      let az; // aim height: undefined = on the floor / stage
+      if (p.pos === 'Floor' && EFFECT.has(g.lib)) { // floor beams: fan out and shoot up to the ceiling
+        const f = n > 1 ? j / (n - 1) - 0.5 : 0;
+        ax = r1(p.x + f * Math.max(4, n * 1.2)); aimY = r1(p.y + (p.y < st.h ? 1.5 : 0)); az = 50; delete p._aim;
+      } else if (p._aim) { ax = p._aim.x ?? ax; aimY = p._aim.y ?? p.y; delete p._aim; } // set by the floor positions
       else if (tr && tr.aud) { ax = r1(cx + (j - (n - 1) / 2) * 1.2); aimY = r1(st.h + (L - st.h) * 0.4); } // audience totems: the dance floor
       else if (tr && tr.kind === 'circle') { ax = r1(tr.x + (p.x - tr.x) * 0.4); aimY = tr.y + (p.y - tr.y) * 0.4; } // circle: the stage under it
       else if (tr && tr.kind === 'tower' && tr.boom) { ax = r1(cx - sideOf * st.w * 0.15); aimY = p.y; } // booms: across the stage, at their own depth
@@ -281,7 +285,7 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       else if (tr && wash) { ax = r1(Math.max(st.x + 0.5, Math.min(st.x + st.w - 0.5, p.x))); aimY = r1(st.h - Math.min(1.2, st.d * 0.25)); } // over the stage: wash / back light on the stage
       else if (p.pos === 'Floor' && p.y < st.h && p.h) aimY = Math.min(L - 1, st.h + 5);          // upstage floor lights point out
       else if (tr && !wash) ax = r1(p.x + (cx - p.x) * 0.3);                                        // beams on side / audience trusses lean in toward the middle
-      state[key] = { ax, ay: r1(aimY) };
+      state[key] = az !== undefined ? { ax, ay: r1(aimY), az } : { ax, ay: r1(aimY) };
     }
   });
 
@@ -301,7 +305,7 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     for (let i = 0; i < g.qty; i++) {
       const key = `${g.id}:${i}`;
       if (!placed[key] || !state[key]) continue;
-      lights.push({ key, role: roleOf({ type: lib.type, lib, placed: placed[key] }, trList, venue), lib, ax: state[key].ax, ay: state[key].ay });
+      lights.push({ key, role: roleOf({ type: lib.type, lib, placed: placed[key] }, trList, venue), lib, ax: state[key].ax, ay: state[key].ay, az: state[key].az });
     }
   });
   const { looks, start } = designLooks(lights, pal, { partyMove, idBase: `${idBase}_look`, party: moveLibs.length > 0 });

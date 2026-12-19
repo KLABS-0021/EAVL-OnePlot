@@ -16,7 +16,7 @@ import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
-import { beamOf, moveAim, emptyShow, beamShapes, hangHeight, isLit, movePlan, GOBO_SHAPES } from '../model/showlight.js';
+import { beamOf, beamEnd, moveAim, emptyShow, beamShapes, hangHeight, isLit, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
 const FX = 0.6; // fixture symbol size in metres (same for all)
@@ -147,7 +147,7 @@ function PlotCanvas(props) {
     // Right-click: menu for the light (or truss) under the pointer.
     if (e.button === 2) {
       action.current = null;
-      if (target && onContext && target.kind !== 'aim' && target.kind !== 'cable') onContext(target, e.clientX, e.clientY);
+      if (target && onContext && target.kind !== 'cable') onContext(target, e.clientX, e.clientY);
       return;
     }
     // Space+drag or middle button: pan the plan
@@ -312,7 +312,10 @@ function PlotCanvas(props) {
     const plan = movePlan(list, show);
     return list.map((b, i) => {
       const m = showTime !== null && showTime !== undefined ? moveAim(plan[i].move, showTime, plan[i].i, plan[i].n, { x: b.ax, y: b.ay }, plan[i].c) : { x: b.ax, y: b.ay };
-      const full = { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: m.x, my: m.y };
+      // aimed up: in the plan the beam reaches where it hits the ceiling or a wall
+      const hh = hangHeight(b.f, lx.trusses);
+      const e = b.az !== undefined ? beamEnd(b.f.placed.x, b.f.placed.y, hh, m.x, m.y, b.az, { w: Number(v.width) || 30, l: Number(v.length) || 20, c: Number((props.project.view3d && props.project.view3d.wallH) || 6) }) : null;
+      const full = { ...b, key: b.f.key, fx: b.f.placed.x, fy: b.f.placed.y, mx: e ? e.x : m.x, my: e ? e.y : m.y, up: !!e };
       return { ...full, draw: beamShapes(full, b.f, showTime || 0, hangHeight(b.f, lx.trusses)) };
     });
   })();

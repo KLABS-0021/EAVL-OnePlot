@@ -75,7 +75,10 @@ export function beamOf(f, state, venue) {
   const s = (state && state[f.key]) || {};
   const p = f.placed || { x: 0, y: 0 };
   const ax = s.ax !== undefined ? s.ax : p.x;
-  const ay = s.ay !== undefined ? s.ay : clamp(Math.max(p.y, 0) + 5, 0.5, Math.max(1, (venue ? venue.length : 20) - 0.5));
+  const floorLight = p.pos === 'Floor' && s.ax === undefined;
+  const ay = s.ay !== undefined ? s.ay : floorLight ? p.y : clamp(Math.max(p.y, 0) + 5, 0.5, Math.max(1, (venue ? venue.length : 20) - 0.5));
+  // aim height above the floor: undefined = on the floor; a light on the floor with no focus yet points up
+  const az = s.az !== undefined && s.az !== null && s.az !== '' ? Number(s.az) : floorLight ? 50 : undefined;
   return {
     color: s.color || '#FFFFFF',
     intensity: s.intensity !== undefined ? Number(s.intensity) : 100,
@@ -84,7 +87,7 @@ export function beamOf(f, state, venue) {
     prism: s.prism || 0,
     mode: s.mode || 'spot',
     spin: s.spin || 'off',
-    ax, ay,
+    ax, ay, az,
   };
 }
 
@@ -224,4 +227,27 @@ export function beamShapes(b, f, t = 0, h = TRIM) {
   cone(b.fx, b.fy, b.mx, b.my, r, { hard: mode === 'beam' });
   spot(b.mx, b.my, r, { gobo: mode === 'wash' ? 'open' : b.gobo, rot, soft: mode === 'wash' || (o.style === 'beeye' && width > 14) });
   return { shapes: out, width, mode, optics: o };
+}
+
+/**
+ * Where a beam lands in the room. From the lens (fx, fy at height fz) through the aim point (ax, ay at height az),
+ * on to the first surface it hits: the floor, the ceiling or a wall of the room box (width W, length L, ceiling C).
+ * Returns { x, y, z, n } with n = 'floor' | 'ceiling' | 'wall-x0' | 'wall-x1' | 'wall-y0' | 'wall-y1'.
+ */
+export function beamEnd(fx, fy, fz, ax, ay, az, room) {
+  if (az === undefined || az === null || az <= 0.05) return { x: ax, y: ay, z: 0, n: 'floor' };
+  const W = room.w || 30, L = room.l || 20, C = room.c || 6;
+  const dx = ax - fx, dy = ay - fy, dz = Math.min(az, C + 50) - fz;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const ux = dx / len, uy = dy / len, uz = dz / len;
+  let best = Infinity, n = 'floor';
+  const test = (t, name) => { if (t > 1e-4 && t < best) { best = t; n = name; } };
+  if (uz > 1e-6) test((C - fz) / uz, 'ceiling');
+  if (uz < -1e-6) test((0 - fz) / uz, 'floor');
+  if (ux > 1e-6) test((W - fx) / ux, 'wall-x1');
+  if (ux < -1e-6) test((0 - fx) / ux, 'wall-x0');
+  if (uy > 1e-6) test((L - fy) / uy, 'wall-y1');
+  if (uy < -1e-6) test((0 - fy) / uy, 'wall-y0');
+  if (!isFinite(best)) return { x: ax, y: ay, z: 0, n: 'floor' };
+  return { x: fx + ux * best, y: fy + uy * best, z: Math.max(0, Math.min(C, fz + uz * best)), n, dist: best };
 }

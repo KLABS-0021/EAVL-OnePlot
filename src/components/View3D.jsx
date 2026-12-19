@@ -493,11 +493,12 @@ export default function View3D(props) {
     if (c.groups.util.visible) list.push(c.groups.util);
     if (latest.current.seating && latest.current.seating.manual) list.push(c.groups.seating);
     const hits = ray.current.intersectObjects(list, true);
+    const ce = latest.current.canEdit; // only this tab's own things can be picked and moved
     for (const h of hits) {
       if (!h.object.visible) continue;
-      if (h.object.userData.pick) return { hit: h, t: h.object.userData.pick, ray: rayObj, any: hits[0] };
+      if (h.object.userData.pick) { if (ce && !ce(h.object.userData.pick)) continue; return { hit: h, t: h.object.userData.pick, ray: rayObj, any: hits[0] }; }
       const ids = h.object.userData.tableIds;
-      if (ids && h.instanceId !== undefined && ids[h.instanceId]) return { hit: h, t: { kind: 'table', id: ids[h.instanceId] }, ray: rayObj, any: hits[0] };
+      if (ids && h.instanceId !== undefined && ids[h.instanceId] && (!ce || ce({ kind: 'table', id: ids[h.instanceId] }))) return { hit: h, t: { kind: 'table', id: ids[h.instanceId] }, ray: rayObj, any: hits[0] };
     }
     return { hit: null, t: null, ray: rayObj, any: hits[0] };
   }
@@ -656,7 +657,7 @@ export default function View3D(props) {
     if (e.button === 2 && c.rdown) {
       const moved = Math.hypot(e.clientX - c.rdown.x, e.clientY - c.rdown.y) > 5;
       c.rdown = null;
-      if (!moved && !c.walk) { const { t } = pick(e); if (t && t.kind !== 'aim' && latest.current.onContext) latest.current.onContext(t, e.clientX, e.clientY); }
+      if (!moved && !c.walk) { const { t } = pick(e); if (t && latest.current.onContext) latest.current.onContext(t, e.clientX, e.clientY); }
       return;
     }
     c.look = null;

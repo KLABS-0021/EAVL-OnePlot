@@ -1,6 +1,7 @@
 // Items you can add to the venue ("Add item" list), grouped like on a real job.
 // w × h = footprint in metres (width × depth on the plan), z = height in metres (3D).
-// shape tells the 2D plot how to draw it; deck = something people stand on (stage, riser, runway, steps).
+// shape tells the 2D plot how to draw it; deck = something people stand on (stage, riser, runway, steps);
+// top = a surface other things can sit on (tables, counters, DJ booth).
 
 export const ITEM_GROUPS = [
   ['building', 'Building'],
@@ -28,27 +29,27 @@ export const ITEM_TYPES = [
   { id: 'runway', group: 'stage', label: 'Runway / catwalk', w: 2, h: 8, z: 0.6, shape: 'rect', fill: '#F1F3F6', stroke: '#1B2430', blocks: true, deck: true },
   { id: 'steps', group: 'stage', label: 'Stage steps', w: 1.2, h: 0.9, z: null, shape: 'steps', fill: '#E4E7EC', stroke: '#3C4757', blocks: true, deck: true },
   { id: 'scaffold', group: 'stage', label: 'Scaffolding (for LED / set)', w: 6, h: 1.5, z: 4, shape: 'scaffold', fill: '#F2F4F7', stroke: '#475467', blocks: true },
-  { id: 'djbooth', group: 'stage', label: 'DJ booth', w: 2, h: 1, z: 1.1, shape: 'rect', fill: '#2B2D33', stroke: '#1B2430', blocks: true },
+  { id: 'djbooth', group: 'stage', label: 'DJ booth', w: 2, h: 1, z: 1.1, shape: 'rect', fill: '#2B2D33', stroke: '#1B2430', blocks: true, top: true },
   { id: 'rostrum', group: 'stage', label: 'Emcee rostrum / podium', w: 0.7, h: 0.5, z: 1.2, shape: 'rect', fill: '#6B4F3A', stroke: '#3B2A1E', blocks: true },
   { id: 'dancefloor', group: 'stage', label: 'Dance floor', w: 6, h: 6, z: 0.02, shape: 'area', fill: '#EDE7F6', stroke: '#7A5AF8', blocks: true },
   { id: 'flowers', group: 'stage', label: 'Flower stand', w: 0.6, h: 0.6, z: 1.4, shape: 'circle', fill: '#FCE7F3', stroke: '#C11574', blocks: true, round: true },
   // Front of house
-  { id: 'registration', group: 'foh', label: 'Registration counter', w: 3, h: 0.6, z: 1.0, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true },
+  { id: 'registration', group: 'foh', label: 'Registration counter', w: 3, h: 0.6, z: 1.0, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true },
   { id: 'backdrop', group: 'foh', label: 'Photo backdrop', w: 3, h: 0.3, z: 2.4, shape: 'rect', fill: '#E0E7FF', stroke: '#3538CD', blocks: true },
   { id: 'carpet', group: 'foh', label: 'Red carpet', w: 1.5, h: 10, z: 0.01, shape: 'area', fill: '#FEE4E2', stroke: '#B42318', blocks: false },
   { id: 'rope', group: 'foh', label: 'Rope barrier', w: 2, h: 0.1, z: 1.0, shape: 'rect', fill: '#C9A55B', stroke: '#8A6D2F', blocks: true },
   // Food & drinks
-  { id: 'buffet', group: 'fnb', label: 'Buffet line', w: 6, h: 0.9, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true },
-  { id: 'bar', group: 'fnb', label: 'Bar counter', w: 3, h: 0.7, z: 1.1, shape: 'rect', fill: '#3B2A1E', stroke: '#1B2430', blocks: true },
-  { id: 'cake', group: 'fnb', label: 'Cake table', w: 1.2, h: 1.2, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true },
+  { id: 'buffet', group: 'fnb', label: 'Buffet line', w: 6, h: 0.9, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true },
+  { id: 'bar', group: 'fnb', label: 'Bar counter', w: 3, h: 0.7, z: 1.1, shape: 'rect', fill: '#3B2A1E', stroke: '#1B2430', blocks: true, top: true },
+  { id: 'cake', group: 'fnb', label: 'Cake table', w: 1.2, h: 1.2, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true, top: true },
   // Tables
-  { id: 'ibm', group: 'tables', label: 'IBM table (narrow)', w: 1.8, h: 0.45, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true },
-  { id: 'oblong', group: 'tables', label: 'Oblong table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true },
-  { id: 'roundtable', group: 'tables', label: 'Round table', w: 1.8, h: 1.8, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true },
+  { id: 'ibm', group: 'tables', label: 'IBM table (narrow)', w: 1.8, h: 0.45, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true },
+  { id: 'oblong', group: 'tables', label: 'Oblong table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, top: true },
+  { id: 'roundtable', group: 'tables', label: 'Round table', w: 1.8, h: 1.8, z: 0.76, shape: 'circle', fill: '#FFFFFF', stroke: '#3C4757', blocks: true, round: true, top: true },
   // Backstage
   { id: 'drape', group: 'backstage', label: 'Drape (pipe & drape)', w: 3, h: 0.1, z: 3, shape: 'rect', fill: '#1B2430', stroke: '#1B2430', blocks: true },
   { id: 'greenroom', group: 'backstage', label: 'Green room / holding area', w: 5, h: 4, z: 0.02, shape: 'area', fill: '#ECFDF3', stroke: '#039855', blocks: true },
-  { id: 'crewtable', group: 'backstage', label: 'Crew table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#F2F4F7', stroke: '#3C4757', blocks: true },
+  { id: 'crewtable', group: 'backstage', label: 'Crew table', w: 1.8, h: 0.75, z: 0.76, shape: 'rect', fill: '#F2F4F7', stroke: '#3C4757', blocks: true, top: true },
 ];
 
 // Items that move with the main stage when you drag it (its steps and its back drape).
@@ -82,4 +83,90 @@ export function itemHeight(item, stageH = 1) {
   if (item.type === 'steps') return Number(item.height ?? stageH);
   if (item.height !== undefined && item.height !== null && item.height !== '') return Number(item.height);
   return t.z ?? 0;
+}
+
+/**
+ * Stage steps always hold on to the stage: they jump to the closest stage edge
+ * (main stage, runway or round stage), slide along it and turn to climb onto it.
+ * Returns { x, y, rot } or null when there is no stage.
+ */
+export function snapSteps(venue, it, x, y) {
+  const st = stageRectOf(venue);
+  if (!st) return null;
+  const s = venue.stage || {};
+  const run = it.h || 0.9, half = (it.w || 1.2) / 2;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const turn = (px, py, deg) => { // stage frame → room
+    if (!deg) return { x: px, y: py };
+    const a = (deg * Math.PI) / 180, dx = px - st.cx, dy = py - st.cy;
+    return { x: st.cx + dx * Math.cos(a) - dy * Math.sin(a), y: st.cy + dx * Math.sin(a) + dy * Math.cos(a) };
+  };
+  const p = turn(x, y, -st.rot); // the pointer in the stage's own frame
+  if (s.shape === 'round') {
+    const r = st.w / 2, cx = st.x + r, cy = st.y + r;
+    const a = Math.atan2(p.y - cy, p.x - cx), d = r + run / 2;
+    const q = turn(cx + Math.cos(a) * d, cy + Math.sin(a) * d, st.rot);
+    // rot 0 climbs toward -y; turn so it climbs toward the centre
+    return { x: r2(q.x), y: r2(q.y), rot: Math.round(((a * 180) / Math.PI + 90 + 360 + st.rot) % 360) };
+  }
+  const rects = [{ x: st.x, y: st.y, w: st.w, h: st.h }];
+  if (s.shape === 'T' && s.runW > 0 && s.runD > 0) {
+    const rw = Number(s.runW) || 2, off = Number(s.runX) || 0;
+    const rx = Math.max(st.x, Math.min(st.x + st.w - rw, st.x + (st.w - rw) / 2 + off));
+    rects.push({ x: rx, y: st.front, w: rw, h: Number(s.runD), runway: true });
+  }
+  const clamp = (v, a, b) => (a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)));
+  let best = null;
+  for (const R of rects) {
+    // each edge: where along it, which side the steps stand on, and which way they climb
+    const edges = [
+      { cx: clamp(p.x, R.x + half, R.x + R.w - half), cy: R.y + R.h + run / 2, rot: 0 }, // front
+      { cx: R.x - run / 2, cy: clamp(p.y, R.y + half, R.y + R.h - half), rot: 90 }, // left side
+      { cx: R.x + R.w + run / 2, cy: clamp(p.y, R.y + half, R.y + R.h - half), rot: 270 }, // right side
+    ];
+    if (!R.runway) edges.push({ cx: clamp(p.x, R.x + half, R.x + R.w - half), cy: R.y - run / 2, rot: 180 }); // back
+    for (const e of edges) {
+      // steps on the main stage front must not sit on the runway
+      if (!R.runway && e.rot === 0 && rects[1]) { const W = rects[1]; if (e.cx + half > W.x && e.cx - half < W.x + W.w) continue; }
+      const d = Math.hypot(p.x - e.cx, p.y - e.cy);
+      if (!best || d < best.d) best = { ...e, d };
+    }
+  }
+  if (!best) return null;
+  const q = turn(best.cx, best.cy, st.rot);
+  return { x: r2(q.x), y: r2(q.y), rot: Math.round((best.rot + st.rot + 360) % 360) };
+}
+function stageRectOf(venue) {
+  const s = venue && venue.stage;
+  if (!s || !s.w || !s.d) return null;
+  const d = s.shape === 'round' ? s.w : s.d;
+  const x = s.x !== undefined && s.x !== null ? Number(s.x) : (venue.width - s.w) / 2;
+  const y = s.y !== undefined && s.y !== null ? Number(s.y) : 0;
+  return { x, y, w: s.w, h: d, front: y + d, rot: Number(s.rot) || 0, cx: x + s.w / 2, cy: y + d / 2 };
+}
+
+/**
+ * Keep solid things from going inside each other: if `it` overlaps another solid item
+ * on the same level, slide it out the shortest way so it stands beside it.
+ * Surfaces (decks, tables) carry things on top instead, so they don't push.
+ */
+export function pushOut(it, others) {
+  const solid = (o) => { const T = itemType(o.type); return T.blocks && !T.deck && !T.top && T.shape !== 'area' && T.shape !== 'room' && T.group !== 'building' && o.type !== 'drape' && !o.stageDrape; };
+  if (!solid(it)) return null;
+  let { x, y } = it;
+  const a = itemBox(it);
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const o of others) {
+      if (o.id === it.id || !solid(o)) continue;
+      const b = itemBox(o);
+      const ox = (a.w + b.w) / 2 - Math.abs(x - o.x), oy = (a.h + b.h) / 2 - Math.abs(y - o.y);
+      if (ox <= 0.001 || oy <= 0.001) continue;
+      if (ox < oy) x += (x >= o.x ? 1 : -1) * (ox + 0.02); else y += (y >= o.y ? 1 : -1) * (oy + 0.02);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  return x === it.x && y === it.y ? null : { x: r2(x), y: r2(y) };
 }

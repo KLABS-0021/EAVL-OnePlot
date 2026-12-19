@@ -561,7 +561,10 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .lab-cmd-none { padding: 12px 16px; border-top: 1px solid rgba(255,255,255,.12); font-size: 13px; color: #D7DBE2; }
 
 /* department dock */
-.lab .dept-seg { position: absolute; left: 0; top: 116px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
+.lab-overview { position: absolute; left: 0; top: 116px; width: 72px; height: 52px; border-radius: 16px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
+.lab-overview.on { background: #F3F4F6; color: #0B0E14; }
+.lab.presenting .lab-overview { display: none; }
+.lab .dept-seg { position: absolute; left: 0; top: 178px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
 .lab .dept-seg button { height: 56px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; border-radius: 14px; font-size: 11px; color: #E5E7EB; white-space: nowrap; }
 .lab .dept-seg button.on { background: #F3F4F6; color: #0B0E14; }
 .lab .dept-seg i { width: 10px; height: 10px; }
