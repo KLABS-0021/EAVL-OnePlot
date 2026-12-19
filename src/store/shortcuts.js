@@ -4,7 +4,7 @@ import { getSettings, setSettings } from './settings.js';
 
 export const ACTIONS = [
   ['Departments', [
-    ['venue', 'Venue', ['V']], ['dept1', 'Overview', ['1']], ['dept2', 'LX', ['2']], ['dept3', 'SX (sound)', ['3']], ['dept4', 'LED / Video', ['4']], ['dept5', 'Utilities', ['5']], ['dept6', 'Pixel (LED tape)', ['6']],
+    ['venue', 'Venue', ['V']], ['dept1', 'Overview', ['1']], ['dept2', 'LX', ['2']], ['dept3', 'SX (sound)', ['3']], ['dept4', 'LED / Video', ['4']], ['dept5', 'Pixel (LED tape)', ['5']], ['dept6', 'Utilities', ['6']],
     ['toggle3d', 'Switch 2D / 3D', ['T']],
   ]],
   ['Editing', [

@@ -73,12 +73,14 @@ export function compact(root) {
 }
 function tag(obj, kind, id) { obj.userData.pick = { kind, id }; obj.traverse((c) => { c.userData.pick = { kind, id }; }); return obj; }
 function edges(mesh, color = '#3C4352') {
-  const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }));
+  const lm = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }); lm.userData.own = true;
+  const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), lm);
   mesh.add(l);
   return mesh;
 }
 function disposeGroup(g) {
   g.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose(); // frees the per-instance GPU buffers (people, chairs, downlights)
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     if (o.material && o.material.userData && o.material.userData.own) o.material.dispose();
   });
@@ -110,7 +112,7 @@ export function walkFloorAt(project, s, x, y) {
     const a = (-(Number(it.rot) || 0) * Math.PI) / 180, dx = x - it.x, dy = y - it.y;
     const ly = dx * Math.sin(a) + dy * Math.cos(a); // + = bottom of the steps, - = top (the stage)
     const f = Math.max(0, Math.min(1, (run / 2 - ly) / run));
-    const n = Math.max(1, Math.round(top / 0.18)); // about 18 cm risers
+    const n = Math.max(1, Math.round(top / 0.2)); // 20 cm risers, like the steps are drawn
     return (Math.min(n, Math.floor(f * (n + 1))) / n) * top;
   }
   return floorAt(project, s, x, y);
@@ -163,6 +165,16 @@ function floorTexture(kind, color) {
 
 // House lights: a grid of ceiling downlights. Level 100 / 70 / 50 / 30 / 0 (s.house).
 // The warm pools on the floor only show in SHOW LIGHT (the dark room); View3D turns them on / off.
+let blobTex = null;
+function blobTexture() {
+  if (blobTex) return blobTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.5)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  blobTex = new THREE.CanvasTexture(c);
+  return blobTex;
+}
 let poolTex = null;
 function poolTexture() {
   if (poolTex) return poolTex;
@@ -172,6 +184,11 @@ function poolTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   poolTex = new THREE.CanvasTexture(c); poolTex.colorSpace = THREE.SRGBColorSpace;
   return poolTex;
+}
+/** House lights in their own group, so changing the level or count does not rebuild the whole room. */
+export function buildHouse(g, project, s) {
+  disposeGroup(g);
+  addHouseLights(g, roomPolygon(project.venue), s);
 }
 export const houseLevel = (s) => (s.house === undefined || s.house === null ? 100 : Number(s.house));
 function addHouseLights(g, poly, s) {
@@ -194,13 +211,13 @@ function addHouseLights(g, poly, s) {
   // a downlight with a 60° beam: the pool on the floor is wallH × tan(30°) across each way, so the pools overlap into one even wash
   const poolD = Math.max(2, 2 * s.wallH * Math.tan(Math.PI / 6));
   const m4 = new THREE.Matrix4();
-  const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFE6C4').multiplyScalar(0.25 + 0.75 * lvl) }), pts.length);
+  const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16), new THREE.MeshBasicMaterial({ toneMapped: false, color: new THREE.Color('#FFE6C4').multiplyScalar(0.25 + 0.75 * lvl) }), pts.length);
   pts.forEach(([x, y], i) => { m4.makeTranslation(x, s.wallH - 0.015, y); disc.setMatrixAt(i, m4); });
   disc.material.userData.own = true; disc.geometry.userData.own = true;
   g.add(disc);
   if (lvl > 0) {
     const spacing = Math.sqrt((RW * RL) / pts.length), over = Math.max(1, poolD / spacing); // fewer lights → each pool a bit brighter, more → softer
-    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(poolD, poolD), new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: Math.min(0.75, (0.9 * lvl) / over), depthWrite: false, blending: THREE.AdditiveBlending }), pts.length);
+    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(poolD, poolD), new THREE.MeshBasicMaterial({ toneMapped: false, map: poolTexture(), transparent: true, opacity: Math.min(0.75, (0.9 * lvl) / over), depthWrite: false, blending: THREE.AdditiveBlending }), pts.length);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), one = new THREE.Vector3(1, 1, 1);
     pts.forEach(([x, y], i) => { m4.compose(new THREE.Vector3(x, 0.03, y), q, one); pool.setMatrixAt(i, m4); });
     pool.material.userData.own = true;
@@ -264,7 +281,6 @@ export function buildRoom(g, project, s) {
     ceil.rotation.x = Math.PI / 2; ceil.position.y = s.wallH; // faces down: seen from inside, invisible from above
     g.add(ceil);
   }
-  addHouseLights(g, poly, s);
   // main stage (rectangle, T with runway, or round) with black skirt, drape behind
   const st = stageRect(v);
   // the whole stage turns around its centre (any angle), so it is built in one group placed at the centre
@@ -286,6 +302,7 @@ export function buildRoom(g, project, s) {
   if (st) g.add(tag(stg, 'stage', 'stage'));
   // the stage drape is a normal item now (Venue → item 'Stage drape'), drawn below
   // items (building, stage area, front of house, food & drinks, tables, backstage)
+  const blobs = []; // soft contact shadows under things standing on the floor or stage
   for (const it of project.items) {
     const b = itemBox(it), T = itemType(it.type);
     const rot = -((it.rot || 0) * Math.PI) / 180;
@@ -362,6 +379,14 @@ export function buildRoom(g, project, s) {
       o.position.x -= it.x; o.position.z -= it.y; wrap.add(o); wrap.rotation.y = rot; o = wrap;
     }
     if (o) { o.position.y += itemBase(project, s, it); g.add(tag(o, 'item', it.id)); } // sits on the stage / deck under it
+    if (o && !T.deck && T.shape !== 'area' && T.shape !== 'room' && T.group !== 'building' && T.shape !== 'text' && T.shape !== 'beam') blobs.push([it.x, it.y, itemBase(project, s, it), Math.max(0.5, (it.w || 1) * 1.35), Math.max(0.5, (it.h || 1) * 1.35), -((Number(it.rot) || 0) * Math.PI) / 180]);
+  }
+  if (blobs.length) {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, toneMapped: false }), blobs.length);
+    blobs.forEach(([x, y, h, w, d, r], n) => { q.setFromEuler(new THREE.Euler(-Math.PI / 2, r, 0, 'YXZ')); sc.set(w, d, 1); m4.compose(new THREE.Vector3(x, h + 0.006, y), q, sc); im.setMatrixAt(n, m4); });
+    im.material.userData.own = true; im.raycast = () => {}; im.renderOrder = 1;
+    g.add(im);
   }
 }
 
@@ -463,7 +488,7 @@ export function buildSeating(g, project, seating, s, separate = new Set()) {
   const xm = inst(SEAT_GEO.rect, mat(CLOTH_C), rectT, topAt); if (xm) xm.userData.tableIds = ids(rectT, 7);
   // real-looking people (men 1.85 m, women 1.65 m), seated or standing; fewer details in big rooms
   if (L.people.length) {
-    const detail = L.people.length > 900 ? 0 : 1;
+    const detail = L.people.length > 1500 ? 2 : L.people.length > 900 ? 0 : 1;
     const at = (p) => { e.set(0, p[2] || 0, 0); q.setFromEuler(e); m4.compose(new THREE.Vector3(p[0], 0, p[1]), q, one); };
     L.people.forEach((p, i) => { p.sex = (i * 7) % 5 < 2 ? 'F' : 'M'; p.n = i; });
     for (const sex of ['M', 'F']) for (const stand of [false, true]) {
@@ -476,6 +501,7 @@ export function buildSeating(g, project, seating, s, separate = new Set()) {
         if (!m) return;
         if (part !== 'shoes') list.forEach((p, i) => m.setColorAt(i, new THREE.Color(personColour(part, p.n))));
         m.userData.tableIds = ids(list, 4);
+        m.raycast = () => {}; // the mouse goes through the crowd (much faster hover and clicks)
       });
     }
   }
@@ -516,7 +542,7 @@ function beeEyeTexture() { // the many small lenses of a bee-eye wash
 const lensMats = {};
 function lensMat(kind) {
   if (!lensMats[kind]) {
-    lensMats[kind] = kind === 'bee' ? new THREE.MeshBasicMaterial({ map: beeEyeTexture(), color: '#D5DBE5' }) : new THREE.MeshLambertMaterial({ color: '#C9D2DE', emissive: '#5A6475', emissiveIntensity: 0.5 });
+    lensMats[kind] = kind === 'bee' ? new THREE.MeshBasicMaterial({ toneMapped: false, map: beeEyeTexture(), color: '#D5DBE5' }) : new THREE.MeshLambertMaterial({ color: '#C9D2DE', emissive: '#5A6475', emissiveIntensity: 0.5 });
     lensMats[kind].userData.shared = true;
   }
   return lensMats[kind];
@@ -717,7 +743,7 @@ function beamMesh(from, to, r0, r1, color, opacity) {
   const dir = new THREE.Vector3().subVectors(to, from);
   const len = dir.length() || 0.001;
   const geo = new THREE.CylinderGeometry(r1, r0, len, 24, 1, true);
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ toneMapped: false, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   m.userData.own = true;
   const mesh = new THREE.Mesh(geo, m);
   mesh.position.copy(from).addScaledVector(dir, 0.5);
@@ -730,7 +756,7 @@ function beamMesh(from, to, r0, r1, color, opacity) {
 const CONE = new THREE.CylinderGeometry(1, 1, 1, 24, 6, true); CONE.userData.shared = true;
 const SPOT = new THREE.PlaneGeometry(1, 1); SPOT.userData.shared = true;
 const BALL = new THREE.SphereGeometry(0.08, 12, 8); BALL.userData.shared = true;
-const glow = () => { const m = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); m.userData.own = true; return m; };
+const glow = () => { const m = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); m.userData.own = true; return m; };
 const BEAM_VERT = `
 uniform float lens; uniform float hard;
 varying float vT; varying vec3 vN; varying vec3 vV;
@@ -781,7 +807,7 @@ export function buildBeams(g, project, fixtures, s, t, quality = 'best') {
   let ci = 0, si = 0, bi = 0, li = 0;
   const take = (list, make) => (i) => { let m = list[i]; if (!m) { m = make(); list.push(m); g.add(m); } m.visible = true; return m; };
   const cone = take(pool.cones, () => new THREE.Mesh(CONE, beamMat()));
-  const lensGlow = take(pool.lenses, () => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lensTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.material.userData.own = true; return sp; });
+  const lensGlow = take(pool.lenses, () => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ toneMapped: false, map: lensTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.material.userData.own = true; return sp; });
   const spot = take(pool.spots, () => { const m = new THREE.Mesh(SPOT, glow()); m.material.side = THREE.FrontSide; m.rotation.order = 'YXZ'; return m; });
   const ball = take(pool.balls, () => new THREE.Mesh(BALL, new THREE.MeshBasicMaterial()));
   const show = { ...emptyShow(), ...(project.lx.show || {}) };
@@ -999,7 +1025,7 @@ function testPattern(o) {
   const key = JSON.stringify(o);
   if (testTex.has(key)) return testTex.get(key);
   const t = new THREE.CanvasTexture(ledTestCanvas(o)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  if (testTex.size > 40) { testTex.forEach((v) => v.dispose()); testTex.clear(); }
+  if (testTex.size > 24) { const [k0, v0] = testTex.entries().next().value; v0.dispose(); testTex.delete(k0); } // drop the oldest, not all
   testTex.set(key, t);
   return t;
 }
@@ -1024,7 +1050,7 @@ export function buildLed(g, project, ledLib, s, video = null) {
     const o = new THREE.Group();
     const lib0 = ledLib.find((l) => l.id === w.libId);
     const tp = test ? testPattern({ name: w.name, pxW: sp.pxW, pxH: sp.pxH, widthM: W, heightM: H, panelW: lib0 ? lib0.panelW / 1000 : 0, panelH: lib0 ? lib0.panelH / 1000 : 0, pitch: lib0 ? lib0.pitch : 0 }) : null;
-    const screenMat = tp ? new THREE.MeshBasicMaterial({ map: tp }) : tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#10131A', emissive: '#1B2340', emissiveIntensity: 0.5, roughness: 0.4 });
+    const screenMat = tp ? new THREE.MeshBasicMaterial({ toneMapped: false, map: tp }) : tex ? new THREE.MeshBasicMaterial({ toneMapped: false, map: tex }) : new THREE.MeshStandardMaterial({ color: '#10131A', emissive: '#1B2340', emissiveIntensity: 0.5, roughness: 0.4 });
     screenMat.userData.own = true;
     const curve = Number(w.curve) || 0;
     if (curve > 0) {
@@ -1071,8 +1097,7 @@ export function buildLed(g, project, ledLib, s, video = null) {
     const glow = new THREE.SpotLight(ledColour(project.led, tp, w), 0, 40, 1.15, 0.9, 1.4);
     glow.userData.ledGlow = { power: (6 + W * H * 1.6) * bright };
     glow.position.set(0, H / 2, 0.4); glow.target.position.set(0, -bottom + 0.2, 9);
-    glow.castShadow = true; glow.shadow.mapSize.set(1024, 1024); glow.shadow.bias = -0.0005; glow.shadow.camera.near = 0.3; glow.shadow.camera.far = 40;
-    glow.visible = false;
+    glow.castShadow = false; glow.shadow.mapSize.set(512, 512); glow.shadow.radius = 4; glow.shadow.bias = -0.0005; glow.shadow.camera.near = 0.3; glow.shadow.camera.far = 40;
     o.add(glow, glow.target);
     o.position.set(w.x, bottom, w.y); // origin at the bottom edge: Height / Scale handles sit on the wall
     o.rotation.y = -((w.rot || 0) * Math.PI) / 180;
@@ -1084,8 +1109,8 @@ export function buildLed(g, project, ledLib, s, video = null) {
     const o = new THREE.Group();
     const wedge = t.mount === 'Floor wedge', trolley = t.mount === 'Trolley';
     const centre = t.mount === 'Prompter stand' ? 0.75 : wedge ? 0.18 + H * 0.3 : t.mount === 'Wall' ? 2.0 : t.mount === 'Truss' ? 3.5 : trolley ? 1.05 + H / 2 : 1.5;
-    const stp = test || t.pattern ? testPattern({ name: `${t.name || 'Screen'} · ${t.size}"`, pxW: 1920, pxH: 1080, widthM: W, heightM: H }) : null;
-    const sm = stp ? new THREE.MeshBasicMaterial({ map: stp }) : tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: '#0F1218', emissive: '#18223A', emissiveIntensity: 0.6 });
+    const stp = test || t.pattern ? testPattern({ name: `${t.size}" screen`, pxW: 1920, pxH: 1080, widthM: W, heightM: H, maxPx: 512 }) : null; // shared by every TV of that size
+    const sm = stp ? new THREE.MeshBasicMaterial({ toneMapped: false, map: stp }) : tex ? new THREE.MeshBasicMaterial({ toneMapped: false, map: tex }) : new THREE.MeshStandardMaterial({ color: '#0F1218', emissive: '#18223A', emissiveIntensity: 0.6 });
     sm.userData.own = true;
     const body = box(W + 0.04, H + 0.04, 0.06, '#121317'); body.position.y = fy + centre; o.add(body);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), sm); face.position.set(0, fy + centre, 0.031); o.add(face);

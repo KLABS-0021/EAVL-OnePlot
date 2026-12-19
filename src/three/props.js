@@ -10,7 +10,7 @@ const mats = new Map();
 export function pm(color, o = {}) {
   const k = color + JSON.stringify(o, (key, v) => (key === 'map' ? (v && v.uuid) : v));
   if (!mats.has(k)) {
-    const m = new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.65, metalness: Math.min(0.35, o.m ?? 0), side: o.ds ? THREE.DoubleSide : THREE.FrontSide });
+    const m = new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.65, metalness: Math.min(0.6, o.m ?? 0), side: o.ds ? THREE.DoubleSide : THREE.FrontSide });
     if (o.e) { m.emissive = new THREE.Color(o.e); m.emissiveIntensity = o.ei ?? 1; }
     if (o.map) { m.map = o.map; if (o.e) m.emissiveMap = o.map; }
     if (o.op !== undefined) { m.transparent = true; m.opacity = o.op; m.depthWrite = o.op > 0.6; }
@@ -95,7 +95,8 @@ export function personGeo(sex = 'M', pose = 'stand', role = 'guest', detail = 1)
   const key = `person${sex}${pose}${role}${detail}`;
   if (geos.has(key)) return geos.get(key);
   const H = sex === 'F' ? 1.65 : 1.85;
-  const rs = detail ? 8 : 6, cs = detail ? 3 : 2;
+  const lite = detail === 2; // big crowds: far fewer triangles
+  const rs = detail === 1 ? 8 : lite ? 5 : 6, cs = detail === 1 ? 3 : lite ? 1 : 2;
   const P = { skin: [], top: [], bottom: [], shoes: [], hair: [], extra: [] };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const seg = (list, a, b, r, sx = 1, sz = 1) => {
@@ -120,8 +121,10 @@ export function personGeo(sex = 'M', pose = 'stand', role = 'guest', detail = 1)
   seg(P.skin, V(0, y(0.8), 0), V(0, y(0.86), 0.005), 0.021 * H);
   const hc = V(0, y(0.935), 0.008);
   ell(P.skin, hc, 0.05 * H, 0.066 * H, 0.058 * H);
-  ell(P.skin, V(0, hc.y - 0.004 * H, hc.z + 0.056 * H), 0.008 * H, 0.012 * H, 0.01 * H); // nose
-  [-1, 1].forEach((sd) => ell(P.skin, V(sd * 0.05 * H, hc.y, hc.z - 0.004), 0.006 * H, 0.014 * H, 0.009 * H)); // ears
+  if (!lite) {
+    ell(P.skin, V(0, hc.y - 0.004 * H, hc.z + 0.056 * H), 0.008 * H, 0.012 * H, 0.01 * H); // nose
+    [-1, 1].forEach((sd) => ell(P.skin, V(sd * 0.05 * H, hc.y, hc.z - 0.004), 0.006 * H, 0.014 * H, 0.009 * H)); // ears
+  }
   // hair
   ell(P.hair, V(0, hc.y + 0.012 * H, hc.z - 0.008 * H), 0.053 * H, 0.058 * H, 0.06 * H);
   if (F) ell(P.hair, V(0, hc.y - 0.05 * H, hc.z - 0.035 * H), 0.05 * H, 0.085 * H, 0.03 * H); // long hair down the back
@@ -140,7 +143,7 @@ export function personGeo(sex = 'M', pose = 'stand', role = 'guest', detail = 1)
     seg(P.top, E, E.clone().lerp(W, 0.82), 0.021 * H); // sleeve
     seg(P.skin, E.clone().lerp(W, 0.8), W, 0.016 * H);
     const hd = W.clone().add(W.clone().sub(E).normalize().multiplyScalar(0.045 * H));
-    ell(P.skin, hd, 0.02 * H, 0.032 * H, 0.014 * H);
+    if (!lite) ell(P.skin, hd, 0.02 * H, 0.032 * H, 0.014 * H);
     if (role === 'singer' && sd === 1) { const mt = hd.clone().add(V(-0.02 * H, 0.05 * H, 0.02 * H)); P.extra.push(new THREE.CylinderGeometry(0.014, 0.011, 0.2, 10).rotateX(0.5).translate(mt.x, mt.y - 0.03, mt.z)); P.extra.push(new THREE.SphereGeometry(0.026, 10, 8).translate(mt.x, mt.y + 0.07, mt.z + 0.05)); }
   });
   if (role === 'presenter') P.extra.push(new THREE.BoxGeometry(0.1, 0.15, 0.006).rotateX(-0.5).translate(0, y(0.6), 0.2 * H)); // cue cards

@@ -42,8 +42,8 @@ export const DEPARTMENTS = [
   { id: 'lx', label: 'LX', color: '#1F5FD6' },
   { id: 'sound', label: 'SX', color: '#0E9384' },
   { id: 'led', label: 'LED/Vid', color: '#7A5AF8' },
-  { id: 'util', label: 'Utilities', color: '#B54708' },
   { id: 'pixel', label: 'Pixel', color: '#E5348A' },
+  { id: 'util', label: 'Utilities', color: '#B54708' },
 ];
 
 export function createProject(info = {}) {

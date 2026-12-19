@@ -564,7 +564,7 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .lab-overview { position: absolute; left: 0; top: 116px; width: 72px; height: 52px; border-radius: 16px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
 .lab-overview.on { background: #F3F4F6; color: #0B0E14; }
 .lab.presenting .lab-overview { display: none; }
-.lab .dept-seg { position: absolute; left: 0; top: 240px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
+.lab .dept-seg { position: absolute; left: 0; top: 178px; width: 72px; flex-direction: column; padding: 6px; gap: 4px; border-radius: 20px; }
 .lab .dept-seg button { height: 56px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; border-radius: 14px; font-size: 11px; color: #E5E7EB; white-space: nowrap; }
 .lab .dept-seg button.on { background: #F3F4F6; color: #0B0E14; }
 .lab .dept-seg i { width: 10px; height: 10px; }
@@ -736,7 +736,7 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .lab .glass optgroup { color: #8FB6FF; font-weight: 700; }
 
 /* Overview: department row at the bottom centre with pop-up summaries */
-.ov-dock-wrap { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.ov-dock-wrap { position: absolute; left: calc((var(--safe-left, 0px) + 100% - var(--safe-right, 0px)) / 2); bottom: calc(var(--safe-bottom, 52px) + 8px); transform: translateX(-50%); z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .ov-dock { display: flex; gap: 4px; padding: 5px; border-radius: 16px; pointer-events: auto; }
 .ov-dock button { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-radius: 11px; border: 0; background: transparent; color: #E5E7EB; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
 .ov-dock button i { width: 9px; height: 9px; border-radius: 50%; }
@@ -759,10 +759,21 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .pix-corners td { padding: 2px; }
 .pix-corners input { height: 28px; padding: 0 4px; font-size: 12px; }
 
-.vid-rec { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 120; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; font: 600 13px Inter, system-ui, sans-serif; color: #F3F4F6; }
+.vid-rec { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); z-index: 120; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; font: 600 13px Inter, system-ui, sans-serif; color: #F3F4F6; }
 .vid-dot { width: 10px; height: 10px; border-radius: 50%; background: #F04438; animation: vidBlink 1s infinite; }
 @keyframes vidBlink { 50% { opacity: .3; } }
 .vid-bar { width: 160px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
 .vid-bar i { display: block; height: 100%; background: #F04438; }
 .lab button.lab-overview.on { background: #F3F4F6; border-color: #F3F4F6; color: #0B0E14; }
 .lab button.lab-overview:not(.on) { color: #E5E7EB; }
+
+.lab-placing { position: absolute; left: calc((var(--safe-left, 0px) + 100% - var(--safe-right, 0px)) / 2); transform: translateX(-50%); top: 186px; z-index: 30; padding: 7px 12px; border-radius: 12px; font: 600 12px Inter, system-ui, sans-serif; color: #F3F4F6; white-space: nowrap; pointer-events: none; }
+.lab-placing kbd { font: 600 11px ui-monospace, monospace; padding: 0 5px; border-radius: 4px; background: rgba(255,255,255,.14); }
+
+.lab .dept-seg .dock-key { display: block; font: 600 9px ui-monospace, monospace; opacity: .55; margin-top: 1px; background: none; border: 0; padding: 0; }
+.lab .dept-seg .dock-sep { display: block; height: 1px; margin: 4px 10px; background: rgba(255,255,255,.14); }
+.lab .dept-seg .dock-lib { height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: 14px; background: transparent; color: #E5E7EB; font-size: 11px; cursor: pointer; }
+.lab .dept-seg .dock-lib span { font-size: 16px; line-height: 1; }
+.lab .dept-seg .dock-lib.on { background: #0A6CFF; color: #fff; }
+.house-sel { display: inline-flex; align-items: center; gap: 6px; font: 600 12px Inter, system-ui, sans-serif; color: var(--ink2); }
+.house-sel select { width: auto; min-width: 72px; }

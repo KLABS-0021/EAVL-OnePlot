@@ -37,8 +37,8 @@ export function buildPixelStrips(g, project, opts = {}) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const ca = new THREE.BufferAttribute(col, 3); ca.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('color', ca);
-    const core = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.05, vertexColors: true, sizeAttenuation: true }));
-    const glow = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.34, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    const core = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.05, vertexColors: true, sizeAttenuation: true, toneMapped: false }));
+    const glow = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.34, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, toneMapped: false }));
     core.material.userData.own = true; glow.material.userData.own = true;
     glow.renderOrder = 3;
     g.add(core, glow);
@@ -74,7 +74,7 @@ export function updatePixel(g, t, ctx = {}) {
     const a = s.color.array;
     for (let i = 0; i < s.samples.length; i++) {
       const c = pixelColor(s.strip, s.samples[i].u, t, ctx);
-      a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2];
+      a[i * 3] = c[0] ** 2.2; a[i * 3 + 1] = c[1] ** 2.2; a[i * 3 + 2] = c[2] ** 2.2; // sRGB colours → linear for the renderer
     }
     s.color.needsUpdate = true;
   }

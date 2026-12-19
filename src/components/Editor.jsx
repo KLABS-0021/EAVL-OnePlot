@@ -71,8 +71,8 @@ const DEPT_TIPS = {
   lx: 'Lighting: trusses, lights, DMX patch, SHOW LIGHT and looks (2)',
   sound: 'Sound: speakers, mics, mixers, delays and coverage (3)',
   led: 'LED walls, TVs, cameras and the vision desk (4)',
-  util: 'Utilities: cable runs, power, rigging points, crew (5)',
-  pixel: 'Pixel: LED tape on the stage edge, truss or podium, with effects (6)',
+  util: 'Utilities: cable runs, power, rigging points, crew (6)',
+  pixel: 'Pixel: LED tape on the stage edge, truss or podium, with effects (5)',
 };
 
 export default function Editor({ initial, onClose }) {
@@ -766,7 +766,7 @@ export default function Editor({ initial, onClose }) {
   // Single-key shortcuts (see the Keyboard shortcuts list in the OnePlot menu)
   // Run a keyboard shortcut (keys can be changed in the OnePlot menu → Keyboard shortcuts)
   function runAction(act, e) {
-    const busy = !!dialog || !!appDialog;
+    const busy = !!dialog || !!appDialog || !!vid; // no shortcuts behind the video window or while it records
     const walking = view === '3d' && walk3d;
     const go = () => { e.preventDefault(); return true; };
     switch (act) {
@@ -779,7 +779,12 @@ export default function Editor({ initial, onClose }) {
       case 'copy': { if (busy || !(sel || multi.length)) return false; const l = multi.length > 1 ? multi : [sel]; clip.current = l.filter((t) => CAN_DUPLICATE.includes(t.kind)); return true; }
       case 'paste': return busy || !clip.current.length ? false : (pasteClip(), go());
       case 'delete':
-        if (!busy && multi.length <= 1 && dept === 'pixel' && !venueOpen && pixSel && (!sel || sel.kind === 'pstrip' || sel.kind === 'ppoint')) { pixApi.remove(pixSel); setPixSel(null); setSel(null); return go(); }
+        if (!busy && sel && sel.kind === 'ppoint') { // one corner: remove just that corner (a strip keeps at least 2)
+          const [sid, i] = String(sel.id).split(':');
+          setPixel((px) => ({ ...px, strips: px.strips.map((st) => (st.id !== sid || st.points.length <= 2 ? st : { ...st, points: st.points.filter((_, k) => k !== Number(i)) })) }));
+          setSel(null); return go();
+        }
+        if (!busy && multi.length <= 1 && dept === 'pixel' && !venueOpen && pixSel && (!sel || sel.kind === 'pstrip')) { pixApi.remove(pixSel); setPixSel(null); setSel(null); return go(); }
         return busy || !(sel || multi.length > 1) ? false : (deleteSelected(), go());
       case 'save': return (saveProjectFile(), go());
       case 'export': setPlacing(null); setDialog('export'); return go();
@@ -885,7 +890,9 @@ export default function Editor({ initial, onClose }) {
       const turn = (x, rot) => ({ ...x, rot });
       const items = p.items.map((i) => { if (!multi.some((t) => t.kind === 'item' && t.id === i.id)) return i; const T = itemType(i.type); return turn(i, faceRot(i.x, i.y, f.x, f.y, T.face === 'operator')); });
       const screens = p.led.screens.map((x) => (multi.some((t) => t.kind === 'screen' && t.id === x.id) ? turn(x, faceRot(x.x, x.y, f.x, f.y)) : x));
-      const sitems = p.sound.items.map((x) => (multi.some((t) => t.kind === 'sitem' && t.id === x.id) ? turn(x, x.kind === 'console' ? faceRot(x.x, x.y, f.x, f.y, true, -1) : faceRot(x.x, x.y, f.x, f.y, false, -1)) : x));
+      const isMonitor = (x) => /monitor|wedge/i.test(((soundLib.find((l) => l.id === x.libId) || {}).type) || '');
+      // the FOH desk and the speakers turn their backs to the stage (they face the room); monitors and mics face the stage
+      const sitems = p.sound.items.map((x) => (multi.some((t) => t.kind === 'sitem' && t.id === x.id) ? turn(x, faceRot(x.x, x.y, f.x, f.y, x.kind === 'console' || (x.kind === 'speaker' && !isMonitor(x)), -1)) : x));
       return { ...p, items, led: { ...p.led, screens }, sound: { ...p.sound, items: sitems } };
     }),
   };
@@ -919,11 +926,10 @@ export default function Editor({ initial, onClose }) {
         const st = e.shiftKey ? 1 : 0.1;
         nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0);
       }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && !dialog && dept === 'pixel' && !venueOpen && pixSel && multi.length <= 1) { e.preventDefault(); pixApi.remove(pixSel); setPixSel(null); setSel(null); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (sel || multi.length > 1) && !typing && !dialog) { e.preventDefault(); deleteSelected(); }
       else if (e.key === 'Enter' && cableDraft && !typing) { e.preventDefault(); finishCable(); }
       else if (e.key === 'Enter' && pixelDraft && !typing) { e.preventDefault(); pixDraw.finish(); }
-      else if (e.key === 'Escape' && !dialog) { if (presenting) setPresenting(false); setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setPixelDraft(null); setAddrEdit(null); setMenu(null); }
+      else if (e.key === 'Escape' && !dialog) { if (presenting) setPresenting(false); setTrace(null); setPlacing(null); setSel(null); setCableDraft(null); setPixelDraft(null); setPixSel(null); setAddrEdit(null); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1075,6 +1081,7 @@ export default function Editor({ initial, onClose }) {
   // ---------- one-click client video ----------
   function recordVideo(secs, playLooks) {
     const before = { aim: appSet.aimDots, view, showOn: show.on };
+    const beforeShow = JSON.parse(JSON.stringify(lx.show || {}));
     setSettings({ aimDots: false });
     if (view !== '3d') show3d(true);
     if (fixtures.length && !show.on) slApi.toggle();
@@ -1084,15 +1091,17 @@ export default function Editor({ initial, onClose }) {
     setTimeout(() => setCmd3d({
       type: 'record', secs, n: Date.now(),
       onTick: (u) => {
-        if (looks.length) { const i = Math.min(looks.length - 1, Math.floor(u * looks.length)); if (i !== lastLook) { lastLook = i; slApi.recallLook(looks[i].id); } }
+        if (looks.length) { const i = Math.min(looks.length - 1, Math.floor(u * looks.length)); if (i !== lastLook) { lastLook = i; const l = looks[i]; setShow((sh) => ({ ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: l.id }), false); } }
         const pct = Math.round(u * 100); if (pct !== lastPct) { lastPct = pct; setVid((v) => (v && v.step === 'rec' ? { ...v, u } : v)); }
       },
       onDone: async (blob, ext, err) => {
         setSettings({ aimDots: before.aim });
+        setShow(() => beforeShow, false); // the looks played in the film; put the show back as it was
+        if (!before.showOn && fixtures.length) setTimeout(() => setShow((sh) => ({ ...sh, on: false }), false), 0);
+        if (before.view !== '3d') show3d(false);
         if (!blob) { setVid({ step: 'done', err: err || 'The video could not be made.' }); return; }
         const name = `${safeName(project.info.event || 'OnePlot')}_client_video.${ext}`;
-        setVid({ step: 'done', ext, size: blob.size, name });
-        try { await saveFile(blob, name); } catch { /* the user closed the save box */ }
+        setVid({ step: 'done', ext, size: blob.size, name, blob });
       },
     }), view !== '3d' ? 900 : 100);
   }
@@ -1223,15 +1232,16 @@ export default function Editor({ initial, onClose }) {
           <div className="title">{project.info.event}<span className="muted">{project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
         </div>
         <CommandBar ref={cmdRef} actions={commands} parse={parseTyped} onSheet={() => setAppDialog('commands')} />
-        <button className={'lab-lib glass' + (libOpen ? ' on' : '')} aria-pressed={libOpen} onClick={() => setLibOpen((o) => !o)} title="Library: every item, search and drag onto the plan (L)"><span aria-hidden="true">▦</span>Library</button>
         <button className={'lab-overview glass' + (!venueOpen && dept === 'all' ? ' on' : '')} aria-pressed={!venueOpen && dept === 'all'} onClick={() => switchDept('all')} title="See everything together. View only: nothing moves here (1)">Overview</button>
         <div className="seg dept-seg glass" role="tablist" aria-label="Department">
           <button role="tab" aria-selected={venueOpen} className={venueOpen ? 'on' : ''} onClick={openVenue} title="Room, stage, seating and building items (V)">Venue</button>
           {['lx', 'sound', 'led', 'pixel', 'util'].map((id) => DEPARTMENTS.find((d) => d.id === id)).filter(Boolean).map((x) => (
             <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)} title={DEPT_TIPS[x.id]}>
-              {x.id !== 'all' && <i style={{ background: x.color }} />}{x.label}
+              {x.id !== 'all' && <i style={{ background: x.color }} />}{x.label}<kbd className="dock-key">{DEPARTMENTS.findIndex((d) => d.id === x.id) + 1}</kbd>
             </button>
           ))}
+          <span className="dock-sep" aria-hidden="true" />
+          <button className={'dock-lib' + (libOpen ? ' on' : '')} aria-pressed={libOpen} onClick={() => setLibOpen((o) => !o)} title="Library: every item, search and drag onto the plan (L)"><span aria-hidden="true">＋</span>Add<kbd className="dock-key">L</kbd></button>
         </div>
         <div className="lab-right">
           <div className="seg view-seg glass" role="tablist" aria-label="2D, 3D or present">
@@ -1254,11 +1264,9 @@ export default function Editor({ initial, onClose }) {
           ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
           : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
         {dept === 'all' && !venueOpen && fixtures.length > 0 && <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle} title="Turn the show lights on or off">{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>}
-        {show.on && !venueOpen && (dept === 'lx' || dept === 'all') && <span className="seg mini house-seg" role="group" aria-label="House lights" title="House lights: the room's ceiling downlights (seen with SHOW LIGHT on)"><b>House</b>{[100, 70, 50, 30, 0].map((v) => { const cur = (project.view3d && project.view3d.house) ?? 100; return <button key={v} className={cur === v ? 'on' : ''} aria-pressed={cur === v} onClick={() => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), house: v } }))}>{v ? v + '%' : 'Off'}</button>; })}</span>}
-        {dept === 'all' && !venueOpen && <button className="btn small" onClick={enterPresent} title="Full screen for the client (P)">▶ Present</button>}
-        {dept === 'all' && !venueOpen && <button className="btn small primary" onClick={() => setVid({ step: 'ask' })} title="Fly through the room while the looks play, saved as a video to send the client">🎬 Client video</button>}
-        {dept === 'all' && !venueOpen && <button className="btn small" onClick={() => { setPlacing(null); setDialog('export'); }} title="PDF / PNG for the crew and client">Export</button>}
-        {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'View only: nothing moves here. Pick Venue, LX, SX, LED/Vid or Utilities to change things.'}</span>}
+        {show.on && !venueOpen && (dept === 'lx' || dept === 'all') && <label className="house-sel" title="House lights: the room's ceiling downlights (seen with SHOW LIGHT on)">House<select className="btn small" aria-label="House lights" value={(project.view3d && project.view3d.house) ?? 100} onChange={(e) => { const v = Number(e.target.value); change((p) => ({ ...p, view3d: { ...(p.view3d || {}), house: v } })); }}>{[100, 70, 50, 30, 0].map((v) => <option key={v} value={v}>{v ? v + '%' : 'Off'}</option>)}</select></label>}
+        {dept === 'all' && !venueOpen && <button className="btn small" onClick={() => setVid({ step: 'ask' })} title="Fly through the room while the looks play, saved as a video to send the client">🎬 Client video</button>}
+        {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'View only'}</span>}
         {dept === 'lx' && (
           <>
             <select className="btn small add-select" aria-label="Add truss" value="" onChange={(e) => { if (e.target.value) lxApi.addTruss(e.target.value); }}>
@@ -1351,6 +1359,7 @@ export default function Editor({ initial, onClose }) {
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           {dept === 'all' && !venueOpen && !presenting && <OverviewDock sums={deptSummaries(project, { fixtures, soundLib, ledLib, pax: project.info.pax || 0 })} open={ovPop} setOpen={setOvPop} onGo={(id) => { setOvPop(null); if (id === 'venue') openVenue(); else switchDept(id); }} />}
+          {placing && view === '3d' && <div className="lab-placing glass" role="status">{placing.type === 'pixel' ? 'Drawing LED tape: click each corner · Enter to finish' : `Placing: ${libKey ? ((catalog.find((e) => e.key === libKey) || {}).label || 'item') : 'item'} · click where it goes`} · <kbd>Esc</kbd> to stop</div>}
           {selDoor && view === '3d' && <div className="lab-door glass"><span>🚪 {selDoor.name || 'Door'}</span><button className="btn small primary" onClick={() => toggleDoor(selDoor.id)}>{selDoor.open ? 'Close door' : 'Open door'}</button></div>}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
@@ -1629,8 +1638,8 @@ function ClientVideo({ vid, looks, hasLights, onStart, onStop, onClose }) {
           <div className="row-actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onStart(secs, playLooks)}>Record</button></div>
         </>}
         {vid.step === 'done' && <>
-          {vid.err ? <p className="error">{vid.err}</p> : <p>Saved <b>{vid.name}</b> ({(vid.size / 1e6).toFixed(1)} MB).{vid.ext === 'webm' && ' This browser saves WebM; WhatsApp plays MP4 best, so open it in Safari or convert it if WhatsApp refuses it.'}</p>}
-          <div className="row-actions"><button className="btn primary" onClick={onClose}>Done</button></div>
+          {vid.err ? <p className="error">{vid.err}</p> : <p>Your video is ready: <b>{vid.name}</b> ({(vid.size / 1e6).toFixed(1)} MB).{vid.ext === 'webm' && ' This browser makes WebM; WhatsApp plays MP4 best, so record in Safari or convert it if WhatsApp refuses it.'}</p>}
+          <div className="row-actions"><button className="btn" onClick={onClose}>Close</button>{vid.blob && <button className="btn primary" onClick={async () => { try { await saveFile(vid.blob, vid.name); } catch { /* closed the save box */ } }}>Save video</button>}</div>
         </>}
       </div>
     </Backdrop>

@@ -55,7 +55,7 @@ export default function PixelPanel({ pixel, pixApi, selId, onSelect, quick, draw
           <div className="field"><span>Brightness <b>{s.bright ?? 100}%</b></span><input type="range" min="5" max="100" step="5" aria-label="Brightness" value={s.bright ?? 100} onChange={(e) => set({ bright: Number(e.target.value) })} /></div>
           <div className="row2">
             <label className="field">Pixels / m<select value={s.ppm || 60} onChange={(e) => set({ ppm: Number(e.target.value) })}>{PPM.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-            <label className="field">Height (m)<input type="number" min="0" max="20" step="0.05" value={s.z ?? 0} onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) set({ z: n }); }} /></label>
+            <label className="field">Height (m)<input type="number" min="0" max="20" step="0.05" value={s.points[0] ? s.points[0].z ?? s.z ?? 0 : s.z ?? 0} onChange={(e) => { const n = parseFloat(e.target.value); if (!Number.isFinite(n)) return; const old = s.points[0] ? s.points[0].z ?? s.z ?? 0 : s.z ?? 0; set({ z: n, points: s.points.map((q) => ({ ...q, z: Math.round(((q.z ?? s.z ?? 0) + (n - old)) * 100) / 100 })) }); }} title="Lifts or lowers the whole strip" /></label>
           </div>
           <details className="pix-corners">
             <summary>Corners ({s.points.length}) · drag the white dots on the plan or in 3D</summary>

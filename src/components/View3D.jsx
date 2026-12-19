@@ -6,14 +6,16 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildPixelStrips, updatePixel } from '../three/pixel3d.js';
-import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, walkFloorAt, wallBottom, houseLevel } from '../three/build.js';
+import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, walkFloorAt, wallBottom, houseLevel, buildHouse } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
 import { trussMid } from '../model/truss.js';
 import { useSettings, setSettings } from '../store/settings.js';
+import { currentKeys } from '../store/shortcuts.js';
 import { loadModel, placeModel } from '../three/refModel.js';
 import { itemType } from '../model/items.js';
 
@@ -64,9 +66,12 @@ export default function View3D(props) {
   useEffect(() => {
     const el = wrap.current;
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // film-like colour (soft highlights) and a soft studio reflection for metal, glass and screens
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
+    try { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35; pm.dispose(); } catch { /* old GPU: no reflections */ }
     scene.background = new THREE.Color('#151922');
     const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 900);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -79,7 +84,7 @@ export default function View3D(props) {
     const sun = new THREE.DirectionalLight('#FFFFFF', 1.1); sun.position.set(-20, 40, 30);
     scene.add(hemi, sun);
     const groups = {};
-    ['room', 'model', 'seating', 'lx', 'sound', 'led', 'util', 'pixel', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
+    ['room', 'house', 'model', 'seating', 'lx', 'sound', 'led', 'util', 'pixel', 'beams', 'labels', 'sel'].forEach((k) => { groups[k] = new THREE.Group(); scene.add(groups[k]); });
     const c = { renderer, scene, camera, controls, groups, hemi, sun, keys: {}, raf: 0, fly: null, drag: null, look: null, dirty: true, frames: 0, fpsT: performance.now(), ptrs: new Set() };
     controls.addEventListener('change', () => { c.dirty = true; });
     // Move / Rotate / Height / Scale handles
@@ -133,7 +138,9 @@ export default function View3D(props) {
   useEffect(() => { const f = () => dirty(); window.addEventListener('oneplot:redraw', f); return () => window.removeEventListener('oneplot:redraw', f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- rebuild parts only when their own data changes ----------
-  const roomKey = JSON.stringify([project.venue, project.items, project.view3d]);
+  const v3 = project.view3d || {};
+  const roomKey = JSON.stringify([project.venue, project.items, { ...v3, house: 0, downlights: 0 }]); // house lights have their own key
+  const houseKey = JSON.stringify([roomPolygon(project.venue), v3.house, v3.downlights, v3.wallH]);
   const aims = (project.lx.show && project.lx.show.state) || {};
   const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name, aims[f.key] ? [Math.round(aims[f.key].ax * 10), Math.round(aims[f.key].ay * 10)] : null]), project.lx.trusses]);
   // hand-edited tables that are selected are built as their own objects, so they can be moved / turned / resized
@@ -178,6 +185,7 @@ export default function View3D(props) {
     const c = ctx.current; if (!c) return undefined;
     const hl = houseLevel(settings3d(project)) / 100; // house lights light the dark show room
     c.hemi.intensity = showLight ? 0.08 + 1.1 * hl : 1.7; c.sun.intensity = showLight ? 0.02 + 0.35 * hl : 1.1;
+    c.scene.environmentIntensity = showLight ? 0.04 + 0.3 * hl : 0.35; // reflections dim with the room
     c.groups.labels.visible = !showLight; // names hidden for a clean show picture
     c.scene.background = new THREE.Color(showLight ? '#05070D' : '#151922');
     // a dark room for the show: no floor grid, room outlines dimmed so the light is what you see
@@ -203,8 +211,9 @@ export default function View3D(props) {
   const pixKey = JSON.stringify(project.pixel || null);
   useEffect(() => { const c = ctx.current; if (c) { buildPixelStrips(c.groups.pixel, project, { draft: props.pixelDraft, selId: props.editPixel ? props.pixSel : null }); updatePixel(c.groups.pixel, 0, latest.current.pixelCtx || {}); dirty(); } }, [pixKey, props.pixelDraft, props.pixSel, props.editPixel]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPixels = !!(project.pixel && project.pixel.strips && project.pixel.strips.length);
+  const pixelLive = !!(props.editPixel || showLight || (props.pixelCtx && props.pixelCtx.songT !== undefined)); // the Pixel tab, SHOW LIGHT or the music show
   useEffect(() => {
-    const c = ctx.current; if (!c || !active || !hasPixels) return undefined;
+    const c = ctx.current; if (!c || !active || !hasPixels || !pixelLive) return undefined; // only while it is being shown
     let raf = 0, last = 0; const t0 = performance.now();
     const tick = (now) => {
       if (now - last > 33) {
@@ -217,23 +226,28 @@ export default function View3D(props) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active, hasPixels]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, hasPixels, pixelLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { const c = ctx.current; if (c) { buildHouse(c.groups.house, project, s); c.groups.house.traverse((o) => { if (o.userData.housePools) o.visible = !!showLight; }); dirty(); } }, [houseKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // SHOW LIGHT extras: house-light pools on the floor, LED walls glowing onto the room (with shadows on Best)
   const [ledTick, setLedTick] = useState(0);
   useEffect(() => { const f = () => setLedTick((n) => n + 1); window.addEventListener('oneplot:ledcolour', f); return () => window.removeEventListener('oneplot:ledcolour', f); }, []);
-  useEffect(() => { const c = ctx.current; if (c && ledTick) { buildLed(c.groups.led, project, ledLib, s, ledVideo); } }, [ledTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c && ledTick) { buildLed(c.groups.led, project, ledLib, s, ledVideo); dirty(); } }, [ledTick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = ctx.current; if (!c) return;
     const glows = [];
-    c.groups.room.traverse((o) => { if (o.userData.housePools) o.visible = !!showLight; });
-    c.groups.led.traverse((o) => { if (o.isSpotLight && o.userData.ledGlow) { o.visible = !!showLight; o.intensity = showLight ? o.userData.ledGlow.power : 0; glows.push(o); } });
-    const shadows = !!showLight && glows.length > 0 && glows.length <= 4 && c.quality === 'best';
+    c.groups.house.traverse((o) => { if (o.userData.housePools) o.visible = !!showLight; });
+    // lights stay in the scene (intensity 0 when off) so turning SHOW LIGHT on does not recompile every shader
+    c.groups.led.traverse((o) => { if (o.isSpotLight && o.userData.ledGlow) { o.visible = true; o.intensity = showLight ? o.userData.ledGlow.power : 0; glows.push(o); } });
+    const shadows = !!showLight && glows.length > 0 && c.quality === 'best';
     c.renderer.shadowMap.enabled = shadows; c.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    glows.forEach((gl) => { gl.castShadow = shadows; });
+    c.renderer.shadowMap.autoUpdate = false; c.renderer.shadowMap.needsUpdate = true; // the room does not move: draw the shadows once per change
+    const biggest = glows.reduce((b, gl) => (!b || gl.userData.ledGlow.power > b.userData.ledGlow.power ? gl : b), null);
+    glows.forEach((gl) => { gl.castShadow = shadows && gl === biggest; }); // only the main wall throws shadows
     if (shadows) {
-      [c.groups.seating, c.groups.room, c.groups.sound, c.groups.lx].forEach((grp) => grp.traverse((o) => { if (o.isMesh && !o.userData.housePools) { o.castShadow = true; o.receiveShadow = true; } }));
-      c.groups.led.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      // the stage, items and gear throw shadows; the crowd only receives them (thousands of people would be too heavy)
+      [c.groups.room, c.groups.sound, c.groups.lx].forEach((grp) => grp.traverse((o) => { if (o.isMesh && !o.userData.housePools) { o.castShadow = true; o.receiveShadow = true; } }));
+      c.groups.seating.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
     }
     c.dirty = true;
   }, [showLight, roomKey, project.led, ledLib, seating, ledTick, quality]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -398,14 +412,17 @@ export default function View3D(props) {
     const old = { w: canvas.clientWidth, h: canvas.clientHeight, ratio: c.renderer.getPixelRatio(), aspect: c.camera.aspect, labels: c.groups.labels.visible, sel: c.groups.sel.visible };
     c.renderer.setPixelRatio(1); c.renderer.setSize(1920, 1080, false); c.camera.aspect = 16 / 9; c.camera.updateProjectionMatrix();
     c.groups.labels.visible = false; c.groups.sel.visible = false;
-    c.beams && c.groups.beams.traverse((o) => { if (o.userData && o.userData.aimBall) o.visible = false; });
+    // nothing of the editor in the film: no handles, hover box or grid
+    const helper = c.tc.getHelper(); old.helper = helper.visible; helper.visible = false;
+    if (c.hoverBox) { c.scene.remove(c.hoverBox); c.hoverBox.geometry.dispose(); c.hoverBox = null; }
+    old.grid = c.grid ? c.grid.visible : false; if (c.grid) c.grid.visible = false;
     const stream = canvas.captureStream(30);
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
       c.renderer.setPixelRatio(old.ratio); c.renderer.setSize(old.w, old.h, false); c.camera.aspect = old.aspect; c.camera.updateProjectionMatrix();
-      c.groups.labels.visible = old.labels; c.groups.sel.visible = old.sel; c.controls.enabled = true; c.dirty = true;
+      c.groups.labels.visible = old.labels; c.groups.sel.visible = old.sel; c.tc.getHelper().visible = old.helper; if (c.grid) c.grid.visible = old.grid; c.controls.enabled = true; c.dirty = true;
       if (cmd.onDone) cmd.onDone(new Blob(chunks, { type: mime.split(';')[0] }), mime.includes('mp4') ? 'mp4' : 'webm');
     };
     c.recording = { t0: performance.now(), secs: cmd.secs || 30, pos: curve('p'), tgt: curve('t'), rec, onTick: cmd.onTick };
@@ -421,6 +438,7 @@ export default function View3D(props) {
     if (r.onTick) r.onTick(u);
     if (u >= 1) { c.recording = null; setTimeout(() => r.rec.state !== 'inactive' && r.rec.stop(), 300); }
   }
+  useEffect(() => () => { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; try { r.rec.stop(); } catch { /* already stopped */ } } }, []);
   function stopRecord() { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; r.rec.stop(); } }
 
   // ---------- render loop: runs while 3D is on screen, but only draws when something changed ----------
@@ -587,15 +605,22 @@ export default function View3D(props) {
     ray.current.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), c.camera);
     return ray.current.ray.clone();
   }
+  /** Where the pointer meets the room: the stage top, a riser, a table, a wall… (else the floor). */
+  function surfaceHit(e) {
+    const c = ctx.current; setRay(e);
+    const hits = ray.current.intersectObjects([c.groups.room, c.groups.lx, c.groups.led, c.groups.sound], true).filter((h) => h.object.visible && !h.object.isSprite && !h.object.isLine && !h.object.isLineSegments);
+    if (hits[0]) return hits[0].point.clone().add(hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld).multiplyScalar(0.01) : new THREE.Vector3());
+    const v = new THREE.Vector3();
+    return ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v) ? v : null;
+  }
   // Library: drop an item onto the 3D floor (or the stage)
   function onDragOverLib(e) { if (latest.current.dragType && e.dataTransfer.types.includes(latest.current.dragType)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }
   function onDropLib(e) {
     const L = latest.current; if (!L.onLibDrop || !L.dragType) return;
     const raw = e.dataTransfer.getData(L.dragType); if (!raw) return;
     e.preventDefault();
-    setRay(e);
-    const p = new THREE.Vector3();
-    if (!ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return;
+    const p = surfaceHit(e);
+    if (!p) return;
     let data = null; try { data = JSON.parse(raw); } catch { return; }
     L.onLibDrop(data, p.x, p.z);
   }
@@ -647,6 +672,7 @@ export default function View3D(props) {
   function hoverAt(e) {
     const c = ctx.current;
     if (!c || e.pointerType !== 'mouse' || e.buttons || c.walk || c.tc.dragging) return;
+    if (c.recording) return;
     c.hoverEv = { clientX: e.clientX, clientY: e.clientY };
     if (c.hoverRaf) return;
     c.hoverRaf = requestAnimationFrame(() => {
@@ -780,13 +806,7 @@ export default function View3D(props) {
     if (c.placeDown) {
       const pd = c.placeDown; c.placeDown = null;
       if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < 5 && P.placing3d && P.onPlace3d) {
-        setRay(e);
-        let pt = null;
-        if (P.placing3d.type === 'pixel') { // LED tape sticks to whatever you click: stage, truss, wall, podium…
-          const hits = ray.current.intersectObjects([c.groups.room, c.groups.lx, c.groups.led, c.groups.sound], true).filter((h) => h.object.visible && !h.object.isSprite);
-          if (hits[0]) pt = hits[0].point.clone().add(hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld).multiplyScalar(0.01) : new THREE.Vector3());
-        }
-        if (!pt) { const v = new THREE.Vector3(); if (ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v)) pt = v; }
+        const pt = surfaceHit(e); // LED tape sticks to whatever you click; other things land where you point (on the stage too)
         if (pt) P.onPlace3d(pt.x, pt.z, Math.max(0, pt.y));
       }
       return;
@@ -843,7 +863,7 @@ export default function View3D(props) {
               {menuOpen === 'view' && (
                 <div className="v3-menu" role="menu" onClick={() => setMenuOpen(null)}>
                   <button role="menuitem" onClick={() => fitView(false)}>Whole room<span>0</span></button>
-                  {[['bird', "Bird's-eye (O)"], ['show', 'Show view'], ['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down'], ['corner', 'Corner']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
+                  {[['bird', "Bird's-eye (O)"], ['show', 'Show view'], ['foh', 'From FOH'], ['stage', 'From the stage'], ['guest', 'Guest seat'], ['top', 'Top down']].map(([id, label]) => <button key={id} role="menuitem" onClick={() => preset(id)}>{label}</button>)}
                 </div>
               )}
             </div>
@@ -876,7 +896,7 @@ export default function View3D(props) {
             <div className="v3-tools" role="toolbar" aria-label="3D tools">
               {TOOLS.map(([id, label, key]) => (
                 <button key={id} className={tool === id ? 'on' : ''} aria-pressed={tool === id} title={`${label} (${key})`} onClick={() => setTool(id)}>
-                  <ToolIcon id={id} /><span>{label}</span><kbd>{key}</kbd>
+                  <ToolIcon id={id} /><span>{label}</span><kbd>{(currentKeys()['tool' + id[0].toUpperCase() + id.slice(1)] || [key])[0]}</kbd>
                 </button>
               ))}
             </div>

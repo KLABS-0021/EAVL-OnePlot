@@ -13,7 +13,8 @@ export function ledTestCanvas(o) {
   const key = JSON.stringify(o);
   if (cache.has(key)) return cache.get(key);
   const W = Math.max(0.1, o.widthM || 1), H = Math.max(0.1, o.heightM || 1);
-  const k = Math.min(2048 / W, 1152 / H);
+  const big = o.maxPx || 2048; // TVs pass a small size: a 512 px pattern is plenty for a monitor
+  const k = Math.min(big / W, (big * 0.5625) / H);
   const cw = Math.max(64, Math.round(W * k)), ch = Math.max(36, Math.round(H * k));
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
   const x = c.getContext('2d');

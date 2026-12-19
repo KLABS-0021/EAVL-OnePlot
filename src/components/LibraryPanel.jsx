@@ -10,7 +10,7 @@ export default function LibraryPanel({ entries, favs, toggleFav, recent = [], on
   const [q, setQ] = useState('');
   const [tab, setTab] = useState(favs.length ? 'fav' : 'all');
   const input = useRef(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { if (!window.matchMedia || !window.matchMedia('(pointer: coarse)').matches) input.current?.focus(); }, []); // no pop-up keyboard on the iPad
   const list = useMemo(() => {
     let l = searchCatalog(entries, q);
     if (!q && tab === 'fav') l = l.filter((e) => favs.includes(e.key));
@@ -30,7 +30,7 @@ export default function LibraryPanel({ entries, favs, toggleFav, recent = [], on
     <div className="panel-body lib-panel">
       <div className="lib-search">
         <span aria-hidden="true">⌕</span>
-        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: beam, chair, generator…" aria-label="Search the library" onKeyDown={(e) => { if (e.key === 'Escape') { if (q) { setQ(''); e.stopPropagation(); } else onClose(); } if (e.key === 'Enter' && list[0]) onPick(list[0].placing, list[0].key); }} />
+        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: beam, chair, generator…" aria-label="Search the library" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); e.nativeEvent.stopPropagation(); if (q) setQ(''); else onClose(); } if (e.key === 'Enter' && list[0]) onPick(list[0].placing, list[0].key); }} />
         {q && <button className="linkbtn" onClick={() => setQ('')} aria-label="Clear search">✕</button>}
       </div>
       <div className="lib-tabs" role="tablist" aria-label="Library sections">
