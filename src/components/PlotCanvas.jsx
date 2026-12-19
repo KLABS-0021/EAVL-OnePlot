@@ -222,7 +222,7 @@ function PlotCanvas(props) {
   function candidates() {
     const out = [];
     const all = !!selectAll;
-    if (editVenue) project.items.forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
+    project.items.forEach((it) => { if (props.canEditItem ? props.canEditItem(it) : editVenue) out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }); });
     if (editVenue && seating && seating.manual) seating.units.forEach((u) => out.push({ kind: 'table', id: u.id, x: u.x, y: u.y }));
     if (editLx || all) {
       lx.trusses.forEach((t) => { const m = trussMid(t); out.push({ kind: 'truss', id: t.id, x: m.x, y: m.y }); });
@@ -235,7 +235,6 @@ function PlotCanvas(props) {
       snd.cables.forEach((c) => out.push({ kind: 'cable', id: c.id, pts: c.points }));
       (project.util.items || []).forEach((u) => out.push({ kind: 'uitem', id: u.id, x: u.x, y: u.y }));
     }
-    if (editLed && !editVenue) project.items.filter((it) => it.type === 'scaffold').forEach((it) => out.push({ kind: 'item', id: it.id, x: it.x, y: it.y }));
     if (editLed || all) {
       led.walls.forEach((w) => out.push({ kind: 'wall', id: w.id, x: w.x, y: w.y }));
       led.screens.forEach((t) => out.push({ kind: 'screen', id: t.id, x: t.x, y: t.y }));
@@ -367,7 +366,7 @@ function PlotCanvas(props) {
             </g>
           )}
           <Seating seating={seating} isSel={isSel} editable={editVenue && seating && seating.manual} onDown={(e, id) => down(e, { kind: 'table', id })} />
-          {[...project.items].sort((a, b) => (itemType(a.type).shape === 'room' ? 0 : 1) - (itemType(b.type).shape === 'room' ? 0 : 1)).map((it) => { const ed = editVenue || (editLed && it.type === 'scaffold'); return <Item key={it.id} it={it} fs={fs} on={isSel('item', it.id)} dims={appSet.dims} stageH={stageH} editable={ed} onDown={(e) => (ed ? down(e, { kind: 'item', id: it.id }) : null)} />; })}
+          {[...project.items].sort((a, b) => (itemType(a.type).shape === 'room' ? 0 : 1) - (itemType(b.type).shape === 'room' ? 0 : 1)).map((it) => { const ed = props.canEditItem ? props.canEditItem(it) : editVenue; return <Item key={it.id} it={it} fs={fs} on={isSel('item', it.id)} dims={appSet.dims} stageH={stageH} editable={ed} onDown={(e) => (ed ? down(e, { kind: 'item', id: it.id }) : null)} />; })}
         </g>
 
         {/* Sound coverage (under everything else) */}
@@ -777,6 +776,12 @@ function Item({ it, fs, editable, onDown, on, dims, stageH }) {
       );
       break;
     }
+    case 'person': shape = <g><ellipse cx={0} cy={0} rx={W / 2} ry={H / 2.4} fill={t.fill} fillOpacity={0.35} stroke={stroke} strokeWidth={0.04} /><circle cx={0} cy={0.02} r={0.11} fill={t.fill} stroke={stroke} strokeWidth={0.03} /><path d={`M0 ${H / 2 - 0.02}l0 0.16`} stroke={stroke} strokeWidth={0.04} /></g>; break;
+    case 'chair': shape = <g><rect x={x} y={y + 0.08} width={W} height={H - 0.08} rx={0.04} fill={t.fill} stroke={stroke} strokeWidth={0.03} /><rect x={x} y={y} width={W} height={0.07} fill={stroke} /></g>; break;
+    case 'case': shape = <g><rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.08 : 0.05} />{[[x, y], [x + W, y], [x, y + H], [x + W, y + H]].map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={0.04} fill="#D0D5DD" />)}</g>; break;
+    case 'desk': shape = <g><rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.08 : 0.04} /><path d={Array.from({ length: 8 }, (_, i) => `M${x + (W * (i + 0.5)) / 8} ${y + H * 0.45}v${H * 0.4}`).join('')} stroke="#D0D5DD" strokeWidth={0.02} /><rect x={x + W * 0.3} y={y + 0.04} width={W * 0.4} height={H * 0.25} fill="#3A8DDE" /></g>; break;
+    case 'camera': shape = <g><path d={`M0 0L${-W / 2} ${-H / 2}M0 0L${W / 2} ${-H / 2}M0 0L0 ${H / 2}`} stroke={stroke} strokeWidth={0.04} /><rect x={-0.08} y={-0.15} width={0.16} height={0.4} fill={t.fill} stroke={stroke} strokeWidth={0.03} /><path d={`M0 0.25l-0.12 0.3h0.24z`} fill={t.fill} opacity={0.6} /></g>; break;
+    case 'beam': shape = <rect x={x} y={y} width={W} height={H} fill="none" stroke={stroke} strokeWidth={0.06} strokeDasharray="0.3 0.2" />; break;
     default: shape = <rect x={x} y={y} width={W} height={H} fill={t.fill} stroke={stroke} strokeWidth={on ? 0.1 : 0.06} />;
   }
   const showName = t.shape === 'area' || t.shape === 'room' || t.shape === 'text' || it.name || (t.group !== 'building' && t.id !== 'steps');

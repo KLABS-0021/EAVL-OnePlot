@@ -31,3 +31,13 @@ test('things on a table are not pushed off it', () => {
   const pod = { id: 'b', type: 'rostrum', x: 5, y: 5, w: 0.7, h: 0.5 };
   assert.equal(pushOut(pod, [table, pod]), null);
 });
+
+import { trussClashes } from './items.js';
+test('a truss under a low ceiling beam and through a pillar is flagged', () => {
+  const items = [{ id: 'b', type: 'ceilbeam', x: 10, y: 5, w: 20, h: 0.6, depth: 1.2 }, { id: 'p', type: 'pillar', x: 3, y: 8, w: 0.8, h: 0.8 }];
+  const hi = { id: 't1', name: 'Front truss', x: 5, y: 2, len: 10, angle: 90, trim: 5 }; // runs across the beam at 5 m (beam bottom 4.8 m)
+  const low = { id: 't2', name: 'Low truss', x: 5, y: 2, len: 10, angle: 90, trim: 3 };
+  const thru = { id: 't3', name: 'Side truss', x: 0, y: 8, len: 6, angle: 0, trim: 3 };
+  const r = trussClashes([hi, low, thru], items, 6);
+  assert.deepEqual(r.map((c) => c.id), ['t1', 't3']);
+});

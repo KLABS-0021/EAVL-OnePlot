@@ -20,7 +20,8 @@ import { placeSaved, snapshotRig, guessMount } from '../model/savedPresets.js';
 import SavePresetDialog from './SavePresetDialog.jsx';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
-import { itemType, movesWithStage, snapSteps, pushOut } from '../model/items.js';
+import { tvMountFor } from '../model/led.js';
+import { itemType, movesWithStage, snapSteps, pushOut, trussClashes, itemDept } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
@@ -527,7 +528,7 @@ export default function Editor({ initial, onClose }) {
     }
     if (placing?.type === 'cable') { setCableDraft((d) => [...(d || []), { x, y }]); return; }
     if (placing?.type === 'tv') {
-      const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: 'Stand', x, y, rot: 0 };
+      const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: tvMountFor('DSM'), x, y, rot: 0 };
       setLed((l) => ({ ...l, screens: [...l.screens, t] }));
       setSel({ kind: 'screen', id: t.id });
       return;
@@ -775,6 +776,7 @@ export default function Editor({ initial, onClose }) {
   // Trusses higher than the lowest point of the ceiling (chandeliers, beams)
   const lowPoint = Number(project.venue.lowPoint) || 0;
   const tooHigh = lowPoint > 0 ? lx.trusses.filter((t) => Number(t.trim ?? 6) + 0.3 > lowPoint) : [];
+  const clashes = trussClashes(lx.trusses, project.items, Number((project.view3d && project.view3d.wallH) ?? 6));
 
   // ---------- Exact numbers (right panel) and the 3D Move / Rotate / Height / Scale tools ----------
   const numOpts = { ledLib, soundLib, fixtures };
@@ -879,11 +881,13 @@ export default function Editor({ initial, onClose }) {
   // Each tab moves only its own things; Overview is look-only.
   const canEdit = (t) => {
     if (!t || presenting) return false;
-    if (venueOpen) return t.kind === 'stage' || t.kind === 'table' || t.kind === 'item';
+    const itemOf = () => project.items.find((i) => i.id === t.id) || {};
+    if (venueOpen) return t.kind === 'stage' || t.kind === 'table' || (t.kind === 'item' && (itemDept(itemOf()) === 'venue' || itemOf().type === 'scaffold'));
+    const mine = t.kind === 'item' && itemDept(itemOf()) === dept;
     switch (dept) {
-      case 'lx': return t.kind === 'fixture' || t.kind === 'truss' || t.kind === 'aim';
-      case 'sound': return t.kind === 'sitem';
-      case 'led': return t.kind === 'wall' || t.kind === 'screen' || (t.kind === 'item' && (project.items.find((i) => i.id === t.id) || {}).type === 'scaffold');
+      case 'lx': return t.kind === 'fixture' || t.kind === 'truss' || t.kind === 'aim' || mine;
+      case 'sound': return t.kind === 'sitem' || mine;
+      case 'led': return t.kind === 'wall' || t.kind === 'screen' || mine;
       case 'util': return t.kind === 'uitem' || t.kind === 'cable';
       default: return false; // Overview
     }
@@ -984,6 +988,7 @@ export default function Editor({ initial, onClose }) {
               {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
             <button className="btn small" onClick={() => setDialog('presets')}>Light presets</button>
+            <button className={'btn small' + (placing?.id === 'ltdesk' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'ltdesk' ? null : { type: 'item', id: 'ltdesk' }); }}>+ Lighting desk</button>
             <button className="btn small" disabled={!lx.groups.length} title="Save this rig (trusses, lights, focus and colours) to use again" onClick={() => setDialog('savepreset')}>Save as preset</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={lx.showLabels} onChange={() => setLx((l) => ({ ...l, showLabels: !l.showLabels }))} />DMX labels</label>
@@ -996,6 +1001,7 @@ export default function Editor({ initial, onClose }) {
             <button className="btn small primary" onClick={() => setDialog('patch')}>DMX patch</button>
             <span className="sep" />
             {tooHigh.length > 0 && <span className="warn-chip" title={tooHigh.map((t) => `${t.name}: trim ${t.trim ?? 6} m`).join('\n')}>⚠ {tooHigh.length} truss{tooHigh.length > 1 ? 'es' : ''} above the lowest point ({lowPoint} m)</span>}
+            {clashes.length > 0 && <span className="warn-chip" title={clashes.map((c) => `${c.name}: ${c.what}`).join('\n')}>⚠ {clashes.length === 1 ? `${clashes[0].name} ${clashes[0].what}` : `${clashes.length} trusses hit the building`}</span>}
             <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle}>{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>
             {show.on && <button className={'btn small' + (appSet.aimDots !== false ? ' on' : '')} aria-pressed={appSet.aimDots !== false} onClick={() => setSettings({ aimDots: appSet.aimDots === false })} title="Show or hide the aim balls (right-click a ball also hides them)">{appSet.aimDots !== false ? 'Aim balls on' : 'Aim balls off'}</button>}
           </>
@@ -1016,6 +1022,8 @@ export default function Editor({ initial, onClose }) {
             <button className="btn small" onClick={ledApi.addWall} disabled={!ledLib.length}>+ LED wall</button>
             <button className={'btn small' + (placing?.type === 'tv' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.type === 'tv' ? null : { type: 'tv' }); }}>+ TV / monitor</button>
             <button className={'btn small' + (placing?.id === 'scaffold' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'scaffold' ? null : { type: 'item', id: 'scaffold' }); }}>+ Scaffolding</button>
+            <button className={'btn small' + (placing?.id === 'camera' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'camera' ? null : { type: 'item', id: 'camera' }); }}>+ Camera</button>
+            <button className={'btn small' + (placing?.id === 'switcher' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'switcher' ? null : { type: 'item', id: 'switcher' }); }}>+ Switcher desk</button>
             <span className="sep" />
             <label className="check"><input type="checkbox" checked={project.led.showLed} onChange={ledApi.toggleShow} />SHOW LED</label>
             <label className="check" title="Show a test pattern with each wall's resolution, in the 3D view and front views"><input type="checkbox" checked={!!project.led.testPattern} onChange={ledApi.toggleTest} />TEST PATTERN</label>
@@ -1081,7 +1089,7 @@ export default function Editor({ initial, onClose }) {
             multi={multi} onMulti={(list) => { setSelOne(null); setMulti(list); }} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
             showLight={showLightOn || (dept === 'all' && (musicShow.on || show.on))} clock={clock} frozen={view === '3d'}
             onContext={(target, x, y) => openMenu(target, x, y, false)}
-            selectAll={false} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
+            canEditItem={(it) => canEdit({ kind: 'item', id: it.id })} selectAll={false} onEditAddr={(key, x, y) => { setSel({ kind: 'fixture', id: key }); setAddrEdit({ key, x, y }); }}
           />
           </div>
           {menu && (

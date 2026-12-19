@@ -181,6 +181,6 @@ function ensureDrape(p) {
 // Older saved projects may miss newer fields: fill them in.
 export function normalizeProject(p) {
   const v = p.venue || {};
-  const out = { ...p, venue: { ...v, stage: { shape: 'rect', runW: 2, runD: 6, ...(v.stage || {}) } }, items: p.items || [], lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) }, util: { ...emptyUtil(), ...(p.util || {}) } };
+  const out = { ...p, venue: { ...v, stage: { shape: 'rect', runW: 2, runD: 6, ...(v.stage || {}) } }, items: (p.items || []).map((i) => (i.type === 'scaffold' && (i.height === undefined || i.height === '') && i.w === 6 && i.h === 1.5 ? { ...i, height: 4 } : i)), lx: { ...emptyLx(), ...(p.lx || {}) }, sound: { ...emptySound(), ...(p.sound || {}) }, led: { ...emptyLed(), ...(p.led || {}) }, util: { ...emptyUtil(), ...(p.util || {}) } };
   return ensureDrape(ensureSteps(out));
 }

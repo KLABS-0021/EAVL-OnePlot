@@ -1,13 +1,13 @@
 // Right panel: details of the selected thing (building item, truss or fixture),
 // or the project info and venue summary when nothing is selected.
 import { Fragment } from 'react';
-import { itemType, itemBox, movesWithStage } from '../model/items.js';
+import { itemType, itemOpt, itemHeight, itemBox, movesWithStage } from '../model/items.js';
 import { roomArea, SEATING, stageRect } from '../model/project.js';
 import { rangeLabel } from '../model/lx.js';
 import { FixtureIcon } from './FixtureIcon.jsx';
 import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
 import { MIC_TYPES, SOUND_KINDS, splAt } from '../model/sound.js';
-import { wallSpec, STRIP_SIDES, TV_USES, TV_MOUNTS, tvWidth } from '../model/led.js';
+import { wallSpec, STRIP_SIDES, TV_USES, TV_MOUNTS, tvWidth, tvMountFor } from '../model/led.js';
 import { WallFront } from './LedViews.jsx';
 import NumInput from './NumInput.jsx';
 import { numbersOf } from '../model/transform.js';
@@ -94,6 +94,9 @@ function ItemProps({ project, change, id, onSelect, place }) {
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{t.label.toUpperCase()}</span></div>
       <label className="field">{t.shape === 'text' ? 'Text' : 'Name (optional)'}<input value={it.name || ''} placeholder={t.label} onChange={(e) => setItem({ name: e.target.value })} /></label>
+      {(t.opts || []).map((o) => <label key={o.key} className="field">{o.label}<select value={String(itemOpt(it, o.key))} onChange={(e) => { const c = o.choices.find(([v]) => String(v) === e.target.value); setItem({ [o.key]: c ? c[0] : e.target.value }); }}>{o.choices.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>)}
+      {t.heights && <label className="field">Height<select value={String(t.heights.find(([v]) => Math.abs(v - itemHeight(it)) < 0.01)?.[0] ?? '')} onChange={(e) => setItem({ height: Math.round(Number(e.target.value) * 1000) / 1000 })}>{!t.heights.some(([v]) => Math.abs(v - itemHeight(it)) < 0.01) && <option value="">{itemHeight(it)} m (custom)</option>}{t.heights.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>}
+      {t.tilt && <div className="field"><span>Tilt (tip it on its side)</span><div className="pair">{[0, 15, 45, 90].map((a) => <button key={a} className={'btn small' + ((Number(it.tilt) || 0) === a ? ' primary' : '')} onClick={() => setItem({ tilt: a })}>{a}°</button>)}</div></div>}
       {place}
       <p className="muted">Footprint {b.w} × {b.h} m</p>
       <button className="btn" onClick={() => setItem({ rot: ((it.rot || 0) + 90) % 360 })}>Rotate 90°</button>
@@ -175,7 +178,10 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect, pla
         </>
       )}
       {it.kind === 'mic' && <label className="field">Mic type<select value={it.micType || 'Wired'} onChange={(e) => set({ micType: e.target.value })}>{MIC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>}
-      {it.kind === 'console' && <div className="row2"><label className="field">Brand<input value={it.brand || ''} onChange={(e) => set({ brand: e.target.value })} placeholder="e.g. Midas" /></label><label className="field">Model<input value={it.model || ''} onChange={(e) => set({ model: e.target.value })} placeholder="e.g. M32" /></label></div>}
+      {it.kind === 'console' && <label className="field">Mixer<select value={['M32', 'X32', 'WING'].includes(it.model) ? it.model : it.model ? 'other' : 'M32'} onChange={(e) => { const m = e.target.value; set(m === 'other' ? { model: 'Other', brand: '' } : { model: m, brand: m === 'M32' ? 'Midas' : 'Behringer' }); }}>
+        <option value="M32">Midas M32</option><option value="X32">Behringer X32</option><option value="WING">Behringer WING</option><option value="other">Other…</option>
+      </select></label>}
+      {it.kind === 'console' && it.model && !['M32', 'X32', 'WING'].includes(it.model) && <div className="row2"><label className="field">Brand<input value={it.brand || ''} onChange={(e) => set({ brand: e.target.value })} placeholder="e.g. Yamaha" /></label><label className="field">Model<input value={it.model === 'Other' ? '' : it.model} onChange={(e) => set({ model: e.target.value || 'Other' })} placeholder="e.g. CL5" /></label></div>}
       {it.kind === 'stagebox' && <label className="field">Channels (in / out)<input value={it.channels || ''} onChange={(e) => set({ channels: e.target.value })} placeholder="e.g. 32 / 16" /></label>}
       {it.kind === 'amp' && <div className="row2"><label className="field">Power (W)<NumInput min="0" value={it.power ?? ''} onChange={(e) => set({ power: e.target.value })} /></label><label className="field">Weight (kg)<NumInput min="0" value={it.weight ?? ''} onChange={(e) => set({ weight: e.target.value })} /></label></div>}
 
@@ -235,6 +241,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect, place }) {
         <label className="field">Curve (°)<NumInput min="0" max="180" step="5" value={w.curve || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 0 && n <= 180) set({ curve: n }); }} /></label>
         <label className="field">Mounting<select value={w.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="ground">Ground stack</option><option value="flown">Flown</option></select></label>
       </div>
+      <label className="field">Frame<select value={w.frame || 'none'} onChange={(e) => set({ frame: e.target.value })}><option value="none">No frame</option><option value="ground">Ground stack frame (truss can sit on top)</option><option value="flying">Flying bar + chain hoists</option></select></label>
       {place}
       <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} video={project.led.video ? props.ledVideo : null} testPattern={!!project.led.testPattern} /></div>
       <dl className="summary">
@@ -266,8 +273,9 @@ function ScreenProps({ project, id, ledApi, onSelect, place }) {
         <label className="field">Size (inch)<NumInput min="10" max="150" value={t.size} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) set({ size: n }); }} /></label>
         <label className="field">Width<input value={`${tvWidth(t.size)} m`} readOnly /></label>
       </div>
-      <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>
-      <label className="field">Mounting<select value={t.mount} onChange={(e) => set({ mount: e.target.value })}>{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
+      <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value, mount: tvMountFor(e.target.value) })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>
+      <label className="field">Stand<select value={t.mount} onChange={(e) => set({ mount: e.target.value })}>{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
+      <label className="check"><input type="checkbox" checked={!!t.pattern} onChange={(e) => set({ pattern: e.target.checked })} /> Show test pattern on this screen</label>
       {place}
       <div className="row2">
         <button className="btn" onClick={() => set({ rot: ((t.rot || 0) + 90) % 360 })}>Rotate 90°</button>

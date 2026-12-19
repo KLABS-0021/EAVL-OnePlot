@@ -149,7 +149,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       <label className="field">Add item
         <select value={placing || ''} onChange={(e) => setPlacing(e.target.value || null)}>
           <option value="">Choose item…</option>
-          {ITEM_GROUPS.map(([g, gl]) => <optgroup key={g} label={gl}>{ITEM_TYPES.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
+          {ITEM_GROUPS.map(([g, gl]) => <optgroup key={g} label={gl}>{ITEM_TYPES.filter((t) => t.group === g && (!t.dept || t.id === 'scaffold')).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
         </select>
         {placing ? <span className="hint">Tap the plan to place a {itemType(placing).label.toLowerCase()}. <button className="linkbtn" onClick={() => setPlacing(null)}>Done</button></span> : <span className="muted">Then tap the plan to place it. Click it to set W × D × H.</span>}
       </label>

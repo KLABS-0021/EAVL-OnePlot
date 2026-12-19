@@ -34,6 +34,9 @@ export default function View3DPanel({ project, change, tablesApi, seating, model
       {tablesApi && seating && project.venue.seating !== 'none' && <><h4>Tables</h4><TablesBox tablesApi={tablesApi} seating={seating} /></>}
       <h4>Floor / carpet</h4>
       <Swatches list={FLOORS} value={s.floorColor} field="floorColor" />
+      <label className="field">Pattern<select value={s.floorPattern || 'plain'} onChange={(e) => set({ floorPattern: e.target.value })}>
+        <option value="plain">Plain</option><option value="hotel">Hotel carpet (swirl)</option><option value="diamond">Carpet (diamond)</option><option value="wood">Wood boards</option><option value="marble">Marble</option><option value="tile">Tiles</option>
+      </select></label>
       <h4>Walls</h4>
       <Swatches list={WALLS} value={s.wallColor} field="wallColor" />
       <h4>Drape behind stage</h4>

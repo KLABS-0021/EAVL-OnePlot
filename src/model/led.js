@@ -2,7 +2,9 @@
 
 export const LED_COLOR = '#7A5AF8';
 export const TV_USES = ['DSM', 'Side screen', 'Confidence monitor', 'Prompter (presenter)', 'Other'];
-export const TV_MOUNTS = ['Stand', 'Wall', 'Truss', 'Prompter stand'];
+export const TV_MOUNTS = ['Trolley', 'Floor wedge', 'Stand', 'Wall', 'Truss', 'Prompter stand'];
+/** The usual stand for each kind of screen (you can still change it). */
+export const tvMountFor = (use) => (use === 'Confidence monitor' ? 'Floor wedge' : use === 'Prompter (presenter)' ? 'Prompter stand' : 'Trolley');
 export const STRIP_SIDES = [
   { id: 'left', label: 'Left' }, { id: 'right', label: 'Right' },
   { id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' },
