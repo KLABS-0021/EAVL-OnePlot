@@ -41,3 +41,21 @@ test('a truss under a low ceiling beam and through a pillar is flagged', () => {
   const r = trussClashes([hi, low, thru], items, 6);
   assert.deepEqual(r.map((c) => c.id), ['t1', 't3']);
 });
+
+import { snapToTable } from './items.js';
+test('a mixer dropped half off the FOH table moves onto it', () => {
+  const table = { id: 't', type: 'fohtable', x: 10, y: 30, w: 2.4, h: 0.9, rot: 0 };
+  const r = snapToTable([table], 11.3, 30.6, 0.9, 0.6);
+  assert.ok(r && r.x <= 10 + 1.2 - 0.45 + 1e-9 && r.y <= 30 + 0.45 - 0.3 + 1e-9);
+  assert.equal(snapToTable([table], 20, 30, 0.9, 0.6), null); // far away: no table
+});
+
+test('a door near a wall sticks into it and opens outwards', async () => {
+  const { snapDoor } = await import('./project.js');
+  const venue = { shape: 'rect', width: 42, length: 48 };
+  const back = snapDoor(venue, [], 10, 47.1);
+  assert.equal(back.y, 48); assert.equal(back.rot, 0);   // back wall (y = 48): front points to +y, out of the room
+  const side = snapDoor(venue, [], 41.2, 30);
+  assert.equal(side.x, 42); assert.equal(side.rot, 270); // right wall: front points to +x
+  assert.equal(snapDoor(venue, [], 21, 24), null);       // the middle of the room: no wall near
+});

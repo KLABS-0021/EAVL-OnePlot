@@ -77,8 +77,8 @@ export const ITEM_TYPES = [
   ]),
   // Gear & cases
   { id: 'flightcase', group: 'gear', label: 'Flight case (on wheels)', w: 1.2, h: 0.6, z: 0.8, shape: 'case', fill: '#2B2D33', stroke: '#98A2B3', blocks: true, top: true, tilt: true },
-  { id: 'laptop', group: 'gear', label: 'Laptop', w: 0.34, h: 0.24, z: 0.24, shape: 'rect', fill: '#C3CAD4', stroke: '#475467', blocks: false },
-  { id: 'desktop', group: 'gear', label: 'Desktop PC + monitor', w: 0.75, h: 0.35, z: 0.5, shape: 'rect', fill: '#344054', stroke: '#1B2430', blocks: false },
+  { desk: true, id: 'laptop', group: 'gear', label: 'Laptop', w: 0.34, h: 0.24, z: 0.24, shape: 'rect', fill: '#C3CAD4', stroke: '#475467', blocks: false },
+  { desk: true, id: 'desktop', group: 'gear', label: 'Desktop PC + monitor', w: 0.75, h: 0.35, z: 0.5, shape: 'rect', fill: '#344054', stroke: '#1B2430', blocks: false },
   // Backline (moved in the SX tab)
   { id: 'drumkit', group: 'backline', dept: 'sound', label: 'Drum kit', w: 1.8, h: 1.5, z: 1.5, shape: 'kit', fill: '#B42318', stroke: '#1B2430', blocks: true, words: 'drums kick snare cymbals',
     opts: [{ key: 'finish', label: 'Shells', def: 'red', choices: [['red', 'Red sparkle'], ['black', 'Black'], ['wood', 'Natural wood'], ['white', 'White']] }] },
@@ -92,11 +92,11 @@ export const ITEM_TYPES = [
   { id: 'dibox', group: 'backline', dept: 'sound', label: 'DI box', w: 0.13, h: 0.1, z: 0.05, shape: 'rect', fill: '#1F5FD6', stroke: '#1B2430', blocks: false, words: 'direct input di box radial' },
   { id: 'gtrstand', group: 'backline', dept: 'sound', label: 'Guitar on stand', w: 0.4, h: 0.45, z: 1.05, shape: 'rect', fill: '#7A2E0E', stroke: '#1B2430', blocks: false, words: 'guitar bass stand instrument' },
   // Department gear (moved in its own tab)
-  { face: 'operator', id: 'ltdesk', group: 'gear', label: 'Lighting desk', w: 0.95, h: 0.6, z: 0.2, shape: 'desk', fill: '#1B2430', stroke: '#1F5FD6', blocks: false, dept: 'lx',
+  { desk: true, face: 'operator', id: 'ltdesk', group: 'gear', label: 'Lighting desk', w: 0.95, h: 0.6, z: 0.2, shape: 'desk', fill: '#1B2430', stroke: '#1F5FD6', blocks: false, dept: 'lx',
     opts: [{ key: 'model', label: 'Desk', def: 'tiger', choices: [['tiger', 'Avolites Tiger Touch II'], ['arena', 'Avolites Arena'], ['ma3l', 'grandMA3 light'], ['ma3f', 'grandMA3 full-size']] }] },
   { face: 'stage', id: 'camera', group: 'gear', label: 'Camera on tripod (with operator)', w: 0.9, h: 0.9, z: 1.6, shape: 'camera', fill: '#7A5AF8', stroke: '#1B2430', blocks: true, dept: 'led',
     opts: [{ key: 'op', label: 'Operator', def: 'yes', choices: [['yes', 'With operator'], ['no', 'Camera only']] }, { key: 'kind', label: 'Camera', def: 'studio', choices: [['studio', 'Broadcast (long lens)'], ['ptz', 'PTZ on stand']] }] },
-  { face: 'operator', id: 'switcher', group: 'gear', label: 'Vision switcher desk (FOH)', w: 1.2, h: 0.5, z: 0.45, shape: 'desk', fill: '#1B2430', stroke: '#7A5AF8', blocks: false, dept: 'led' },
+  { desk: true, face: 'operator', id: 'switcher', group: 'gear', label: 'Vision switcher desk (FOH)', w: 1.2, h: 0.5, z: 0.45, shape: 'desk', fill: '#1B2430', stroke: '#7A5AF8', blocks: false, dept: 'led' },
 ];
 
 // Items that move with the main stage when you drag it (its steps and its back drape).
@@ -247,4 +247,26 @@ export function trussClashes(trusses, items, wallH = 6) {
     if (hitB) out.push({ id: t.id, name: t.name, what: `hits a ceiling beam (beam bottom ${Math.round((wallH - (Number(itemOpt(hitB, 'depth')) || 0.8)) * 10) / 10} m)` });
   }
   return out;
+}
+
+/**
+ * Desk gear (mixer, lighting desk, laptop, PC…) always sits ON a table, never under it.
+ * Finds the table (any item with a top) that the footprint touches, or the nearest one within reach,
+ * and returns the spot moved just inside that table. null = no table near.
+ */
+export function snapToTable(items, x, y, w = 0.6, d = 0.5, skipId = null, reach = 0.8) {
+  let best = null;
+  for (const t of items) {
+    if (t.id === skipId || !itemType(t.type).top) continue;
+    const p = toItemLocal(t, x, y);
+    const hw = t.w / 2, hh = t.h / 2, mw = Math.min(w / 2, hw), md = Math.min(d / 2, hh);
+    const cx = Math.max(-hw + mw, Math.min(hw - mw, p.x)), cy = Math.max(-hh + md, Math.min(hh - md, p.y));
+    const dist = Math.hypot(p.x - cx, p.y - cy);
+    if (dist > reach) continue;
+    if (!best || dist < best.dist) {
+      const a = ((Number(t.rot) || 0) * Math.PI) / 180;
+      best = { dist, table: t, x: Math.round((t.x + cx * Math.cos(a) - cy * Math.sin(a)) * 100) / 100, y: Math.round((t.y + cx * Math.sin(a) + cy * Math.cos(a)) * 100) / 100 };
+    }
+  }
+  return best;
 }

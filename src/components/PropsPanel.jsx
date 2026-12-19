@@ -280,7 +280,7 @@ function ScreenProps({ project, id, ledApi, onSelect, place }) {
       <button className="btn small" onClick={() => { const f = stageFocus(project.venue); set({ rot: faceRot(t.x, t.y, f.x, f.y) }); }} title="Turn the screen to face the middle of the stage">↻ Face the stage</button>
       <label className="field">Use<select value={t.use} onChange={(e) => set({ use: e.target.value, mount: tvMountFor(e.target.value) })}>{TV_USES.map((u) => <option key={u}>{u}</option>)}</select></label>
       <label className="field">Stand<select value={t.mount} onChange={(e) => set({ mount: e.target.value })}>{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
-      <label className="check"><input type="checkbox" checked={!!t.pattern} onChange={(e) => set({ pattern: e.target.checked })} /> Show test pattern on this screen</label>
+      <label className="check"><input type="checkbox" checked={t.pattern === true || (t.pattern === undefined && !project.led.content)} onChange={(e) => set({ pattern: e.target.checked })} /> Show test pattern on this screen</label>
       {place}
       <div className="row2">
         <button className="btn" onClick={() => set({ rot: ((t.rot || 0) + 90) % 360 })}>Rotate 90°</button>
@@ -455,7 +455,7 @@ export function MultiEdit({ project, multi, api }) {
       {screens.length > 0 && <>
         <label className="field">Screen stand<select value={val(screens, 'mount', '')} onChange={(e) => e.target.value && api.setFields('screen', { mount: e.target.value })}>{val(screens, 'mount', '') === '' && <option value="">mixed</option>}{TV_MOUNTS.map((m) => <option key={m}>{m}</option>)}</select></label>
         <label className="field">Screen size (inch)<NumInput min="10" max="150" placeholder="mixed" value={val(screens, 'size', '')} onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) api.setFields('screen', { size: n }); }} /></label>
-        <label className="check"><input type="checkbox" checked={screens.every((s) => s.pattern)} onChange={(e) => api.setFields('screen', { pattern: e.target.checked })} /> Test pattern on these screens</label>
+        <label className="check"><input type="checkbox" checked={screens.every((s) => s.pattern !== false)} onChange={(e) => api.setFields('screen', { pattern: e.target.checked })} /> Test pattern on these screens</label>
       </>}
       {walls.length > 0 && <>
         <div className="field"><span>LED brightness</span><input type="range" min="10" max="100" step="5" aria-label="LED brightness for all" value={val(walls, 'bright', 80) || 80} onChange={(e) => api.setFields('wall', { bright: Number(e.target.value) })} /></div>

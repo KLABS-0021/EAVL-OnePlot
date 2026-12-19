@@ -205,3 +205,31 @@ export function stageFocus(venue) {
   const r = stageRect(venue);
   return r ? { x: r.cx, y: r.cy } : { x: (venue.width || 20) / 2, y: 0 };
 }
+
+/**
+ * Doors stick to a wall: the nearest wall of the room (or of a walled room such as the foyer), within `reach` m.
+ * Returns { x, y, rot } with the door's front facing into the room, or null when no wall is near.
+ */
+export function snapDoor(venue, items, x, y, reach = 1.5) {
+  const lines = [];
+  const poly = roomPolygon(venue);
+  const cx = poly.reduce((a, q) => a + q[0], 0) / poly.length, cy = poly.reduce((a, q) => a + q[1], 0) / poly.length;
+  for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; lines.push([a[0], a[1], b[0], b[1], cx, cy]); }
+  (items || []).filter((it) => it.type === 'foyerout' || it.type === 'greenroom' || it.type === 'dressing' || it.type === 'crewroom').forEach((it) => {
+    const a = ((Number(it.rot) || 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a), hw = it.w / 2, hh = it.h / 2;
+    const P = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([u, v]) => [it.x + u * c - v * sn, it.y + u * sn + v * c]);
+    for (let i = 0; i < 4; i++) { const p0 = P[i], p1 = P[(i + 1) % 4]; lines.push([p0[0], p0[1], p1[0], p1[1], it.x, it.y]); }
+  });
+  let best = null;
+  for (const [x1, y1, x2, y2, cx0, cy0] of lines) {
+    const L = Math.hypot(x2 - x1, y2 - y1); if (L < 0.5) continue;
+    const ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+    const t = Math.max(0.5, Math.min(L - 0.5, (x - x1) * ux + (y - y1) * uy));
+    const px = x1 + ux * t, py = y1 + uy * t, d = Math.hypot(x - px, y - py);
+    // the door's front (where it swings to) faces out of the room it belongs to: doors open outwards
+    let rot = (Math.atan2(uy, ux) * 180) / Math.PI;
+    if (-uy * (px - cx0) + ux * (py - cy0) < 0) rot += 180;
+    if (d <= reach && (!best || d < best.d)) best = { d, x: Math.round(px * 100) / 100, y: Math.round(py * 100) / 100, rot: Math.round((rot + 720) % 360) };
+  }
+  return best ? { x: best.x, y: best.y, rot: best.rot } : null;
+}

@@ -357,10 +357,33 @@ export function buildRoom(g, project, s) {
           const lx0 = cx * Math.cos(ra) + cy * Math.sin(ra), ly0 = -cx * Math.sin(ra) + cy * Math.cos(ra);
           const doorSide = Math.abs(lx0) / it.w > Math.abs(ly0) / it.h ? (lx0 > 0 ? 'E' : 'W') : ly0 > 0 ? 'S' : 'N';
           const wm = mat(it.type === 'foyerout' ? s.wallColor : '#E7E3DC');
+          // doors on this room's walls make the openings (else one doorway facing the main room);
+          // a side that lies along the main room's wall is left out: the main wall (with its door gaps) is the wall
+          const poly = roomPolygon(project.venue), ca = Math.cos(ra), sa = Math.sin(ra);
+          const world = (u, v) => [it.x + u * ca - v * sa, it.y + u * sa + v * ca];
+          const onMainWall = (u0, v0, u1, v1) => {
+            const [ax, ay] = world(u0, v0), [bx, by] = world(u1, v1), mx = (ax + bx) / 2, my = (ay + by) / 2;
+            for (let i = 0; i < poly.length; i++) {
+              const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length], L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+              const t = (mx - x1) * ux + (my - y1) * uy, d = Math.abs((mx - x1) * uy - (my - y1) * ux);
+              const par = Math.abs(((bx - ax) * uy - (by - ay) * ux) / (Math.hypot(bx - ax, by - ay) || 1)) < 0.05;
+              if (d < 0.45 && par && t > 0 && t < L) return true;
+            }
+            return false;
+          };
+          const doorsHere = project.items.filter((d) => d.type === 'door').map((d) => { const dx = d.x - it.x, dy = d.y - it.y; return { u: dx * ca + dy * sa, v: -dx * sa + dy * ca, w: Math.max(0.7, d.w || 1.8) }; });
+          const anyDoor = doorsHere.some((d) => (Math.abs(Math.abs(d.v) - it.h / 2) < 0.6 && Math.abs(d.u) < it.w / 2) || (Math.abs(Math.abs(d.u) - it.w / 2) < 0.6 && Math.abs(d.v) < it.h / 2));
           const side = (name, x, z, len, along) => {
-            const parts = name === doorSide ? [[-len / 2, -gap / 2], [gap / 2, len / 2]] : [[-len / 2, len / 2]];
+            const ends = { N: [-it.w / 2, -it.h / 2, it.w / 2, -it.h / 2], S: [-it.w / 2, it.h / 2, it.w / 2, it.h / 2], W: [-it.w / 2, -it.h / 2, -it.w / 2, it.h / 2], E: [it.w / 2, -it.h / 2, it.w / 2, it.h / 2] }[name];
+            if (onMainWall(...ends)) return; // shared with the ballroom wall
+            const mine = doorsHere.filter((d) => (along === 'x' ? Math.abs(d.v - z) < 0.6 && Math.abs(d.u) < it.w / 2 : Math.abs(d.u - x) < 0.6 && Math.abs(d.v) < it.h / 2)).map((d) => { const c0 = along === 'x' ? d.u - x : d.v - z; return [c0 - d.w / 2, c0 + d.w / 2]; }).sort((a, b) => a[0] - b[0]);
+            const holes = mine.length ? mine : !anyDoor && name === doorSide ? [[-gap / 2, gap / 2]] : [];
+            const parts = []; let from = -len / 2;
+            holes.forEach(([a, b]) => { if (a > from) parts.push([from, Math.max(from, a)]); from = Math.max(from, b); });
+            if (from < len / 2) parts.push([from, len / 2]);
+            holes.forEach(([a, b]) => { const g2 = b - a, mid = (a + b) / 2; if (wh > 2.3 && g2 > 0) { const lin = new THREE.Mesh(along === 'x' ? new THREE.BoxGeometry(g2, wh - 2.2, th) : new THREE.BoxGeometry(th, wh - 2.2, g2), wm); lin.position.set(along === 'x' ? x + mid : x, 2.2 + (wh - 2.2) / 2, along === 'x' ? z : z + mid); o.add(lin); } });
             parts.forEach(([a, b]) => { const L = b - a; if (L < 0.05) return; const wl = new THREE.Mesh(along === 'x' ? new THREE.BoxGeometry(L, wh, th) : new THREE.BoxGeometry(th, wh, L), wm); wl.position.set(along === 'x' ? x + (a + b) / 2 : x, wh / 2, along === 'x' ? z : z + (a + b) / 2); o.add(wl); });
-            if (name === doorSide) { const lin = new THREE.Mesh(along === 'x' ? new THREE.BoxGeometry(gap, wh - 2.2, th) : new THREE.BoxGeometry(th, wh - 2.2, gap), wm); lin.position.set(x, 2.2 + (wh - 2.2) / 2, z); if (wh > 2.3) o.add(lin); }
+
           };
           side('N', 0, -it.h / 2, it.w, 'x'); side('S', 0, it.h / 2, it.w, 'x'); side('W', -it.w / 2, 0, it.h, 'z'); side('E', it.w / 2, 0, it.h, 'z');
           o.position.set(it.x, 0, it.y);
@@ -1109,7 +1132,8 @@ export function buildLed(g, project, ledLib, s, video = null) {
     const o = new THREE.Group();
     const wedge = t.mount === 'Floor wedge', trolley = t.mount === 'Trolley';
     const centre = t.mount === 'Prompter stand' ? 0.75 : wedge ? 0.18 + H * 0.3 : t.mount === 'Wall' ? 2.0 : t.mount === 'Truss' ? 3.5 : trolley ? 1.05 + H / 2 : 1.5;
-    const stp = test || t.pattern ? testPattern({ name: `${t.size}" screen`, pxW: 1920, pxH: 1080, widthM: W, heightM: H, maxPx: 512 }) : null; // shared by every TV of that size
+    const showPat = test || t.pattern === true || (t.pattern === undefined && !tex); // a TV with nothing to show shows its test pattern
+    const stp = showPat ? testPattern({ name: `${t.size}" screen`, pxW: 1920, pxH: 1080, widthM: W, heightM: H, maxPx: 512 }) : null; // shared by every TV of that size
     const sm = stp ? new THREE.MeshBasicMaterial({ toneMapped: false, map: stp }) : tex ? new THREE.MeshBasicMaterial({ toneMapped: false, map: tex }) : new THREE.MeshStandardMaterial({ color: '#0F1218', emissive: '#18223A', emissiveIntensity: 0.6 });
     sm.userData.own = true;
     const body = box(W + 0.04, H + 0.04, 0.06, '#121317'); body.position.y = fy + centre; o.add(body);

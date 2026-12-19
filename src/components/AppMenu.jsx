@@ -5,7 +5,7 @@ import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 import Backdrop from './Backdrop.jsx';
 
-export const APP_VERSION = '0.9.5 Lab 6';
+export const APP_VERSION = '0.9.5 Lab 7';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);

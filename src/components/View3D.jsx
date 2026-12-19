@@ -392,7 +392,9 @@ export default function View3D(props) {
   // ---------- one-click client video: the camera flies through the room while the looks play ----------
   function startRecord(cmd) {
     const c = ctx.current; if (!c || c.recording) return;
-    const types = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+    const types = cmd.audio
+      ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+      : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
     const mime = typeof MediaRecorder !== 'undefined' ? types.find((t) => MediaRecorder.isTypeSupported(t)) : null;
     if (!mime) { if (cmd.onDone) cmd.onDone(null, null, 'This browser cannot record video. Try Chrome or Safari.'); return; }
     const p = latest.current.project, v = p.venue, s3 = settings3d(p);
@@ -417,21 +419,42 @@ export default function View3D(props) {
     if (c.hoverBox) { c.scene.remove(c.hoverBox); c.hoverBox.geometry.dispose(); c.hoverBox = null; }
     old.grid = c.grid ? c.grid.visible : false; if (c.grid) c.grid.visible = false;
     const stream = canvas.captureStream(30);
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+    // sound: the song or sound file plays (you hear it too) and goes into the video, fading out at the end
+    let snd = null;
+    if (cmd.audio && cmd.audio.url) {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const el = new Audio(cmd.audio.url); el.preload = 'auto';
+        const ac = new AC(), src = ac.createMediaElementSource(el), gain = ac.createGain(), dest = ac.createMediaStreamDestination();
+        src.connect(gain); gain.connect(dest); gain.connect(ac.destination);
+        dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+        snd = { el, ac, gain };
+      } catch { snd = null; }
+    }
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000, ...(snd ? { audioBitsPerSecond: 192_000 } : {}) });
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
+      if (snd) { try { snd.el.pause(); snd.ac.close(); } catch { /* already closed */ } }
+      if (cmd.audio && cmd.audio.revoke) URL.revokeObjectURL(cmd.audio.url);
       c.renderer.setPixelRatio(old.ratio); c.renderer.setSize(old.w, old.h, false); c.camera.aspect = old.aspect; c.camera.updateProjectionMatrix();
       c.groups.labels.visible = old.labels; c.groups.sel.visible = old.sel; c.tc.getHelper().visible = old.helper; if (c.grid) c.grid.visible = old.grid; c.controls.enabled = true; c.dirty = true;
       if (cmd.onDone) cmd.onDone(new Blob(chunks, { type: mime.split(';')[0] }), mime.includes('mp4') ? 'mp4' : 'webm');
     };
-    c.recording = { t0: performance.now(), secs: cmd.secs || 30, pos: curve('p'), tgt: curve('t'), rec, onTick: cmd.onTick };
+    const r0 = { t0: performance.now() + 1e9, secs: cmd.secs || 30, pos: curve('p'), tgt: curve('t'), rec, onTick: cmd.onTick, snd };
+    c.recording = r0;
     c.controls.enabled = false; c.fly = null; c.focus = null;
     if (c.walk) setWalkMode(false);
-    rec.start(500);
+    const begin = () => { if (c.recording !== r0) return; r0.t0 = performance.now(); rec.start(500); };
+    if (!snd) { begin(); return; }
+    // wait for the sound to be ready, start it at the right place, then start filming
+    const ready = new Promise((res) => { if (snd.el.readyState >= 1) res(); else { snd.el.addEventListener('loadedmetadata', res, { once: true }); setTimeout(res, 4000); } });
+    ready.then(() => { try { snd.el.currentTime = Number(cmd.audio.start) || 0; } catch { /* starts at 0 */ } return snd.ac.resume(); })
+      .then(() => snd.el.play()).then(begin, begin);
   }
   function recordStep(c, now) {
-    const r = c.recording, u = Math.min(1, (now - r.t0) / 1000 / r.secs);
+    const r = c.recording, u = Math.max(0, Math.min(1, (now - r.t0) / 1000 / r.secs));
+    if (r.snd) r.snd.gain.gain.value = Math.max(0, Math.min(1, (r.secs - (now - r.t0) / 1000) / 2)); // fade the sound out over the last 2 s
     const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2; // ease in and out
     c.camera.position.copy(r.pos.getPoint(e)); c.camera.lookAt(r.tgt.getPoint(e)); c.controls.target.copy(r.tgt.getPoint(e));
     c.dirty = true;
@@ -439,7 +462,7 @@ export default function View3D(props) {
     if (u >= 1) { c.recording = null; setTimeout(() => r.rec.state !== 'inactive' && r.rec.stop(), 300); }
   }
   useEffect(() => () => { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; try { r.rec.stop(); } catch { /* already stopped */ } } }, []);
-  function stopRecord() { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; r.rec.stop(); } }
+  function stopRecord() { const c = ctx.current; if (c && c.recording) { const r = c.recording; c.recording = null; if (r.rec.state !== 'inactive') r.rec.stop(); else r.rec.onstop(); } } // stopped before filming began: still tidy up
 
   // ---------- render loop: runs while 3D is on screen, but only draws when something changed ----------
   useEffect(() => {
@@ -606,6 +629,38 @@ export default function View3D(props) {
     return ray.current.ray.clone();
   }
   /** Where the pointer meets the room: the stage top, a riser, a table, a wall… (else the floor). */
+  // Where a ray meets the inside of the room: floor (or the stage / a deck on it), a wall or the ceiling.
+  // Returns plan x, y and the height z (null = on the floor or the stage, so the aim follows the surface).
+  function roomHit(r) {
+    const pr = latest.current.project, s3 = settings3d(pr);
+    const W = Number(pr.venue.width) || 30, L = Number(pr.venue.length) || 20, C = Number(s3.wallH) || 6;
+    const o = r.origin, dv = r.direction, cands = [];
+    const inside = o.x > 0 && o.x < W && o.z > 0 && o.z < L && o.y > 0 && o.y < C;
+    const add = (t, n) => {
+      if (!(t > 1e-3) || !isFinite(t)) return;
+      const x = o.x + dv.x * t, y = o.y + dv.y * t, z = o.z + dv.z * t;
+      if (x < -0.01 || x > W + 0.01 || z < -0.01 || z > L + 0.01 || y < -0.01 || y > C + 0.01) return;
+      cands.push({ t, n, x, y, z });
+    };
+    if (Math.abs(dv.y) > 1e-6) { add(-o.y / dv.y, 'floor'); add((C - o.y) / dv.y, 'ceiling'); }
+    if (Math.abs(dv.x) > 1e-6) { add(-o.x / dv.x, 'wall'); add((W - o.x) / dv.x, 'wall'); }
+    if (Math.abs(dv.z) > 1e-6) { add(-o.z / dv.z, 'wall'); add((L - o.z) / dv.z, 'wall'); }
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.t - b.t);
+    const h = inside ? cands[0] : cands[cands.length - 1]; // from outside (cut-away or bird's eye) the far, inside face
+    const cl = (v, hi) => Math.max(0, Math.min(hi, v));
+    if (h.n !== 'floor' && h.y > 0.25) return { x: cl(h.x, W), y: cl(h.z, L), z: Math.min(C, h.y) };
+    // the floor: if the stage or a deck is higher here, meet its top instead
+    let x = h.x, z = h.z;
+    for (let i = 0; i < 3; i++) {
+      const f = floorAt(pr, s3, x, z); if (f <= 0.01 || Math.abs(dv.y) < 1e-6) break;
+      const t = (f - o.y) / dv.y; if (!(t > 0)) break;
+      const nx = o.x + dv.x * t, nz = o.z + dv.z * t;
+      if (floorAt(pr, s3, nx, nz) < f - 0.01) break; // past the edge of the deck: stay on the floor
+      x = nx; z = nz;
+    }
+    return { x: cl(x, W), y: cl(z, L), z: null };
+  }
   function surfaceHit(e) {
     const c = ctx.current; setRay(e);
     const hits = ray.current.intersectObjects([c.groups.room, c.groups.lx, c.groups.led, c.groups.sound], true).filter((h) => h.object.visible && !h.object.isSprite && !h.object.isLine && !h.object.isLineSegments);
@@ -759,9 +814,18 @@ export default function View3D(props) {
     }
     if (toolRef.current !== 'move' && t.kind !== 'aim') return; // other tools: a click selects, the handles do the change
     if (!list && !posOf(t)) return; // e.g. the stage: it stays against the wall
-    const p0 = planeHit(r, hit.point.y);
+    // drag on the floor / stage the item stands on (not at the height you grabbed it): grabbing a head or a truss
+    // from eye level made the plane almost flat to the view, so a tiny mouse move threw the item metres away
+    const pos0 = posOf(t), pr = latest.current.project;
+    let planeY = hit.point.y;
+    if (pos0 && t.kind !== 'aim') {
+      const base = floorAt(pr, settings3d(pr), pos0.x, pos0.y);
+      const camY = c.camera.position.y;
+      if (Math.abs(camY - planeY) < 2.5 || planeY > camY - 0.3) planeY = Math.min(planeY, base);
+    }
+    const p0 = planeHit(r, planeY);
     if (!p0) return;
-    c.drag = { t, list: list || [t], group: !!list, planeY: hit.point.y, p0, o: posOf(t), moved: false, last: null, roots: null };
+    c.drag = { t, list: list || [t], group: !!list, planeY, p0, o: pos0, moved: false, last: null, roots: null };
     c.controls.enabled = false;
   }
   function onMoveEv(e) {
@@ -778,9 +842,12 @@ export default function View3D(props) {
     if (!d) { hoverAt(e); return; }
     if (hover) setHover(null);
     if (!d.moved && c.down && Math.hypot(e.clientX - c.down.x, e.clientY - c.down.y) < 4) return;
-    const p = planeHit(setRay(e), d.planeY);
+    const rr = setRay(e);
+    if (d.t.kind === 'aim') { const q = roomHit(rr); if (!q) return; d.moved = true; latest.current.onMove(d.t, snap(q.x), snap(q.y), q.z); return; } // anywhere in the room: floor, stage, walls or ceiling
+    if (Math.abs(rr.direction.y) < 0.06) return; // looking along the floor: no sensible point, keep it where it is
+    const p = planeHit(rr, d.planeY);
     if (!p) return;
-    if (d.t.kind === 'aim') { d.moved = true; d.last = { dx: 0, dz: 0 }; latest.current.onMove(d.t, snap(p.x), snap(p.z)); return; }
+    if (d.last && Math.hypot(p.x - d.p0.x - d.last.dx, p.z - d.p0.z - d.last.dz) > 6) return; // ignore a wild jump
     const dx = snap(p.x - d.p0.x), dz = snap(p.z - d.p0.z);
     if (!d.roots || !d.roots.length) d.roots = rootsFor(d.list); // found once the item is ready (e.g. a table just picked)
     // move just these items on screen; the layout is updated once, when you let go
@@ -876,7 +943,7 @@ export default function View3D(props) {
             <div className="v3-drop">
               <button className="btn small icon" aria-label="3D settings" aria-expanded={menuOpen === 'gear'} onClick={() => setMenuOpen(menuOpen === 'gear' ? null : 'gear')}>⚙</button>
               {menuOpen === 'gear' && (
-                <div className="v3-menu right" role="menu">
+                <div className="v3-menu v3-menu-r" role="menu">
                   <div className="v3-menu-row"><span>Quality</span>
                     <div className="seg" role="group" aria-label="3D quality">
                       <button className={quality === 'smooth' ? 'on' : ''} onClick={() => setQuality('smooth')} title="Faster: lower resolution, simpler beams">Smooth</button>

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory } from '../store/useHistory.js';
 import { saveProject } from '../store/storage.js';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
-import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt, runwayX, faceRot, stageFocus } from '../model/project.js';
+import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt, runwayX, faceRot, stageFocus, snapDoor } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
 import { actionFor } from '../store/shortcuts.js';
 import { projectToFile } from '../store/projectFile.js';
@@ -15,13 +15,13 @@ import { makeTruss, spreadOn, isLinear, along, TRUSS_KINDS } from '../model/trus
 import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '../model/util.js';
 import UtilPanel from './UtilPanel.jsx';
 import PresetsDialog from './PresetsDialog.jsx';
-import { buildRig } from '../model/presets.js';
+import { buildRig, PRESETS } from '../model/presets.js';
 import { placeSaved, snapshotRig, guessMount } from '../model/savedPresets.js';
 import SavePresetDialog from './SavePresetDialog.jsx';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { tvMountFor } from '../model/led.js';
-import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept } from '../model/items.js';
+import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept, snapToTable } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
@@ -78,6 +78,7 @@ const DEPT_TIPS = {
 export default function Editor({ initial, onClose }) {
   const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
   const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
+  if (typeof window !== 'undefined') window.__oneplot = { project, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
   const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
   const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
   const [cableDraft, setCableDraft] = useState(null);
@@ -496,7 +497,7 @@ export default function Editor({ initial, onClose }) {
   useEffect(() => { if (dept !== 'all' && musicRun.current) stopMusicShow(); }, [dept]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Drag handling for every kind of object ----------
-  function onMove(target, x, y) {
+  function onMove(target, x, y, z) {
     const gsnap = getSettings().grid;
     if (gsnap.snap && target.kind !== 'aim') { const g = gsnap.size || 1; x = Math.round(Math.round(x / g) * g * 100) / 100; y = Math.round(Math.round(y / g) * g * 100) / 100; }
     if (target.kind === 'aim') {
@@ -510,7 +511,14 @@ export default function Editor({ initial, onClose }) {
         const dx = x - b.ax, dy = y - b.ay;
         const sel2 = multi.filter((m) => m.kind === 'fixture').map((m) => m.id);
         const keys = sel2.includes(target.id) ? sel2 : [target.id];
-        keys.forEach((k) => { const f = fx(k); if (!f) return; const bb = beamOf(f, state, project.venue); state[k] = { ...state[k], ax: r1(bb.ax + dx), ay: r1(bb.ay + dy) }; });
+        // z (3D): null = on the floor / stage, a number = that height on a wall or the ceiling; left out (2D) = keep the height
+        keys.forEach((k) => {
+          const f = fx(k); if (!f) return; const bb = beamOf(f, state, project.venue);
+          const nx = Math.max(0, Math.min(Number(project.venue.width) || 30, r1(bb.ax + dx))), ny = Math.max(0, Math.min(Number(project.venue.length) || 20, r1(bb.ay + dy)));
+          const next = { ...state[k], ax: k === target.id ? r1(x) : nx, ay: k === target.id ? r1(y) : ny };
+          if (z === null) delete next.az; else if (z !== undefined) next.az = Math.round(z * 10) / 10;
+          state[k] = next;
+        });
         return { ...l, show: { ...show, state, current: null } };
       }, false);
       return;
@@ -535,12 +543,23 @@ export default function Editor({ initial, onClose }) {
       return;
     }
     if (target.kind === 'pstrip') { pixApi.moveTo(target.id, x, y); return; }
-    if (target.kind === 'ppoint') { const [sid, i] = String(target.id).split(':'); setPixel((px) => ({ ...px, strips: px.strips.map((st) => (st.id !== sid ? st : { ...st, points: st.points.map((q, k) => (k === Number(i) ? { ...q, x: r1(x), y: r1(y) } : q)) })) }), false); return; }
-    if (target.kind === 'item') change((p) => ({ ...p, items: p.items.map((i) => {
-      if (i.id !== target.id) return i;
-      if (i.type === 'steps') { const sn = snapSteps(p.venue, i, x, y); if (sn) return { ...i, ...sn }; } // steps never leave the stage edge
-      return { ...i, x, y };
-    }) }), false);
+    if (target.kind === 'ppoint') { const [sid, i] = String(target.id).split(':'); setPixel((px) => ({ ...px, strips: px.strips.map((st) => (st.id !== sid ? st : liftStrip({ ...st, points: st.points.map((q, k) => (k === Number(i) ? { ...q, x: r1(x), y: r1(y) } : q)) }))) }), false); return; }
+    if (target.kind === 'item') change((p) => {
+      const me = p.items.find((i) => i.id === target.id);
+      if (!me) return p;
+      // a table takes what sits on it along (mixer, desk, laptop…)
+      const onTop = itemType(me.type).top ? (q) => Math.abs(q.x - me.x) <= me.w / 2 + 0.05 && Math.abs(q.y - me.y) <= me.h / 2 + 0.05 && !(q.rot && me.rot) : () => false;
+      const dx = x - me.x, dy = y - me.y;
+      const carry = (q) => (onTop(q) ? { ...q, x: r1(q.x + dx), y: r1(q.y + dy) } : q);
+      const items = p.items.map((i) => {
+        if (i.id !== target.id) return itemType(i.type).desk ? carry(i) : i;
+        if (i.type === 'steps') { const sn = snapSteps(p.venue, i, x, y); if (sn) return { ...i, ...sn }; } // steps never leave the stage edge
+        if (i.type === 'door') { const sn = snapDoor(p.venue, p.items, x, y); if (sn) return { ...i, ...sn }; } // doors stay in a wall, the opening follows them
+        return { ...i, x, y };
+      });
+      const sitems = itemType(me.type).top ? p.sound.items.map((q) => (q.kind === 'console' ? carry(q) : q)) : p.sound.items;
+      return { ...p, items, sound: sitems === p.sound.items ? p.sound : { ...p.sound, items: sitems } };
+    }, false);
     else if (target.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } }), false);
     else if (target.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } } : p), false);
     else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
@@ -555,9 +574,17 @@ export default function Editor({ initial, onClose }) {
     }, false);
   }
   function onCommit(target) {
-    if (target.kind === 'item') { // dropped inside another solid item: slide it out beside it
-      const it = project.items.find((i) => i.id === target.id);
-      const out = it && pushOut(it, project.items);
+    if (target.kind === 'sitem') { // a mixer let go near a table lands on the table
+      const it = project.sound.items.find((i) => i.id === target.id);
+      const sn = it && it.kind === 'console' ? snapToTable(project.items, it.x, it.y, 0.9, 0.6) : null;
+      if (sn && (sn.x !== it.x || sn.y !== it.y)) change((p) => ({ ...p, sound: { ...p.sound, items: p.sound.items.map((i) => (i.id === target.id ? { ...i, x: sn.x, y: sn.y } : i)) } }), false);
+    }
+    if (target.kind === 'item') { // desk gear lands on a table; anything dropped inside another solid item slides out beside it
+      const it0 = project.items.find((i) => i.id === target.id);
+      const sn = it0 && itemType(it0.type).desk ? snapToTable(project.items, it0.x, it0.y, it0.w, it0.h, it0.id) : null;
+      const it = sn ? { ...it0, x: sn.x, y: sn.y } : it0;
+      if (sn && (sn.x !== it0.x || sn.y !== it0.y)) change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x: sn.x, y: sn.y } : i)) }), false);
+      const out = it && !sn && pushOut(it, project.items);
       if (out) change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, ...out } : i)) }), false);
     }
     if (target.kind === 'fixture') {
@@ -598,6 +625,8 @@ export default function Editor({ initial, onClose }) {
     }
     if (P?.type === 'sound') {
       const sf = stageFocus(project.venue);
+      const tsn = P.kind === 'console' ? snapToTable(project.items, x, y, 0.9, 0.6) : null; // a mixer goes on the table
+      if (tsn) { x = tsn.x; y = tsn.y; }
       const base = { id: newId('s'), kind: P.kind, x, y, rot: P.kind === 'console' ? faceRot(x, y, sf.x, sf.y, true, -1) : 0, name: '' };
       const it = P.kind === 'speaker' ? { ...base, libId: P.libId, mount: 'ground', height: '' } : P.kind === 'mic' ? { ...base, micType: 'Wired' } : base;
       setSnd((sd) => ({ ...sd, items: [...sd.items, it] }));
@@ -617,6 +646,8 @@ export default function Editor({ initial, onClose }) {
     const t = itemType(P.id);
     const sf = stageFocus(project.venue);
     let it = { id: newId('i'), type: t.id, x, y, w: t.w, h: t.h, rot: t.face ? faceRot(x, y, sf.x, sf.y, t.face === 'operator') : 0, name: '' };
+    if (t.id === 'door') { const sn = snapDoor(project.venue, project.items, x, y); if (sn) it = { ...it, ...sn }; }
+    if (t.desk) { const sn = snapToTable(project.items, x, y, t.w, t.h); if (sn) it = { ...it, x: sn.x, y: sn.y, rot: sn.table.rot ? Number(sn.table.rot) : it.rot }; } // on the table, never under it
     if (t.id === 'steps') { const sn = snapSteps(project.venue, it, x, y); if (sn) it = { ...it, ...sn }; }
     change((p) => ({ ...p, items: [...p.items, it] }));
     setSel({ kind: 'item', id: it.id });
@@ -1079,28 +1110,47 @@ export default function Editor({ initial, onClose }) {
   const toggleFav = (key) => setSettings({ libFavs: libFavs.includes(key) ? libFavs.filter((k) => k !== key) : [...libFavs, key] });
 
   // ---------- one-click client video ----------
-  function recordVideo(secs, playLooks) {
-    const before = { aim: appSet.aimDots, view, showOn: show.on };
+  // sound: null | { kind: 'song' } (the project's song, lights follow its cues) | { kind: 'file', file } (any sound file)
+  async function recordVideo(secs, playLooks, sound) {
+    let audio = null, songCues = null;
+    if (sound && sound.kind === 'song' && project.sound.music) {
+      const m = project.sound.music;
+      const song = (await listSongs()).find((x) => x.id === m.songId);
+      const url = await songUrl(song);
+      if (!url) { setVid({ step: 'done', err: `The song “${m.name}” isn't on this device. Add it again in SX → ♫ Music, or pick a sound file.` }); return; }
+      audio = { url, start: m.start || 0 };
+      if (m.cues && m.cues.length) songCues = m;
+    } else if (sound && sound.kind === 'file' && sound.file) audio = { url: URL.createObjectURL(sound.file), start: 0, revoke: true };
+    const aims = Object.fromEntries(Object.entries(show.state || {}).map(([k, v]) => [k, { ax: v.ax, ay: v.ay }]));
+    const lookFor = (c) => {
+      if (c.look === 'auto') return autoLook(c.kind, c.v || 0, fixtures, aims);
+      if (String(c.look).startsWith('kind:')) return autoLook(c.look.slice(5), c.v || 0, fixtures, aims);
+      return (show.looks || []).find((l) => l.id === c.look) || autoLook(c.kind, c.v || 0, fixtures, aims);
+    };
+    let lastCue = -1;
+    const before = { aim: appSet.aimDots, view, showOn: show.on, playing };
     const beforeShow = JSON.parse(JSON.stringify(lx.show || {}));
     setSettings({ aimDots: false });
     if (view !== '3d') show3d(true);
     if (fixtures.length && !show.on) slApi.toggle();
-    const looks = playLooks ? (show.looks || []) : [];
+    const looks = playLooks && !songCues ? (show.looks || []) : [];
     let lastLook = -1, lastPct = -1;
     setVid({ step: 'rec', u: 0, secs });
     setTimeout(() => setCmd3d({
-      type: 'record', secs, n: Date.now(),
+      type: 'record', secs, n: Date.now(), audio,
       onTick: (u) => {
+        if (songCues && fixtures.length) { const k = cueAt(songCues.cues, u * secs); if (k !== lastCue && k >= 0) { lastCue = k; const l = lookFor(songCues.cues[k]); setShow((sh) => ({ ...sh, on: true, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...(l.move || {}) }, current: null }), false); setPlaying(true); } }
         if (looks.length) { const i = Math.min(looks.length - 1, Math.floor(u * looks.length)); if (i !== lastLook) { lastLook = i; const l = looks[i]; setShow((sh) => ({ ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: l.id }), false); } }
         const pct = Math.round(u * 100); if (pct !== lastPct) { lastPct = pct; setVid((v) => (v && v.step === 'rec' ? { ...v, u } : v)); }
       },
       onDone: async (blob, ext, err) => {
         setSettings({ aimDots: before.aim });
         setShow(() => beforeShow, false); // the looks played in the film; put the show back as it was
+        setPlaying(before.playing);
         if (!before.showOn && fixtures.length) setTimeout(() => setShow((sh) => ({ ...sh, on: false }), false), 0);
         if (before.view !== '3d') show3d(false);
         if (!blob) { setVid({ step: 'done', err: err || 'The video could not be made.' }); return; }
-        const name = `${safeName(project.info.event || 'OnePlot')}_client_video.${ext}`;
+        const name = `${safeName(project.info.event || 'OnePlot')}_video.${ext}`;
         setVid({ step: 'done', ext, size: blob.size, name, blob });
       },
     }), view !== '3d' ? 900 : 100);
@@ -1109,12 +1159,18 @@ export default function Editor({ initial, onClose }) {
   // ---------- Pixel tab: LED tape strips ----------
   const pixel = project.pixel || emptyPixel();
   const setPixel = (fn, record = true) => change((p) => ({ ...p, pixel: fn(p.pixel || emptyPixel()) }), record);
+  // LED tape never goes under the stage (or under anything): a corner below the surface it is over is lifted onto it
+  const liftStrip = (st) => {
+    const s3 = settings3d(project);
+    const points = st.points.map((q) => { const surf = floorAt(project, s3, q.x, q.y), z = q.z ?? st.z ?? 0; return z < surf - 0.005 ? { ...q, z: Math.round((surf + 0.005) * 1000) / 1000 } : q; });
+    return points.some((q, i) => q !== st.points[i]) ? { ...st, points } : st;
+  };
   const pixApi = {
-    add: (strip) => { setPixel((px) => ({ ...px, strips: [...px.strips, strip] })); setPixSel(strip.id); },
-    set: (id, patch) => setPixel((px) => ({ ...px, strips: px.strips.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+    add: (strip) => { const st = liftStrip(strip); setPixel((px) => ({ ...px, strips: [...px.strips, st] })); setPixSel(st.id); },
+    set: (id, patch) => setPixel((px) => ({ ...px, strips: px.strips.map((x) => (x.id === id ? liftStrip({ ...x, ...patch }) : x)) })),
     remove: (id) => setPixel((px) => ({ ...px, strips: px.strips.filter((x) => x.id !== id) })),
     duplicate: (id) => { const o = pixel.strips.find((x) => x.id === id); if (!o) return null; const c = { ...o, id: newId('px'), name: o.name + ' copy', points: o.points.map((q) => ({ x: r1(q.x + 0.5), y: r1(q.y + 0.5) })) }; pixApi.add(c); return c.id; },
-    moveTo: (id, x, y) => setPixel((px) => ({ ...px, strips: px.strips.map((st) => { if (st.id !== id || !st.points.length) return st; const dx = x - st.points[0].x, dy = y - st.points[0].y; return { ...st, points: st.points.map((q) => ({ x: r1(q.x + dx), y: r1(q.y + dy) })) }; }) }), false),
+    moveTo: (id, x, y) => setPixel((px) => ({ ...px, strips: px.strips.map((st) => { if (st.id !== id || !st.points.length) return st; const dx = x - st.points[0].x, dy = y - st.points[0].y; return liftStrip({ ...st, points: st.points.map((q) => ({ ...q, x: r1(q.x + dx), y: r1(q.y + dy) })) }); }) }), false),
   };
   const s3d = settings3d(project);
   const nextName = (base) => { const n = pixel.strips.filter((x) => x.name.startsWith(base)).length; return n ? `${base} ${n + 1}` : base; };
@@ -1125,16 +1181,20 @@ export default function Editor({ initial, onClose }) {
     stage: () => { // along the front edge of the stage; with a runway, round its sides and front too
       const st = stageRect(project.venue); if (!st) return;
       const sv = project.venue.stage || {}, f = st.front + 0.01;
-      let pts = [{ x: st.x, y: f }, { x: st.x + st.w, y: f }];
-      if (sv.shape === 'T' && sv.runW > 0 && sv.runD > 0) { const rx = runwayX(project.venue), rw = Number(sv.runW), rd = Number(sv.runD); pts = [{ x: st.x, y: f }, { x: rx - 0.01, y: f }, { x: rx - 0.01, y: f + rd }, { x: rx + rw + 0.01, y: f + rd }, { x: rx + rw + 0.01, y: f }, { x: st.x + st.w, y: f }]; }
+      const e0 = st.front - 0.04, z0 = s3d.stageH + 0.005; // on top of the stage, along its front lip
+      let pts = [{ x: st.x + 0.04, y: e0 }, { x: st.x + st.w - 0.04, y: e0 }];
+      if (sv.shape === 'T' && sv.runW > 0 && sv.runD > 0) { const rx = runwayX(project.venue), rw = Number(sv.runW), rd = Number(sv.runD); pts = [{ x: st.x + 0.04, y: e0 }, { x: rx - 0.04, y: e0 }, { x: rx + 0.04, y: e0 }, { x: rx + 0.04, y: e0 + rd }, { x: rx + rw - 0.04, y: e0 + rd }, { x: rx + rw - 0.04, y: e0 }, { x: rx + rw + 0.04, y: e0 }, { x: st.x + st.w - 0.04, y: e0 }].filter((q, i, arr) => i === 0 || Math.hypot(q.x - arr[i - 1].x, q.y - arr[i - 1].y) > 0.02); }
+      pts = pts.map((q) => ({ ...q, z: z0 }));
       if (st.rot) pts = pts.map((q) => rotPt(q.x, q.y, st.cx, st.cy, st.rot));
-      pixApi.add({ ...stripAlongLine(newId('px'), nextName('Stage edge'), pts[0], pts[1], Math.max(0.02, s3d.stageH - 0.05)), points: pts.map((q) => ({ x: r1(q.x), y: r1(q.y) })) });
+      pixApi.add({ ...stripAlongLine(newId('px'), nextName('Stage edge'), pts[0], pts[1], z0), points: pts.map((q) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100, z: q.z })) });
     },
     truss: (id) => {
       const t = lx.trusses.find((x) => x.id === id); if (!t) return;
-      const z = Math.max(0.3, Number(t.trim ?? 6) - 0.05);
-      if (t.kind === 'circle') { const R = t.len / 2, n = 24; pixApi.add({ ...stripAroundBox(newId('px'), nextName(t.name + ' tape'), { x: 0, y: 0, w: 0, h: 0 }, z), points: Array.from({ length: n }, (_, i) => ({ x: r1(t.x + Math.cos((i / n) * Math.PI * 2) * R), y: r1(t.y + Math.sin((i / n) * Math.PI * 2) * R) })), effect: 'chase' }); return; }
-      pixApi.add({ ...stripAlongLine(newId('px'), nextName(t.name + ' tape'), { x: t.x, y: t.y }, along(t, t.len), z), effect: 'wave' });
+      const z = Math.max(0.3, Number(t.trim ?? 6)); // the truss middle, on the side facing the audience (not under it)
+      if (t.kind === 'circle') { const R = t.len / 2 + 0.16, n = 24; pixApi.add({ ...stripAroundBox(newId('px'), nextName(t.name + ' tape'), { x: 0, y: 0, w: 0, h: 0 }, z), points: Array.from({ length: n }, (_, i) => ({ x: r1(t.x + Math.cos((i / n) * Math.PI * 2) * R), y: r1(t.y + Math.sin((i / n) * Math.PI * 2) * R) })), effect: 'chase' }); return; }
+      const b = along(t, t.len), L = Math.hypot(b.x - t.x, b.y - t.y) || 1;
+      let nx = -(b.y - t.y) / L, ny = (b.x - t.x) / L; if (ny < 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; } // towards the audience
+      pixApi.add({ ...stripAlongLine(newId('px'), nextName(t.name + ' tape'), { x: t.x + nx * 0.16, y: t.y + ny * 0.16 }, { x: b.x + nx * 0.16, y: b.y + ny * 0.16 }, z), effect: 'wave' });
     },
     item: (id) => {
       const it = project.items.find((i) => i.id === id); if (!it) return;
@@ -1194,7 +1254,7 @@ export default function Editor({ initial, onClose }) {
     { id: 'savepreset', label: 'Save this rig as a preset', group: 'LX', keywords: 'save preset team', disabled: !lx.groups.length, run: inDept('lx', () => setDialog('savepreset')) },
     { id: 'library', label: 'Fixture library', group: 'LX', keywords: 'fixtures lights library add', run: inDept('lx', () => setDialog('library')) },
     { id: 'patch', label: 'DMX patch', group: 'LX', keywords: 'dmx address universe patch', run: inDept('lx', () => setDialog('patch')), top: true },
-    { id: 'clientvideo', label: 'Client video (fly-through)', group: 'Files', keywords: 'video movie mp4 whatsapp client fly through record', run: () => setVid({ step: 'ask' }) },
+    { id: 'clientvideo', label: 'Convert to video (fly-through, with music)', group: 'Files', keywords: 'video convert movie mp4 whatsapp client fly through record music sound song audio', run: () => setVid({ step: 'ask' }) },
     { id: 'aimballs', label: appSet.aimDots !== false ? 'Hide the aim balls' : 'Show the aim balls', group: 'LX', keywords: 'aim ball pointer dots hide show', run: () => setSettings({ aimDots: appSet.aimDots === false }) },
     { id: 'showlight', label: show.on ? 'Turn SHOW LIGHT off' : 'Turn SHOW LIGHT on', group: 'LX', keywords: 'show light beams on off', run: inDept('lx', slApi.toggle), top: true },
     ...TRUSS_KINDS.map(([id, label]) => ({ id: 'truss-' + id, label: 'Add truss: ' + label, group: 'LX', keywords: 'add truss', run: inDept('lx', () => lxApi.addTruss(id)) })),
@@ -1265,7 +1325,7 @@ export default function Editor({ initial, onClose }) {
           : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
         {dept === 'all' && !venueOpen && fixtures.length > 0 && <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle} title="Turn the show lights on or off">{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>}
         {show.on && !venueOpen && (dept === 'lx' || dept === 'all') && <label className="house-sel" title="House lights: the room's ceiling downlights (seen with SHOW LIGHT on)">House<select className="btn small" aria-label="House lights" value={(project.view3d && project.view3d.house) ?? 100} onChange={(e) => { const v = Number(e.target.value); change((p) => ({ ...p, view3d: { ...(p.view3d || {}), house: v } })); }}>{[100, 70, 50, 30, 0].map((v) => <option key={v} value={v}>{v ? v + '%' : 'Off'}</option>)}</select></label>}
-        {dept === 'all' && !venueOpen && <button className="btn small" onClick={() => setVid({ step: 'ask' })} title="Fly through the room while the looks play, saved as a video to send the client">🎬 Client video</button>}
+        {dept === 'all' && !venueOpen && <button className="btn small" onClick={() => setVid({ step: 'ask' })} title="Turn the plan into a video: the camera flies through the room while the lights play, with your music or sound">🎬 Convert to video</button>}
         {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'View only'}</span>}
         {dept === 'lx' && (
           <>
@@ -1412,7 +1472,7 @@ export default function Editor({ initial, onClose }) {
       </div>
 
       <TipLayer />
-      {vid && <ClientVideo vid={vid} looks={(show.looks || []).length} hasLights={fixtures.length > 0} onStart={recordVideo} onStop={() => setCmd3d({ type: 'stopRecord', n: Date.now() })} onClose={() => setVid(null)} />}
+      {vid && <ClientVideo vid={vid} looks={(show.looks || []).length} hasLights={fixtures.length > 0} song={project.sound.music || null} onStart={recordVideo} onStop={() => setCmd3d({ type: 'stopRecord', n: Date.now() })} onClose={() => setVid(null)} />}
       {looksOn && <LooksBar looks={show.looks} current={show.current} onRecall={slApi.recallLook} lookPlay={lookPlay} setLookPlay={setLookPlay} presenting={presenting} />}
       <footer className="status glass">
         <span>X {cursor ? cursor.x.toFixed(2) : '—'} m</span>
@@ -1615,27 +1675,47 @@ function OverviewDock({ sums, open, setOpen, onGo }) {
   );
 }
 
-// Client video: pick a length, it flies through the room while the looks play, then saves the video.
-function ClientVideo({ vid, looks, hasLights, onStart, onStop, onClose }) {
+// Convert to video: pick a length and a sound; it flies through the room while the lights play, then saves the video.
+function ClientVideo({ vid, looks, hasLights, song, onStart, onStop, onClose }) {
+  const songLen = song ? Math.round(((song.end || song.dur || 0) - (song.start || 0))) : 0;
   const [secs, setSecs] = useState(30);
   const [playLooks, setPlayLooks] = useState(true);
+  const [sound, setSound] = useState(song ? 'song' : 'none');
+  const [file, setFile] = useState(null);
+  const fileRef = useRef(null);
+  const lens = [20, 30, 45, 60];
   if (vid.step === 'rec') return (
     <div className="vid-rec glass" role="status" aria-live="polite">
-      <span className="vid-dot" />Recording the client video… {Math.round((vid.u || 0) * 100)}%
+      <span className="vid-dot" />Making the video… {Math.round((vid.u || 0) * 100)}%
       <div className="vid-bar"><i style={{ width: `${Math.round((vid.u || 0) * 100)}%` }} /></div>
       <button className="btn small" onClick={onStop}>Stop</button>
     </div>
   );
+  const ready = sound !== 'file' || !!file;
+  const go = () => onStart(secs, playLooks, sound === 'song' ? { kind: 'song' } : sound === 'file' && file ? { kind: 'file', file } : null);
   return (
     <Backdrop onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog small" role="dialog" aria-label="Client video">
-        <h2>🎬 Client video</h2>
+      <div className="dialog small" role="dialog" aria-label="Convert to video">
+        <h2>🎬 Convert to video</h2>
         {vid.step === 'ask' && <>
-          <p className="muted">The camera flies over the room, down to the audience, round the stage and out to the show view{hasLights ? ', with SHOW LIGHT on' : ''}. You get a 1920 × 1080 video to send the client.</p>
-          <div className="field"><span>Length</span><div className="seg">{[20, 30, 45, 60].map((n) => <button key={n} className={secs === n ? 'on' : ''} onClick={() => setSecs(n)}>{n} s</button>)}</div></div>
-          {looks > 0 && <label className="check"><input type="checkbox" checked={playLooks} onChange={(e) => setPlayLooks(e.target.checked)} /> Play the {looks} looks one after another</label>}
-          <p className="hint small">Keep this window in front while it records ({secs} s). No sound in the video yet.</p>
-          <div className="row-actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onStart(secs, playLooks)}>Record</button></div>
+          <p className="muted">The camera flies over the room, down to the audience, round the stage and out to the show view{hasLights ? ', with SHOW LIGHT on' : ''}. You get a 1920 × 1080 video.</p>
+          <div className="field"><span>Sound</span>
+            <div className="seg vid-sound" role="group" aria-label="Sound in the video">
+              <button className={sound === 'none' ? 'on' : ''} onClick={() => setSound('none')}>No sound</button>
+              {song && <button className={sound === 'song' ? 'on' : ''} onClick={() => setSound('song')} title="The song from SX → ♫ Music">♫ Project song</button>}
+              <button className={sound === 'file' ? 'on' : ''} onClick={() => { setSound('file'); if (!file && fileRef.current) fileRef.current.click(); }}>Music / sound file…</button>
+            </div>
+          </div>
+          <input ref={fileRef} type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg" hidden aria-label="Sound file for the video" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) { setFile(f); setSound('file'); } e.target.value = ''; }} />
+          {sound === 'song' && song && <p className="hint small">♫ {song.name}{song.cues && song.cues.length ? ' · the lights follow the song' : ''}.</p>}
+          {sound === 'file' && <p className="hint small">{file ? <>♫ {file.name} <button className="link-btn" onClick={() => fileRef.current && fileRef.current.click()}>Change</button></> : 'Pick a music or sound file (MP3, WAV, M4A).'}</p>}
+          <div className="field"><span>Length</span><div className="seg">
+            {lens.map((n) => <button key={n} className={secs === n ? 'on' : ''} onClick={() => setSecs(n)}>{n} s</button>)}
+            {sound === 'song' && songLen > 0 && !lens.includes(songLen) && <button className={secs === songLen ? 'on' : ''} onClick={() => setSecs(songLen)} title="As long as the song">Whole song {Math.floor(songLen / 60)}:{String(songLen % 60).padStart(2, '0')}</button>}
+          </div></div>
+          {looks > 0 && !(sound === 'song' && song && song.cues && song.cues.length) && <label className="check"><input type="checkbox" checked={playLooks} onChange={(e) => setPlayLooks(e.target.checked)} /> Play the {looks} looks one after another</label>}
+          <p className="hint small">Keep this window in front while it records ({secs} s).{sound !== 'none' ? ' You will hear the sound while it records.' : ''}</p>
+          <div className="row-actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ready} onClick={go}>Make video</button></div>
         </>}
         {vid.step === 'done' && <>
           {vid.err ? <p className="error">{vid.err}</p> : <p>Your video is ready: <b>{vid.name}</b> ({(vid.size / 1e6).toFixed(1)} MB).{vid.ext === 'webm' && ' This browser makes WebM; WhatsApp plays MP4 best, so record in Safari or convert it if WhatsApp refuses it.'}</p>}
