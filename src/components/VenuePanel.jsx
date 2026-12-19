@@ -10,8 +10,12 @@ import Range from './Range.jsx';
 
 const num = (v, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null; };
 
-export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect, tablesApi, traceApi }) {
+const SUBS = [['room', 'Room'], ['stage', 'Stage'], ['audience', 'Audience'], ['doors', 'Doors'], ['foh', 'FOH'], ['more', 'More']];
+const SUB_GROUPS = { room: ['building'], stage: ['stage'], audience: ['tables', 'people'], foh: ['foh', 'fnb', 'gear'], more: ['backstage', 'building', 'stage', 'foh', 'fnb', 'tables', 'people', 'gear'] };
+
+export default function VenuePanel({ project, change, seating, placing, setPlacing, onSelect, tablesApi, traceApi, onLook }) {
   const v = project.venue;
+  const [sub, setSub] = useState('room');
   const app = useSettings();
   const ft = app.stageUnits === 'ft';
   const setVenue = (patch) => change((p) => ({ ...p, venue: { ...p.venue, ...patch } }));
@@ -37,6 +41,10 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
 
   return (
     <div className="panel-body venue-panel">
+      <div className="seg venue-subs" role="tablist" aria-label="Venue parts">
+        {SUBS.map(([id, label]) => <button key={id} role="tab" aria-selected={sub === id} className={sub === id ? 'on' : ''} onClick={() => setSub(id)}>{label}</button>)}
+      </div>
+      {sub === 'room' && <>
       <div className="section-title">ROOM</div>
       <label className="field">Room shape
         <select value={v.shape} onChange={(e) => setVenue({ shape: e.target.value })}>
@@ -75,7 +83,9 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       </div>
 
       <TraceBox u={u} traceApi={traceApi} venue={v} />
+      </>}
 
+      {sub === 'stage' && <>
       <div className="section-title">STAGE</div>
       <div className="pair">
         <label className="field grow">Shape
@@ -116,10 +126,12 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
               </div>
             </div>
           )}
-          <p className="muted small">More stages, risers, runways and steps: Add item → Stage area. Steps can be dragged anywhere.</p>
+          <p className="muted small">Risers, runways, steps and podium: Add item below. Steps hold on to the stage edge.</p>
         </>
       )}
+      </>}
 
+      {sub === 'audience' && <>
       <div className="section-title">SEATING</div>
       <label className="field">Layout
         <select value={v.seating} disabled={!!tablesApi?.manual} onChange={(e) => setVenue({ seating: e.target.value })}>
@@ -144,25 +156,42 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
         </details>
       )}
       {tablesApi && v.seating !== 'none' && <TablesBox tablesApi={tablesApi} seating={seating} />}
+      </>}
 
-      <div className="section-title">ITEMS</div>
+      {sub === 'doors' && <>
+        <div className="section-title">DOORS</div>
+        {project.items.filter((i) => i.type === 'door').length === 0 && <p className="muted small">No doors yet. Add one, then tap the plan on a wall.</p>}
+        {project.items.filter((i) => i.type === 'door').map((d, k) => (
+          <div key={d.id} className="door-row">
+            <b>{d.name || `Door ${k + 1}`}</b>
+            <button className="btn small" onClick={() => (onLook ? onLook(d.id) : onSelect(d.id))} title="Fly the 3D camera to this door">Look</button>
+            <button className={'btn small' + (d.open ? ' primary' : '')} onClick={() => change((p) => ({ ...p, items: p.items.map((i) => (i.id === d.id ? { ...i, open: !i.open } : i)) }))}>{d.open ? 'Close' : 'Open'}</button>
+          </div>
+        ))}
+        <button className={'btn' + (placing === 'door' ? ' primary' : '')} onClick={() => setPlacing(placing === 'door' ? null : 'door')}>+ Add door</button>
+        {project.items.some((i) => i.type === 'door') && <button className="btn small" onClick={() => { const all = project.items.filter((i) => i.type === 'door').every((i) => i.open); change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'door' ? { ...i, open: !all } : i)) })); }}>Open / close all</button>}
+      </>}
+
+      {sub !== 'doors' && <>
+      <div className="section-title">{sub === 'more' ? 'ALL ITEMS' : 'ITEMS'}</div>
       <label className="field">Add item
         <select value={placing || ''} onChange={(e) => setPlacing(e.target.value || null)}>
           <option value="">Choose item…</option>
-          {ITEM_GROUPS.map(([g, gl]) => <optgroup key={g} label={gl}>{ITEM_TYPES.filter((t) => t.group === g && (!t.dept || t.id === 'scaffold')).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
+          {ITEM_GROUPS.filter(([g]) => SUB_GROUPS[sub].includes(g)).map(([g, gl]) => <optgroup key={g} label={gl}>{ITEM_TYPES.filter((t) => t.group === g && t.id !== 'door' && (!t.dept || t.id === 'scaffold')).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}
         </select>
         {placing ? <span className="hint">Tap the plan to place a {itemType(placing).label.toLowerCase()}. <button className="linkbtn" onClick={() => setPlacing(null)}>Done</button></span> : <span className="muted">Then tap the plan to place it. Click it to set W × D × H.</span>}
       </label>
 
       {project.items.length > 0 && (
         <div className="chips">
-          {Object.entries(counts).map(([type, n]) => (
+          {Object.entries(counts).filter(([type]) => SUB_GROUPS[sub].includes(itemType(type).group) && type !== 'door').map(([type, n]) => (
             <button key={type} className="chip" onClick={() => onSelect(project.items.find((i) => i.type === type).id)}>
               {itemType(type).label}{n > 1 ? ` ×${n}` : ''}
             </button>
           ))}
         </div>
       )}
+      </>}
     </div>
   );
 }

@@ -16,9 +16,11 @@ import { SymbolShape } from './FixtureIcon.jsx';
 import { SpeakerShape, KindShape } from './SoundIcon.jsx';
 import { conePath } from '../model/sound.js';
 import { wallSpec, tvWidth } from '../model/led.js';
+import { smartSnap } from '../model/guides.js';
 import { beamOf, beamEnd, moveAim, emptyShow, beamShapes, hangHeight, isLit, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 
 const snap = (n) => Math.round(n * 10) / 10;
+const GUIDE_KINDS = new Set(['item', 'sitem', 'wall', 'screen', 'table', 'uitem']);
 const FX = 0.6; // fixture symbol size in metres (same for all)
 
 function PlotCanvas(props) {
@@ -32,6 +34,7 @@ function PlotCanvas(props) {
   const groupOf = (t) => { const g = plotGroups.find((gr) => gr.members.some((m) => m.kind === t.kind && m.id === t.id)); return g ? g.members : null; };
   const longPress = useRef(null);
   const [box, setBox] = useState(null);
+  const [guides, setGuides] = useState([]);
   const keys = useRef({ shift: false, ctrl: false });
   const lastTap = useRef({ id: null, t: 0 });
   const wrap = useRef(null);
@@ -140,6 +143,33 @@ function PlotCanvas(props) {
     if (t.kind === 'stage') { const s0 = stageRect(v); return t.id === 'runway' ? rotPt(runwayX(v), s0.front, s0.cx, s0.cy, s0.rot) : { x: s0.x, y: s0.y }; }
     return lx.placed[t.id];
   }
+
+  // ---------- smart guides: sizes of things on the plan (centre + half width / depth) ----------
+  function boxOfTarget(t) {
+    const o = posOf(t);
+    if (!o) return null;
+    if (t.kind === 'item') { const b = itemBox(o); return { x: o.x, y: o.y, hw: b.w / 2, hh: b.h / 2 }; }
+    if (t.kind === 'wall') { const sp = wallSpec(o, ledLib); return { x: o.x, y: o.y, hw: (sp.widthM || 1) / 2, hh: 0.15 }; }
+    if (t.kind === 'screen') return { x: o.x, y: o.y, hw: tvWidth(o.size) / 2, hh: 0.2 };
+    if (t.kind === 'table') { const sz = o.size ?? (seating && seating.size) ?? 1.8; return { x: o.x, y: o.y, hw: sz / 2, hh: (o.depth ?? (seating && seating.depth) ?? sz) / 2 }; }
+    if (t.kind === 'sitem' || t.kind === 'uitem' || t.kind === 'fixture') return { x: o.x, y: o.y, hw: 0.3, hh: 0.3 };
+    return null;
+  }
+  function guideBoxes(skip) {
+    const out = [];
+    const add = (t, extra) => { if (t.kind === skip.kind && t.id === skip.id) return; const b = boxOfTarget(t); if (b) out.push({ ...b, ...extra }); };
+    const same = (k) => ({ mirror: skip.kind === k });
+    project.items.forEach((i) => { const T = itemType(i.type); if (T.shape === 'room' || T.shape === 'text') return; add({ kind: 'item', id: i.id }, { mirror: skip.kind === 'item' && (project.items.find((z) => z.id === skip.id) || {}).type === i.type }); });
+    snd.items.forEach((i) => add({ kind: 'sitem', id: i.id }, same('sitem')));
+    led.walls.forEach((w) => add({ kind: 'wall', id: w.id }, same('wall')));
+    led.screens.forEach((w) => add({ kind: 'screen', id: w.id }, same('screen')));
+    (project.util.items || []).forEach((u) => add({ kind: 'uitem', id: u.id }, same('uitem')));
+    if (seating && seating.manual) seating.units.forEach((u) => add({ kind: 'table', id: u.id }, same('table')));
+    const st = stageRect(v);
+    if (st && !st.rot) out.push({ x: st.cx, y: st.cy, hw: st.w / 2, hh: st.h / 2 });
+    return out;
+  }
+  function centreLine() { const st = stageRect(v); return st ? st.cx : v.width / 2; }
 
   function down(e, target) {
     e.stopPropagation();
@@ -287,7 +317,15 @@ function PlotCanvas(props) {
       setView({ ...a.view, x: a.view.x - (e.clientX - a.sx) * k, y: a.view.y - (e.clientY - a.sy) * k });
     } else if (a.type === 'drag') {
       a.moved = true;
-      onMove(a.target, snap(p.x + a.dx), snap(p.y + a.dy));
+      let nx = snap(p.x + a.dx), ny = snap(p.y + a.dy);
+      const me = GUIDE_KINDS.has(a.target.kind) && !e.altKey ? boxOfTarget(a.target) : null;
+      if (me) { // smart guides: line up with other things (hold Alt to place freely)
+        const r = svg.current.getBoundingClientRect();
+        const res = smartSnap({ ...me, x: p.x + a.dx, y: p.y + a.dy }, guideBoxes(a.target), { centreX: centreLine(), tol: (10 / r.width) * view.w });
+        if (res.guides.length) { nx = res.guides.some((g) => g.dir === 'v' || (g.dir === 'gap' && g.axis === 'x') || g.kind === 'mirror') ? res.x : nx; ny = res.guides.some((g) => g.dir === 'h' || (g.dir === 'gap' && g.axis === 'y')) ? res.y : ny; }
+        setGuides(res.guides);
+      }
+      onMove(a.target, nx, ny);
     }
   }
   function up(e) {
@@ -295,6 +333,7 @@ function PlotCanvas(props) {
     if (longPress.current) { clearTimeout(longPress.current.t); longPress.current = null; }
     const a = action.current;
     if (a && a.type === 'drag' && a.moved) onCommit(a.target);
+    if (guides.length) setGuides([]);
     if (a && a.type === 'group' && a.moved && onGroupEnd) onGroupEnd();
     if (a && a.type === 'box' && box) finishBox(box);
     if (a && a.type === 'box') setBox(null);
@@ -588,6 +627,11 @@ function PlotCanvas(props) {
             </g>
           );
         })}
+        {guides.map((g, i) => g.dir === 'gap'
+          ? <g key={i} stroke="#E5348A" strokeWidth={lineW * 1.6} pointerEvents="none">{g.axis === 'x'
+            ? <><path d={`M${g.a} ${g.at}H${g.b}M${g.c} ${g.at}H${g.d}`} /><path d={`M${g.a} ${g.at - view.w / 160}v${view.w / 80}M${g.b} ${g.at - view.w / 160}v${view.w / 80}M${g.c} ${g.at - view.w / 160}v${view.w / 80}M${g.d} ${g.at - view.w / 160}v${view.w / 80}`} /></>
+            : <><path d={`M${g.at} ${g.a}V${g.b}M${g.at} ${g.c}V${g.d}`} /><path d={`M${g.at - view.w / 160} ${g.a}h${view.w / 80}M${g.at - view.w / 160} ${g.b}h${view.w / 80}M${g.at - view.w / 160} ${g.c}h${view.w / 80}M${g.at - view.w / 160} ${g.d}h${view.w / 80}`} /></>}</g>
+          : <path key={i} d={g.dir === 'v' ? `M${g.at} ${g.from}V${g.to}` : `M${g.from} ${g.at}H${g.to}`} stroke="#E5348A" strokeWidth={lineW * 1.4} strokeDasharray={g.kind === 'align' ? undefined : `${view.w / 120} ${view.w / 200}`} pointerEvents="none" />)}
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
         {/* Utilities: cable runs, power, rigging, crew, safety (hidden in LX / SX / LED) */}
         {props.showUtil && (

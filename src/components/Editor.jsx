@@ -27,6 +27,8 @@ import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
 import CommandBar from './CommandBar.jsx';
 import LooksBar from './LooksBar.jsx';
+import TipLayer from './TipLayer.jsx';
+import { parseCommand } from '../model/commands.js';
 import View3D from './View3D.jsx';
 import View3DPanel from './View3DPanel.jsx';
 import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
@@ -57,6 +59,13 @@ const r1 = (n) => Math.round(n * 10) / 10;
 // older tablets (like an iPad Mini 4) get solid panels instead of live blur, so the 3D stays smooth
 const LOW_END = typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 4) <= 2;
 const darkText = (hex) => { const n = parseInt(String(hex).slice(1), 16); if (Number.isNaN(n)) return hex; const f = 0.62; const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f)); return `rgb(${c.join(',')})`; };
+
+const DEPT_TIPS = {
+  lx: 'Lighting: trusses, lights, DMX patch, SHOW LIGHT and looks (2)',
+  sound: 'Sound: speakers, mics, mixers, delays and coverage (3)',
+  led: 'LED walls, TVs, cameras and the vision desk (4)',
+  util: 'Utilities: cable runs, power, rigging points, crew (5)',
+};
 
 export default function Editor({ initial, onClose }) {
   const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
@@ -878,6 +887,11 @@ export default function Editor({ initial, onClose }) {
 
   // placing items and drawing cables happen on the flat plan, so Lab switches to Plan for them
   useEffect(() => { if ((placing || cableDraft || traceDraft) && view === '3d') show3d(false); }, [placing, cableDraft, traceDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Doors: picking one in 3D flies the camera to it; open / close from the floating button or the right panel.
+  const selDoor = sel && sel.kind === 'item' ? project.items.find((i) => i.id === sel.id && i.type === 'door') : null;
+  useEffect(() => { if (selDoor && view === '3d') setCmd3d({ type: 'focusOn', t: { kind: 'item', id: selDoor.id }, n: Date.now() }); }, [selDoor && selDoor.id, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleDoor = (id) => change((p) => ({ ...p, items: p.items.map((i) => (i.id === id ? { ...i, open: !i.open } : i)) }));
+  const lookAtItem = (id) => { setSel({ kind: 'item', id }); if (view !== '3d') show3d(true); setTimeout(() => setCmd3d({ type: 'focusOn', t: { kind: 'item', id }, n: Date.now() }), view === '3d' ? 0 : 600); };
   // Each tab moves only its own things; Overview is look-only.
   const canEdit = (t) => {
     if (!t || presenting) return false;
@@ -899,6 +913,30 @@ export default function Editor({ initial, onClose }) {
     if (!show.on && fixtures.length) slApi.toggle();
     if (dept !== 'lx' && dept !== 'all') switchDept('all');
   }
+  // plain-words commands ("add 6 beams on front truss"); missing parts are guessed and shown
+  function addLights(lib, n, trussId) {
+    const maxFid = lx.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
+    const g = { id: newId('g'), lib: lib.id, mode: 0, qty: n, prefix: defaultPrefix(lib.type), fid: lx.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101, u: 1, pos: '' };
+    setLx((l) => {
+      const t = l.trusses.find((x) => x.id === trussId);
+      const st = stageRect(project.venue);
+      let spots;
+      if (t) spots = isLinear(t) ? Array.from({ length: n }, (_, i) => along(t, (t.len * (i + 0.5)) / n)) : spreadOn(t, n);
+      else { const x0 = st ? st.x + 0.6 : 1, w = st ? st.w - 1.2 : project.venue.width - 2, y = st ? st.front + 0.6 : 2; spots = Array.from({ length: n }, (_, i) => ({ x: r1(x0 + (n === 1 ? w / 2 : (w * i) / (n - 1))), y: r1(y) })); }
+      const placed = { ...l.placed };
+      spots.forEach((p, i) => { placed[`${g.id}:${i}`] = { x: r1(p.x), y: r1(p.y), rot: 0, pos: t ? t.name : 'Floor' }; });
+      return { ...l, groups: [...l.groups, g], placed };
+    });
+    updateLibrary((libs) => libs.map((x) => (x.id === lib.id ? { ...x, lastUsed: Date.now() } : x)));
+  }
+  const parseTyped = (q) => {
+    const r = parseCommand(q, { trusses: lx.trusses, library });
+    if (!r) return null;
+    const run = r.kind === 'house'
+      ? () => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), house: r.level } }))
+      : () => { if (dept !== 'lx' || venueOpen) switchDept('lx'); addLights(r.lib, r.n, r.truss ? r.truss.id : null); };
+    return { id: 'typed', label: '✨ ' + r.label, group: r.guessed && r.guessed.length ? 'Guessed: ' + r.guessed.join(', ') : 'Do it', disabled: r.kind === 'lights' && !r.lib, run };
+  };
   const inDept = (id, fn) => () => { if (id === 'venue') openVenue(); else if (dept !== id || venueOpen) switchDept(id); fn && fn(); };
   const commands = [
     { id: 'go-venue', label: 'Venue: room, stage and seating', group: 'Go to', keywords: 'room stage seating', run: openVenue },
@@ -947,12 +985,12 @@ export default function Editor({ initial, onClose }) {
           <button className="btn ghost" onClick={onClose} aria-label="Back to projects">←</button>
           <div className="title">{project.info.event}<span className="muted">{project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
         </div>
-        <CommandBar ref={cmdRef} actions={commands} />
+        <CommandBar ref={cmdRef} actions={commands} parse={parseTyped} onSheet={() => setAppDialog('commands')} />
         <button className={'lab-overview glass' + (!venueOpen && dept === 'all' ? ' on' : '')} aria-pressed={!venueOpen && dept === 'all'} onClick={() => switchDept('all')} title="See everything together. View only: nothing moves here (1)">Overview</button>
         <div className="seg dept-seg glass" role="tablist" aria-label="Department">
           <button role="tab" aria-selected={venueOpen} className={venueOpen ? 'on' : ''} onClick={openVenue} title="Room, stage, seating and building items (V)">Venue</button>
           {DEPARTMENTS.filter((x) => x.id !== 'all').map((x) => (
-            <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)}>
+            <button key={x.id} role="tab" aria-selected={!venueOpen && dept === x.id} className={!venueOpen && dept === x.id ? 'on' : ''} onClick={() => switchDept(x.id)} title={DEPT_TIPS[x.id]}>
               {x.id !== 'all' && <i style={{ background: x.color }} />}{x.label}
             </button>
           ))}
@@ -978,6 +1016,7 @@ export default function Editor({ initial, onClose }) {
           ? <><button className="btn small primary" onClick={stopMusicShow}>■ Stop music show</button><span className="mono small">{mmss(musicShow.t)} / {mmss(musicShow.len)}</span><span className="muted small">{musicShow.label}</span></>
           : <button className="btn small" title={project.sound.music ? 'Play the song with SHOW LIGHT' : 'Add a song first: SX → ♫ Music'} onClick={() => (project.sound.music ? startMusicShow() : setDialog('music'))}>♫ Music show</button>)}
         {dept === 'all' && !venueOpen && fixtures.length > 0 && <button className={'btn small showlight-btn' + (show.on ? ' on' : '')} aria-pressed={show.on} onClick={slApi.toggle} title="Turn the show lights on or off">{show.on ? '● SHOW LIGHT on' : '○ SHOW LIGHT'}</button>}
+        {show.on && !venueOpen && (dept === 'lx' || dept === 'all') && <span className="seg mini house-seg" role="group" aria-label="House lights" title="House lights: the room's ceiling downlights (seen with SHOW LIGHT on)"><b>House</b>{[100, 70, 50, 30, 0].map((v) => { const cur = (project.view3d && project.view3d.house) ?? 100; return <button key={v} className={cur === v ? 'on' : ''} aria-pressed={cur === v} onClick={() => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), house: v } }))}>{v ? v + '%' : 'Off'}</button>; })}</span>}
         {dept === 'all' && !venueOpen && <button className="btn small" onClick={enterPresent} title="Full screen for the client (P)">▶ Present</button>}
         {dept === 'all' && !venueOpen && <button className="btn small" onClick={() => { setPlacing(null); setDialog('export'); }} title="PDF / PNG for the crew and client">Export</button>}
         {dept === 'all' && !musicShow.on && <span className="muted">{venueOpen ? 'Room, stage, seating and building items.' : 'View only: nothing moves here. Pick Venue, LX, SX, LED/Vid or Utilities to change things.'}</span>}
@@ -987,7 +1026,7 @@ export default function Editor({ initial, onClose }) {
               <option value="">+ Truss ▾</option>
               {TRUSS_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
-            <button className="btn small" onClick={() => setDialog('presets')}>Light presets</button>
+            <button className="btn small" onClick={() => setDialog('presets')} title="Ready-made rigs: flown truss, towers or floor only, with designed looks">Light presets</button>
             <button className={'btn small' + (placing?.id === 'ltdesk' ? ' primary' : '')} onClick={() => { setSel(null); setPlacing(placing?.id === 'ltdesk' ? null : { type: 'item', id: 'ltdesk' }); }}>+ Lighting desk</button>
             <button className="btn small" disabled={!lx.groups.length} title="Save this rig (trusses, lights, focus and colours) to use again" onClick={() => setDialog('savepreset')}>Save as preset</button>
             <span className="sep" />
@@ -997,8 +1036,8 @@ export default function Editor({ initial, onClose }) {
               <button className={lx.view === 'photo' ? 'on' : ''} onClick={() => setLx((l) => ({ ...l, view: 'photo' }))}>Photo</button>
             </div>
             <span className="sep" />
-            <button className="btn small" onClick={() => setDialog('library')}>Fixture library</button>
-            <button className="btn small primary" onClick={() => setDialog('patch')}>DMX patch</button>
+            <button className="btn small" onClick={() => setDialog('library')} title="Your lights: models, modes, channels, weight and power">Fixture library</button>
+            <button className="btn small primary" onClick={() => setDialog('patch')} title="Universe and address of every light, in one list">DMX patch</button>
             <span className="sep" />
             {tooHigh.length > 0 && <span className="warn-chip" title={tooHigh.map((t) => `${t.name}: trim ${t.trim ?? 6} m`).join('\n')}>⚠ {tooHigh.length} truss{tooHigh.length > 1 ? 'es' : ''} above the lowest point ({lowPoint} m)</span>}
             {clashes.length > 0 && <span className="warn-chip" title={clashes.map((c) => `${c.name}: ${c.what}`).join('\n')}>⚠ {clashes.length === 1 ? `${clashes[0].name} ${clashes[0].what}` : `${clashes.length} trusses hit the building`}</span>}
@@ -1062,7 +1101,7 @@ export default function Editor({ initial, onClose }) {
           {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
           {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} />}
-          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} />}
+          {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} onLook={lookAtItem} />}
           {view === '3d' && venueOpen && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
           {!venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} />}
           {!venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
@@ -1078,6 +1117,7 @@ export default function Editor({ initial, onClose }) {
               showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
+          {selDoor && view === '3d' && <div className="lab-door glass"><span>🚪 {selDoor.name || 'Door'}</span><button className="btn small primary" onClick={() => toggleDoor(selDoor.id)}>{selDoor.open ? 'Close door' : 'Open door'}</button></div>}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
@@ -1128,6 +1168,7 @@ export default function Editor({ initial, onClose }) {
         </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
+      <TipLayer />
       {looksOn && <LooksBar looks={show.looks} current={show.current} onRecall={slApi.recallLook} lookPlay={lookPlay} setLookPlay={setLookPlay} presenting={presenting} />}
       <footer className="status glass">
         <span>X {cursor ? cursor.x.toFixed(2) : '—'} m</span>

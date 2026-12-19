@@ -145,6 +145,42 @@ function floorTexture(kind, color) {
   return t;
 }
 
+// House lights: a grid of ceiling downlights. Level 100 / 70 / 50 / 30 / 0 (s.house).
+// The warm pools on the floor only show in SHOW LIGHT (the dark room); View3D turns them on / off.
+let poolTex = null;
+function poolTexture() {
+  if (poolTex) return poolTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,214,160,0.9)'); gr.addColorStop(0.45, 'rgba(255,200,140,0.35)'); gr.addColorStop(1, 'rgba(255,190,120,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  poolTex = new THREE.CanvasTexture(c); poolTex.colorSpace = THREE.SRGBColorSpace;
+  return poolTex;
+}
+export const houseLevel = (s) => (s.house === undefined || s.house === null ? 100 : Number(s.house));
+function addHouseLights(g, poly, s) {
+  const lvl = houseLevel(s) / 100;
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  const inside = (x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const sp = 3.5, pts = [];
+  for (let x = Math.min(...xs) + sp / 2; x < Math.max(...xs); x += sp) for (let y = Math.min(...ys) + sp / 2; y < Math.max(...ys); y += sp) if (inside(x, y)) pts.push([x, y]);
+  if (!pts.length) return;
+  const m4 = new THREE.Matrix4();
+  const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFE6C4').multiplyScalar(0.25 + 0.75 * lvl) }), pts.length);
+  pts.forEach(([x, y], i) => { m4.makeTranslation(x, s.wallH - 0.015, y); disc.setMatrixAt(i, m4); });
+  disc.material.userData.own = true; disc.geometry.userData.own = true;
+  g.add(disc);
+  if (lvl > 0) {
+    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0.55 * lvl, depthWrite: false, blending: THREE.AdditiveBlending }), pts.length);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), one = new THREE.Vector3(1, 1, 1);
+    pts.forEach(([x, y], i) => { m4.compose(new THREE.Vector3(x, 0.03, y), q, one); pool.setMatrixAt(i, m4); });
+    pool.material.userData.own = true;
+    pool.userData.housePools = true; pool.visible = false;
+    pool.renderOrder = 2;
+    g.add(pool);
+  }
+}
+
 // ---------- Room, stage, building items ----------
 export function buildRoom(g, project, s) {
   disposeGroup(g);
@@ -178,6 +214,7 @@ export function buildRoom(g, project, s) {
     ceil.rotation.x = Math.PI / 2; ceil.position.y = s.wallH; // faces down: seen from inside, invisible from above
     g.add(ceil);
   }
+  addHouseLights(g, poly, s);
   // main stage (rectangle, T with runway, or round) with black skirt, drape behind
   const st = stageRect(v);
   // the whole stage turns around its centre (any angle), so it is built in one group placed at the centre
@@ -843,6 +880,30 @@ export function buildUtil(g, project, s) {
 
 // ---------- LED walls and screens ----------
 let contentTex = null, contentSrc = null;
+// Average colour of what the LED walls show (for their glow on the room).
+const avgCache = new Map();
+function ledColour(led, tp, w) {
+  if (tp || w.pattern) return '#C8D0E0';
+  if (led.video) return '#6E86C8';
+  const src = led.content;
+  if (!src) return '#2A3A70';
+  if (avgCache.has(src)) return avgCache.get(src);
+  avgCache.set(src, '#8090B0');
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 8; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data; let r = 0, gg = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+      const n = d.length / 4, col = new THREE.Color(r / n / 255, gg / n / 255, b / n / 255);
+      const hsl = {}; col.getHSL(hsl); col.setHSL(hsl.h, Math.min(1, hsl.s * 1.3), Math.max(0.45, hsl.l)); // keep it bright enough to light the room
+      avgCache.set(src, '#' + col.getHexString());
+      window.dispatchEvent(new Event('oneplot:ledcolour'));
+    } catch { /* ignore */ }
+  };
+  img.src = src;
+  return avgCache.get(src);
+}
 function content(led) {
   if (!led.content) return null;
   if (contentSrc !== led.content) { contentSrc = led.content; contentTex = new THREE.TextureLoader().load(led.content, () => window.dispatchEvent(new Event('oneplot:redraw'))); contentTex.colorSpace = THREE.SRGBColorSpace; }
@@ -920,6 +981,15 @@ export function buildLed(g, project, ledLib, s, video = null) {
         const sl = cyl(0.01, 0.01, Math.max(0.05, roof - motor.position.y - 0.15), '#9AA1AB', 4); sl.position.set(x, (motor.position.y + 0.15 + roof) / 2, -0.05); o.add(sl);
       });
     }
+    // glow / spill on the stage and audience, in the colour of the content (only in SHOW LIGHT)
+    const bright = (w.bright ?? 80) / 100;
+    if (screenMat.isMeshBasicMaterial) screenMat.color.setScalar(0.25 + 0.75 * bright); else screenMat.emissiveIntensity = 0.5 * bright;
+    const glow = new THREE.SpotLight(ledColour(project.led, tp, w), 0, 40, 1.15, 0.9, 1.4);
+    glow.userData.ledGlow = { power: (6 + W * H * 1.6) * bright };
+    glow.position.set(0, H / 2, 0.4); glow.target.position.set(0, -bottom + 0.2, 9);
+    glow.castShadow = true; glow.shadow.mapSize.set(1024, 1024); glow.shadow.bias = -0.0005; glow.shadow.camera.near = 0.3; glow.shadow.camera.far = 40;
+    glow.visible = false;
+    o.add(glow, glow.target);
     o.position.set(w.x, bottom, w.y); // origin at the bottom edge: Height / Scale handles sit on the wall
     o.rotation.y = -((w.rot || 0) * Math.PI) / 180;
     g.add(tag(o, 'wall', w.id));

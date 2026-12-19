@@ -94,6 +94,7 @@ function ItemProps({ project, change, id, onSelect, place }) {
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{t.label.toUpperCase()}</span></div>
       <label className="field">{t.shape === 'text' ? 'Text' : 'Name (optional)'}<input value={it.name || ''} placeholder={t.label} onChange={(e) => setItem({ name: e.target.value })} /></label>
+      {it.type === 'door' && <button className="btn primary" onClick={() => setItem({ open: !it.open })}>{it.open ? 'Close door' : 'Open door'}</button>}
       {(t.opts || []).map((o) => <label key={o.key} className="field">{o.label}<select value={String(itemOpt(it, o.key))} onChange={(e) => { const c = o.choices.find(([v]) => String(v) === e.target.value); setItem({ [o.key]: c ? c[0] : e.target.value }); }}>{o.choices.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>)}
       {t.heights && <label className="field">Height<select value={String(t.heights.find(([v]) => Math.abs(v - itemHeight(it)) < 0.01)?.[0] ?? '')} onChange={(e) => setItem({ height: Math.round(Number(e.target.value) * 1000) / 1000 })}>{!t.heights.some(([v]) => Math.abs(v - itemHeight(it)) < 0.01) && <option value="">{itemHeight(it)} m (custom)</option>}{t.heights.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}</select></label>}
       {t.tilt && <div className="field"><span>Tilt (tip it on its side)</span><div className="pair">{[0, 15, 45, 90].map((a) => <button key={a} className={'btn small' + ((Number(it.tilt) || 0) === a ? ' primary' : '')} onClick={() => setItem({ tilt: a })}>{a}°</button>)}</div></div>}
@@ -241,6 +242,7 @@ function WallProps({ project, id, ledLib, ledApi, onSelect, place }) {
         <label className="field">Curve (°)<NumInput min="0" max="180" step="5" value={w.curve || 0} onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 0 && n <= 180) set({ curve: n }); }} /></label>
         <label className="field">Mounting<select value={w.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="ground">Ground stack</option><option value="flown">Flown</option></select></label>
       </div>
+      <div className="field"><span>Brightness <b>{w.bright ?? 80}%</b> <span className="muted small">(also how much it lights the room in SHOW LIGHT)</span></span><input type="range" min="10" max="100" step="5" aria-label="LED brightness" value={w.bright ?? 80} onChange={(e) => set({ bright: Number(e.target.value) })} /></div>
       <label className="field">Frame<select value={w.frame || 'none'} onChange={(e) => set({ frame: e.target.value })}><option value="none">No frame</option><option value="ground">Ground stack frame (truss can sit on top)</option><option value="flying">Flying bar + chain hoists</option></select></label>
       {place}
       <div className="front-box"><WallFront wall={w} library={ledLib} showContent={project.led.showLed} content={project.led.content} video={project.led.video ? props.ledVideo : null} testPattern={!!project.led.testPattern} /></div>

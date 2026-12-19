@@ -1,9 +1,10 @@
+import { COMMAND_SHEET } from '../model/commands.js';
 // The OnePlot menu (click the logo): Settings, Keyboard shortcuts, About.
 import { useEffect, useRef, useState } from 'react';
 import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 
-export const APP_VERSION = '0.9.5 Lab 3';
+export const APP_VERSION = '0.9.5 Lab 4';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);
@@ -23,6 +24,7 @@ export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) 
       {menu && (
         <div className="app-menu-list" role="menu">
           <button role="menuitem" onClick={pick('settings')}>⚙ Settings</button>
+          <button role="menuitem" onClick={pick('commands')}>✨ Command sheet<span>Ctrl K</span></button>
           <button role="menuitem" onClick={pick('shortcuts')}>⌨ Keyboard shortcuts<span>?</span></button>
           <button role="menuitem" onClick={pick('about')}>ⓘ About OnePlot</button>
         </div>
@@ -30,6 +32,7 @@ export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) 
       {openDialog === 'settings' && <SettingsDialog onClose={() => setOpenDialog(null)} />}
       {openDialog === 'shortcuts' && <ShortcutsDialog onClose={() => setOpenDialog(null)} />}
       {openDialog === 'about' && <AboutDialog onClose={() => setOpenDialog(null)} />}
+      {openDialog === 'commands' && <CommandSheet onClose={() => setOpenDialog(null)} />}
     </div>
   );
 }
@@ -151,4 +154,21 @@ function AboutDialog({ onClose }) {
 
 export function OnePlotMark({ size = 22 }) {
   return <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2" y="2" width="18" height="18" /><path d="M2 13h18M8 2v11" /></svg>;
+}
+
+// The command sheet: what you can type in the command bar (Ctrl K), with examples.
+function CommandSheet({ onClose }) {
+  return (
+    <Shell title="Command sheet" onClose={onClose} wide>
+      <p className="muted">Press <kbd>Ctrl K</kbd> (or click the command bar at the top) and type in plain words. If you leave something out, OnePlot guesses and shows what it guessed before you press Enter.</p>
+      <div className="cmd-sheet">
+        {COMMAND_SHEET.map(([group, rows]) => (
+          <section key={group}>
+            <h4>{group}</h4>
+            <table><tbody>{rows.map(([ex, what]) => <tr key={ex}><td><code>{ex}</code></td><td>{what}</td></tr>)}</tbody></table>
+          </section>
+        ))}
+      </div>
+    </Shell>
+  );
 }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom } from '../three/build.js';
+import { buildRoom, buildSeating, buildLx, buildSound, buildLed, buildUtil, buildBeams, hideBeams, settings3d, floorAt, wallBottom, houseLevel } from '../three/build.js';
 import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
@@ -175,7 +175,8 @@ export default function View3D(props) {
   // SHOW LIGHT: beams follow the animation clock directly (no React re-render per frame)
   useEffect(() => {
     const c = ctx.current; if (!c) return undefined;
-    c.hemi.intensity = showLight ? 0.1 : 1.7; c.sun.intensity = showLight ? 0.02 : 1.1;
+    const hl = houseLevel(settings3d(project)) / 100; // house lights light the dark show room
+    c.hemi.intensity = showLight ? 0.08 + 1.1 * hl : 1.7; c.sun.intensity = showLight ? 0.02 + 0.35 * hl : 1.1;
     c.groups.labels.visible = !showLight; // names hidden for a clean show picture
     c.scene.background = new THREE.Color(showLight ? '#05070D' : '#151922');
     // a dark room for the show: no floor grid, room outlines dimmed so the light is what you see
@@ -196,6 +197,25 @@ export default function View3D(props) {
     draw(clock ? clock.t : null);
     return clock && showLight ? clock.sub(draw) : undefined;
   }, [showLight, lxKey, project.lx.show, roomKey, clock]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // SHOW LIGHT extras: house-light pools on the floor, LED walls glowing onto the room (with shadows on Best)
+  const [ledTick, setLedTick] = useState(0);
+  useEffect(() => { const f = () => setLedTick((n) => n + 1); window.addEventListener('oneplot:ledcolour', f); return () => window.removeEventListener('oneplot:ledcolour', f); }, []);
+  useEffect(() => { const c = ctx.current; if (c && ledTick) { buildLed(c.groups.led, project, ledLib, s, ledVideo); } }, [ledTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    const glows = [];
+    c.groups.room.traverse((o) => { if (o.userData.housePools) o.visible = !!showLight; });
+    c.groups.led.traverse((o) => { if (o.isSpotLight && o.userData.ledGlow) { o.visible = !!showLight; o.intensity = showLight ? o.userData.ledGlow.power : 0; glows.push(o); } });
+    const shadows = !!showLight && glows.length > 0 && glows.length <= 4 && c.quality === 'best';
+    c.renderer.shadowMap.enabled = shadows; c.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    glows.forEach((gl) => { gl.castShadow = shadows; });
+    if (shadows) {
+      [c.groups.seating, c.groups.room, c.groups.sound, c.groups.lx].forEach((grp) => grp.traverse((o) => { if (o.isMesh && !o.userData.housePools) { o.castShadow = true; o.receiveShadow = true; } }));
+      c.groups.led.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    }
+    c.dirty = true;
+  }, [showLight, roomKey, project.led, ledLib, seating, ledTick, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // selection boxes (they follow an item while you drag it)
   useEffect(() => {
@@ -455,6 +475,7 @@ export default function View3D(props) {
     if (cmd.type === 'walk') setWalkMode(!ctx.current?.walk);
     if (cmd.type === 'fit') { if (cmd.open && latest.current.showLight) preset('show', true); else fitView(!!cmd.instant); }
     if (cmd.type === 'tool') setTool(cmd.name);
+    if (cmd.type === 'focusOn' && cmd.t) focusOn(cmd.t);
     if (cmd.type === 'focus') { const c = ctx.current; const P = latest.current; if (c && c.focus) unfocus(); else if (P.sel) focusOn(P.sel); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmd]);

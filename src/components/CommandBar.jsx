@@ -15,7 +15,7 @@ function score(a, words) {
   return s;
 }
 
-const CommandBar = forwardRef(function CommandBar({ actions }, ref) {
+const CommandBar = forwardRef(function CommandBar({ actions, parse, onSheet }, ref) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -26,8 +26,10 @@ const CommandBar = forwardRef(function CommandBar({ actions }, ref) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const usable = actions.filter((a) => !a.hidden);
     if (!words.length) return usable.filter((a) => a.top).slice(0, 7);
-    return usable.map((a) => [a, score(a, words)]).filter(([, s]) => s >= 0).sort((x, y) => y[1] - x[1]).slice(0, 7).map(([a]) => a);
-  }, [q, actions]);
+    const typed = parse ? parse(q) : null; // "add 6 beams on front truss" → a ready action at the top
+    const found = usable.map((a) => [a, score(a, words)]).filter(([, s]) => s >= 0).sort((x, y) => y[1] - x[1]).map(([a]) => a);
+    return (typed ? [typed, ...found] : found).slice(0, 7);
+  }, [q, actions, parse]);
 
   const run = (a) => {
     if (!a || a.disabled) return;
@@ -64,7 +66,8 @@ const CommandBar = forwardRef(function CommandBar({ actions }, ref) {
           ))}
         </ul>
       )}
-      {open && q && !list.length && <div className="lab-cmd-none">No command for “{q}”. Try: presets, patch, export, LED.</div>}
+      {open && q && !list.length && <div className="lab-cmd-none">No command for “{q}”. Try: “add 6 beams on front truss”, “house 50”, presets, export.</div>}
+      {open && onSheet && <button className="lab-cmd-sheet" onMouseDown={(e) => { e.preventDefault(); setOpen(false); input.current?.blur(); onSheet(); }}>Command sheet: what you can type →</button>}
     </div>
   );
 });

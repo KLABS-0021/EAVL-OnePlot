@@ -229,6 +229,24 @@ function table(it, w, d, h, skirt) {
   }
   return o;
 }
+/** A door in its frame: double doors from 1.4 m wide. Open = leaves swung 100° into the room (+z). */
+function door(it, H, open) {
+  const o = new THREE.Group(), W = Math.max(0.7, it.w);
+  const frameM = pm('#3B2A1E', { r: 0.5 }), leafM = pm('#6B4F3A', { r: 0.45 }), brass = pm('#C9A55B', { r: 0.3, m: 0.35 });
+  o.add(at(B(0.08, H + 0.08, 0.16, frameM), -W / 2 - 0.04, (H + 0.08) / 2, 0));
+  o.add(at(B(0.08, H + 0.08, 0.16, frameM), W / 2 + 0.04, (H + 0.08) / 2, 0));
+  o.add(at(B(W + 0.16, 0.08, 0.16, frameM), 0, H + 0.04, 0));
+  const leaves = W >= 1.4 ? [[-W / 2, 1, W / 2], [W / 2, -1, W / 2]] : [[-W / 2, 1, W]];
+  leaves.forEach(([hx, sd, lw]) => {
+    const hinge = new THREE.Group(); hinge.position.set(hx, 0, 0);
+    hinge.rotation.y = open ? -sd * (100 * Math.PI) / 180 : 0;
+    const leaf = B(lw - 0.01, H - 0.01, 0.045, leafM); leaf.position.set((sd * lw) / 2, H / 2, 0); hinge.add(leaf);
+    [0.35, 0.65].forEach((f) => hinge.add(at(B(lw * 0.7, H * 0.22, 0.05, pm('#5A4030', { r: 0.5 })), (sd * lw) / 2, H * f + 0.2, 0))); // panels
+    hinge.add(at(B(0.025, 0.3, 0.07, brass), sd * (lw - 0.08), 1.05, 0)); // push bar / handle
+    o.add(hinge);
+  });
+  return o;
+}
 function lectern(finish) {
   const o = new THREE.Group();
   const body = { wood: pm('#4A3424', { r: 0.45 }), white: pm('#EDEBE6', { r: 0.4 }), black: pm('#1A1B1F', { r: 0.35 }), acrylic: pm('#CFE3F0', { r: 0.05, op: 0.35 }) }[finish] || pm('#4A3424', { r: 0.45 });
@@ -417,6 +435,7 @@ function fohTable(it, drape) {
 export function propModel(it, T, ctx, opt) {
   const v = (k) => opt(it, k);
   switch (it.type) {
+    case 'door': return door(it, ctx.hgt || 2.2, !!it.open);
     case 'rostrum': return lectern(v('finish'));
     case 'ibm': case 'oblong': return table(it, it.w, it.h, ctx.hgt || 0.76, v('skirt'));
     case 'fohtable': return fohTable(it, v('drape'));
