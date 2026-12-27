@@ -786,3 +786,4 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .lab .v3-quality .v3-menu .seg button.on, .lab .v3-menu .seg button.on { background: #F3F4F6; color: #0B0E14; }
 .link-btn { border: 0; background: none; padding: 0 2px; color: var(--accent, #2E90FA); text-decoration: underline; cursor: pointer; font: inherit; }
 .lab .vid-sound { flex-wrap: wrap; }
+.lab-placing.lab-smart { top: 234px; }

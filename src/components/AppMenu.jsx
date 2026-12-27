@@ -5,7 +5,7 @@ import { useSettings, setSettings } from '../store/settings.js';
 import { ACTIONS, FIXED, currentKeys, comboOf, conflictFor, setActionKeys, resetActionKeys, resetAllKeys, isChanged, actionLabel, defaultKeys } from '../store/shortcuts.js';
 import Backdrop from './Backdrop.jsx';
 
-export const APP_VERSION = '0.9.5 Lab 7';
+export const APP_VERSION = '0.9.5 Lab 8';
 
 export function AppMenu({ open: openDialog, setOpen: setOpenDialog, children }) {
   const [menu, setMenu] = useState(false);
@@ -73,6 +73,7 @@ function SettingsDialog({ onClose }) {
         <div className="set-row"><span>Grid</span><Seg label="Grid" value={s.grid.show} options={[[true, 'Show'], [false, 'Hide']]} onChange={(show) => setSettings({ grid: { show } })} /></div>
         <div className="set-row"><span>Grid size</span><Seg label="Grid size" value={s.grid.size} options={[[0.25, '0.25 m'], [0.5, '0.5 m'], [1, '1 m'], [2, '2 m']]} onChange={(size) => setSettings({ grid: { size } })} /></div>
         <div className="set-row"><span>Snap to grid<small>Items land on the grid when you move them</small></span><Seg label="Snap to grid" value={s.grid.snap} options={[[true, 'On'], [false, 'Off']]} onChange={(snap) => setSettings({ grid: { snap } })} /></div>
+        <div className="set-row"><span>Smart items<small>Things go where they belong and face the right way on their own</small></span><Seg label="Smart items" value={s.smart !== false} options={[[true, 'On'], [false, 'Off']]} onChange={(smart) => setSettings({ smart })} /></div>
         <div className="set-row"><span>Size lines<small>Width, depth and height on stages and LED walls</small></span><Seg label="Size lines" value={s.dims} options={[[true, 'Show'], [false, 'Hide']]} onChange={(dims) => setSettings({ dims })} /></div>
         <div className="set-row"><span>3D quality</span><Seg label="3D quality" value={s.quality3d} options={[[null, 'Auto'], ['smooth', 'Smooth'], ['best', 'Best']]} onChange={(quality3d) => setSettings({ quality3d })} /></div>
       </div>

@@ -19,7 +19,12 @@ export const COMPANY_LED = [
   { id: 'eavl-p29-1000x500', brand: 'Echelon AVL', model: 'P2.9 1000×500', type: 'LED panel', desc: 'Company stock', weight: '', power: '', size: '1000 × 500 mm', photo: null, panelW: 1000, panelH: 500, pitch: 2.976 },
   { id: 'eavl-p29-500x500', brand: 'Echelon AVL', model: 'P2.9 500×500', type: 'LED panel', desc: 'Company stock', weight: '', power: '', size: '500 × 500 mm', photo: null, panelW: 500, panelH: 500, pitch: 2.976 },
 ];
-const SEEDS = { 'oneplot:led-library': COMPANY_LED, 'oneplot:lx-library': COMPANY_LX };
+// One of each kind of speaker, so sound can be planned before the real models are typed in (typical coverage figures).
+export const GENERIC_SND = [
+  ['Line array', 100, 10, 138, 35], ['Subwoofer', 360, 360, 135, 25], ['Point source top', 90, 50, 132, 20], ['Front fill', 100, 60, 124, 8],
+  ['Delay', 90, 50, 130, 15], ['Wedge monitor', 60, 60, 128, 4], ['Side fill', 90, 50, 132, 10], ['Drum fill', 90, 50, 132, 4],
+].map(([type, coverageH, coverageV, maxSpl, throwM]) => ({ id: 'gen-' + type.toLowerCase().replace(/ /g, '-'), brand: 'Generic', model: type, type, desc: 'Typical figures. Edit it, or add your own model.', weight: '', power: '', size: '', photo: null, coverageH, coverageV, maxSpl, throw: throwM }));
+const SEEDS = { 'oneplot:snd-library': GENERIC_SND, 'oneplot:led-library': COMPANY_LED, 'oneplot:lx-library': COMPANY_LX };
 
 // Adds company items to a library once each. If you delete one, it stays deleted.
 // New company items added in a later version are still added.

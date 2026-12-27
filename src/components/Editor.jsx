@@ -21,7 +21,8 @@ import SavePresetDialog from './SavePresetDialog.jsx';
 import { seatingFor, tablesFromAuto, newTable } from '../model/seating.js';
 import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTruss, CAN_DUPLICATE } from '../model/transform.js';
 import { tvMountFor } from '../model/led.js';
-import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept, snapToTable } from '../model/items.js';
+import { smartLight, smartSpeaker, smartSound, smartWall, smartTv, smartItem, smartUtil, stageZone } from '../model/smart.js';
+import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept, snapToTable, inItem } from '../model/items.js';
 import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
@@ -78,7 +79,7 @@ const DEPT_TIPS = {
 export default function Editor({ initial, onClose }) {
   const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
   const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
-  if (typeof window !== 'undefined') window.__oneplot = { project, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
+  if (typeof window !== 'undefined') window.__oneplot = { project, drop: (P, x, y) => dropPlacing(P, x, y), move: (t, x, y) => onMove(t, x, y), commit: (t) => onCommit(t), pick: (list) => { setSelOne(null); setMulti(list); }, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
   const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
   const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
   const [cableDraft, setCableDraft] = useState(null);
@@ -497,6 +498,39 @@ export default function Editor({ initial, onClose }) {
   useEffect(() => { if (dept !== 'all' && musicRun.current) stopMusicShow(); }, [dept]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Drag handling for every kind of object ----------
+  // ---------- Smart items: everything knows where it belongs and which way it faces (Settings → Smart items) ----------
+  const smartOn = appSet.smart !== false;
+  const [smartMsg, setSmartMsg] = useState(null);
+  useEffect(() => { if (!smartMsg) return undefined; const t = setTimeout(() => setSmartMsg(null), 3500); return () => clearTimeout(t); }, [smartMsg]);
+  const sayPlaced = (name, note) => setSmartMsg(note ? `${name}: ${note}` : null);
+  const sndType = (it) => (soundLib.find((l) => l.id === it.libId) || {}).type || '';
+  const smartCtx = (p = project) => { const s3 = settings3d(p); return { venue: p.venue, items: p.items, sound: p.sound.items, trusses: p.lx.trusses, placed: p.lx.placed, typeOf: sndType, ceiling: Number(p.venue.lowPoint) || Number(s3.wallH) || 6, stageH: Number(s3.stageH) || 1 }; };
+  // the way a thing already on the plan would face at (x, y); null = it has no "right" way
+  const smartTurn = (kind, o, x, y, p) => {
+    const c = smartCtx(p);
+    if (kind === 'item') return itemType(o.type).desk ? null : smartItem(o, x, y, { ...c, reach: 0.5 });
+    if (kind === 'sitem') { const others = { ...c, sound: c.sound.filter((q) => q.id !== o.id) }; return o.kind === 'speaker' ? smartSpeaker(sndType(o), x, y, others) : o.kind === 'mic' ? smartSound('mic', x, y, c) : null; }
+    if (kind === 'screen') return smartTv(x, y, c);
+    return null;
+  };
+  // dragging: a thing that was facing its right way keeps facing it; one you turned by hand keeps your turn
+  const keepFacing = (kind, o, x, y, p) => {
+    if (!smartOn) return {};
+    const was = smartTurn(kind, o, o.x, o.y, p); if (!was || was.rot === undefined) return {};
+    const d = Math.abs((((Number(o.rot) || 0) - was.rot + 540) % 360) - 180);
+    if (d > 3) return {};
+    const now = smartTurn(kind, o, x, y, p);
+    return now && now.rot !== undefined ? { rot: now.rot } : {};
+  };
+  const isFacing = (kind, o, p) => { const w = smartTurn(kind, o, o.x, o.y, p); return !!w && (w.rot === undefined || Math.abs((((Number(o.rot) || 0) - w.rot + 540) % 360) - 180) <= 3); };
+  // aim lights: pick them, then click one spot
+  const aimKeys = () => { const m = multi.filter((t) => t.kind === 'fixture').map((t) => t.id); return m.length ? m : sel && sel.kind === 'fixture' ? [sel.id] : []; };
+  function startAim() { const keys = aimKeys(); if (!keys.length) { setSmartMsg('Pick one or more lights first, then press A'); return; } setPlacing({ type: 'aim', keys }); }
+  function aimAt(keys, x, y, z) {
+    setShow((sh) => { const state = { ...sh.state }; keys.forEach((k) => { const n = { ...state[k], ax: r1(x), ay: r1(y) }; if (z === null || z === undefined) delete n.az; else n.az = r1(z); state[k] = n; }); return { ...sh, state, current: null }; });
+    setPlacing(null);
+    setSmartMsg(`${keys.length} light${keys.length > 1 ? 's' : ''} aimed there`);
+  }
   function onMove(target, x, y, z) {
     const gsnap = getSettings().grid;
     if (gsnap.snap && target.kind !== 'aim') { const g = gsnap.size || 1; x = Math.round(Math.round(x / g) * g * 100) / 100; y = Math.round(Math.round(y / g) * g * 100) / 100; }
@@ -538,7 +572,15 @@ export default function Editor({ initial, onClose }) {
         const nx = r1(Math.max(0, Math.min(v.width - s0.w, x))), ny = r1(Math.max(0, Math.min(v.length - s0.h, y)));
         const dx = nx - s0.x, dy = ny - s0.y;
         if (!dx && !dy) return p;
-        return { ...p, venue: { ...v, stage: { ...v.stage, x: nx, y: ny } }, items: p.items.map((i) => (movesWithStage(i) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i)) };
+        return { ...p, venue: { ...v, stage: { ...v.stage, x: nx, y: ny } }, ...(() => { // what stands on the stage goes with it
+          const on = (o) => smartOn && (stageZone(v, o.x, o.y) || {}).zone === 'stage', mv = (o) => ({ ...o, x: r1(o.x + dx), y: r1(o.y + dy) });
+          return {
+            items: p.items.map((i) => (movesWithStage(i) || (on(i) && itemType(i.type).group !== 'building') ? mv(i) : i)),
+            sound: { ...p.sound, items: p.sound.items.map((i) => (i.mount !== 'flown' && on(i) ? mv(i) : i)) },
+            led: { ...p.led, walls: p.led.walls.map((w) => (w.mount !== 'flown' && on(w) ? mv(w) : w)), screens: p.led.screens.map((t) => (on(t) ? mv(t) : t)) },
+            lx: { ...p.lx, placed: Object.fromEntries(Object.entries(p.lx.placed).map(([k, q]) => [k, q.pos === 'Floor' && on(q) ? mv(q) : q])) },
+          };
+        })() };
       }, false);
       return;
     }
@@ -550,21 +592,28 @@ export default function Editor({ initial, onClose }) {
       // a table takes what sits on it along (mixer, desk, laptop…)
       const onTop = itemType(me.type).top ? (q) => Math.abs(q.x - me.x) <= me.w / 2 + 0.05 && Math.abs(q.y - me.y) <= me.h / 2 + 0.05 && !(q.rot && me.rot) : () => false;
       const dx = x - me.x, dy = y - me.y;
+      // a riser takes the people and instruments standing on it along
+      const deck = smartOn && ['riser', 'drumriser', 'roundstage'].includes(me.type);
+      const onDeck = (q) => deck && q.id !== me.id && !['riser', 'drumriser', 'roundstage', 'steps'].includes(q.type) && (!q.type || itemType(q.type).group !== 'building') && inItem(me, q.x, q.y);
       const carry = (q) => (onTop(q) ? { ...q, x: r1(q.x + dx), y: r1(q.y + dy) } : q);
       const items = p.items.map((i) => {
-        if (i.id !== target.id) return itemType(i.type).desk ? carry(i) : i;
+        if (i.id !== target.id) return itemType(i.type).desk ? carry(i) : onDeck(i) ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i;
         if (i.type === 'steps') { const sn = snapSteps(p.venue, i, x, y); if (sn) return { ...i, ...sn }; } // steps never leave the stage edge
         if (i.type === 'door') { const sn = snapDoor(p.venue, p.items, x, y); if (sn) return { ...i, ...sn }; } // doors stay in a wall, the opening follows them
-        return { ...i, x, y };
+        return { ...i, x, y, ...keepFacing('item', i, x, y, p) };
       });
-      const sitems = itemType(me.type).top ? p.sound.items.map((q) => (q.kind === 'console' ? carry(q) : q)) : p.sound.items;
+      const sitems = itemType(me.type).top || deck ? p.sound.items.map((q) => (q.kind === 'console' ? carry(q) : onDeck(q) && q.mount !== 'flown' ? { ...q, x: r1(q.x + dx), y: r1(q.y + dy) } : q)) : p.sound.items;
       return { ...p, items, sound: sitems === p.sound.items ? p.sound : { ...p.sound, items: sitems } };
     }, false);
     else if (target.kind === 'uitem') change((p) => ({ ...p, util: { ...p.util, items: p.util.items.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } }), false);
     else if (target.kind === 'table') change((p) => (p.tables ? { ...p, tables: { ...p.tables, list: p.tables.list.map((u) => (u.id === target.id ? { ...u, x, y } : u)) } } : p), false);
     else if (target.kind === 'wall') setLed((l) => ({ ...l, walls: l.walls.map((w) => (w.id === target.id ? { ...w, x, y } : w)) }), false);
-    else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y } : t)) }), false);
-    else if (target.kind === 'sitem') setSnd((sd) => ({ ...sd, items: sd.items.map((i) => (i.id === target.id ? { ...i, x, y } : i)) }), false);
+    else if (target.kind === 'screen') setLed((l) => ({ ...l, screens: l.screens.map((t) => (t.id === target.id ? { ...t, x, y, ...(t.mount === 'Wall' ? {} : keepFacing('screen', t, x, y, project)) } : t)) }), false);
+    else if (target.kind === 'sitem') setSnd((sd) => {
+      const me = sd.items.find((i) => i.id === target.id); if (!me) return sd;
+      const tops = smartOn && me.kind === 'speaker' && sndType(me) === 'Subwoofer'; // a sub takes the top on its pole along
+      return { ...sd, items: sd.items.map((i) => (i.id === target.id ? { ...i, x, y, ...keepFacing('sitem', i, x, y, project) } : tops && i.mount === 'sub' && Math.hypot(i.x - me.x, i.y - me.y) < 0.15 ? { ...i, x, y } : i)) };
+    }, false);
     else if (target.kind === 'fixture') setLx((l) => ({ ...l, placed: { ...l.placed, [target.id]: { ...l.placed[target.id], x, y } } }), false);
     else if (target.kind === 'truss') setLx((l) => {
       const t = l.trusses.find((z) => z.id === target.id);
@@ -577,25 +626,34 @@ export default function Editor({ initial, onClose }) {
     if (target.kind === 'sitem') { // a mixer let go near a table lands on the table
       const it = project.sound.items.find((i) => i.id === target.id);
       const sn = it && it.kind === 'console' ? snapToTable(project.items, it.x, it.y, 0.9, 0.6) : null;
+      if (smartOn && it && it.kind === 'speaker' && sndType(it) === 'Point source top' && it.mount !== 'flown') { // let go on a sub: up on its pole; taken off it: on a stand
+        const w = smartSpeaker('Point source top', it.x, it.y, smartCtx());
+        if (w.mount === 'sub' || it.mount === 'sub') { change((p) => ({ ...p, sound: { ...p.sound, items: p.sound.items.map((i) => (i.id === target.id ? { ...i, x: w.x, y: w.y, mount: w.mount } : i)) } }), false); sayPlaced('Speaker', w.note); }
+      }
       if (sn && (sn.x !== it.x || sn.y !== it.y)) change((p) => ({ ...p, sound: { ...p.sound, items: p.sound.items.map((i) => (i.id === target.id ? { ...i, x: sn.x, y: sn.y } : i)) } }), false);
     }
     if (target.kind === 'item') { // desk gear lands on a table; anything dropped inside another solid item slides out beside it
       const it0 = project.items.find((i) => i.id === target.id);
       const sn = it0 && itemType(it0.type).desk ? snapToTable(project.items, it0.x, it0.y, it0.w, it0.h, it0.id) : null;
+      const w = smartOn && it0 && !itemType(it0.type).desk && !['door', 'steps'].includes(it0.type) && !it0.stageDrape && isFacing('item', it0, project) ? smartItem(it0, it0.x, it0.y, { ...smartCtx(), reach: 0.5 }) : null;
+      if (w && (w.x !== it0.x || w.y !== it0.y)) { change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x: w.x, y: w.y, ...(w.rot !== undefined ? { rot: w.rot } : {}) } : i)) }), false); commit(); return; }
       const it = sn ? { ...it0, x: sn.x, y: sn.y } : it0;
       if (sn && (sn.x !== it0.x || sn.y !== it0.y)) change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, x: sn.x, y: sn.y } : i)) }), false);
       const out = it && !sn && pushOut(it, project.items);
       if (out) change((p) => ({ ...p, items: p.items.map((i) => (i.id === target.id ? { ...i, ...out } : i)) }), false);
     }
     if (target.kind === 'fixture') {
-      setLx((l) => { const p = l.placed[target.id]; const s = snapToTruss(p.x, p.y, l.trusses); return { ...l, placed: { ...l.placed, [target.id]: { ...p, ...s } } }; }, false);
+      setLx((l) => { const p = l.placed[target.id]; const f = fixtures.find((q) => q.key === target.id) || {}; const others = Object.fromEntries(Object.entries(l.placed).filter(([k]) => k !== target.id)); const q = smartOn ? smartLight(f.type, p.x, p.y, { venue: project.venue, trusses: l.trusses, placed: others, reach: 0.6 }) : null; const s = q ? { x: q.x, y: q.y, pos: q.pos } : snapToTruss(p.x, p.y, l.trusses); return { ...l, placed: { ...l.placed, [target.id]: { ...p, ...s } } }; }, false);
     }
     commit();
   }
 
   function place(x, y, raw, P = placing) {
+    if (P?.type === 'aim') { aimAt(P.keys, x, y, null); return; }
+    const sc = smartCtx();
     if (P?.type === 'util') {
       const it = newUtilItem(P.id, x, y, (project.util.items || []).filter((i) => i.type === P.id).length);
+      if (smartOn) { const { note, ...w } = smartUtil(P.id, x, y, { ...sc, w: it.w, h: it.h }); Object.assign(it, w); sayPlaced(it.name, note); }
       change((p) => ({ ...p, util: { ...p.util, items: [...(p.util.items || []), it] } }));
       setSel({ kind: 'uitem', id: it.id });
       return;
@@ -619,6 +677,7 @@ export default function Editor({ initial, onClose }) {
     if (P?.type === 'tv') {
       const sf = stageFocus(project.venue); // TVs turn to the stage when placed, test pattern on so you can see them
       const t = { id: newId('tv'), name: `Screen ${project.led.screens.length + 1}`, size: 65, use: 'DSM', mount: tvMountFor('DSM'), x, y, rot: faceRot(x, y, sf.x, sf.y), pattern: true };
+      if (smartOn) { const { note, ...w } = smartTv(x, y, sc); Object.assign(t, w); sayPlaced('TV', note); }
       setLed((l) => ({ ...l, screens: [...l.screens, t] }));
       setSel({ kind: 'screen', id: t.id });
       return;
@@ -626,9 +685,14 @@ export default function Editor({ initial, onClose }) {
     if (P?.type === 'sound') {
       const sf = stageFocus(project.venue);
       const tsn = P.kind === 'console' ? snapToTable(project.items, x, y, 0.9, 0.6) : null; // a mixer goes on the table
+      if (P.kind === 'console') setSmartMsg(tsn && smartOn ? 'Mixer: on the table, faces the stage' : null);
       if (tsn) { x = tsn.x; y = tsn.y; }
-      const base = { id: newId('s'), kind: P.kind, x, y, rot: P.kind === 'console' ? faceRot(x, y, sf.x, sf.y, true, -1) : 0, name: '' };
+      const base = { id: newId('s'), kind: P.kind, x, y, rot: P.kind === 'console' ? (smartOn ? smartSound('amp', x, y, sc).rot : faceRot(x, y, sf.x, sf.y, true, -1)) : 0, name: '' };
       const it = P.kind === 'speaker' ? { ...base, libId: P.libId, mount: 'ground', height: '' } : P.kind === 'mic' ? { ...base, micType: 'Wired' } : base;
+      if (smartOn && P.kind !== 'console') {
+        const { note, ...w } = P.kind === 'speaker' ? smartSpeaker(sndType(it), x, y, sc) : smartSound(P.kind, x, y, sc);
+        Object.assign(it, w); sayPlaced(P.kind === 'speaker' ? sndType(it) || 'Speaker' : (SOUND_KINDS.find((k) => k.id === P.kind) || {}).label, note);
+      }
       setSnd((sd) => ({ ...sd, items: [...sd.items, it] }));
       setSel({ kind: 'sitem', id: it.id });
       if (['console', 'stagebox'].includes(P.kind)) setPlacing(null);
@@ -637,7 +701,8 @@ export default function Editor({ initial, onClose }) {
     if (P?.type === 'ledwall') {
       const st = stageRect(project.venue);
       const w = { id: newId('w'), name: `LED wall ${project.led.walls.length + 1}`, libId: P.libId, cols: 8, rows: 9, strips: [], curve: 0, mount: 'ground', x: r1(x), y: r1(y), rot: 0 };
-      if (st) { const f = stageFocus(project.venue); if (y > st.front) w.rot = faceRot(x, y, f.x, f.y + 40); } // off the stage: still face the audience
+      if (st) { const f = stageFocus(project.venue); if (y > st.front) w.rot = faceRot(x, y, f.x, f.y + 40); }
+      if (smartOn) { const { note, ...q } = smartWall(ledLib.find((l) => l.id === P.libId), x, y, sc); Object.assign(w, q); sayPlaced('LED wall', note); } // off the stage: still face the audience
       setLed((l) => ({ ...l, walls: [...l.walls, w] }));
       setSel({ kind: 'wall', id: w.id });
       return;
@@ -646,8 +711,9 @@ export default function Editor({ initial, onClose }) {
     const t = itemType(P.id);
     const sf = stageFocus(project.venue);
     let it = { id: newId('i'), type: t.id, x, y, w: t.w, h: t.h, rot: t.face ? faceRot(x, y, sf.x, sf.y, t.face === 'operator') : 0, name: '' };
+    if (smartOn && !t.desk) { const { note, ...w } = smartItem(it, x, y, sc); it = { ...it, ...w, rot: w.rot !== undefined ? w.rot : it.rot }; sayPlaced(t.label, note); }
     if (t.id === 'door') { const sn = snapDoor(project.venue, project.items, x, y); if (sn) it = { ...it, ...sn }; }
-    if (t.desk) { const sn = snapToTable(project.items, x, y, t.w, t.h); if (sn) it = { ...it, x: sn.x, y: sn.y, rot: sn.table.rot ? Number(sn.table.rot) : it.rot }; } // on the table, never under it
+    if (t.desk) { const sn = snapToTable(project.items, x, y, t.w, t.h); setSmartMsg(sn && smartOn ? `${t.label}: on the table` : null); if (sn) it = { ...it, x: sn.x, y: sn.y, rot: sn.table.rot ? Number(sn.table.rot) : it.rot }; } // on the table, never under it
     if (t.id === 'steps') { const sn = snapSteps(project.venue, it, x, y); if (sn) it = { ...it, ...sn }; }
     change((p) => ({ ...p, items: [...p.items, it] }));
     setSel({ kind: 'item', id: it.id });
@@ -832,6 +898,7 @@ export default function Editor({ initial, onClose }) {
     if (act === 'fit') { if (view === '3d') setCmd3d({ type: 'fit', n: Date.now() }); else setFitSignal((n) => n + 1); return go(); }
     if ((act === 'zoomIn' || act === 'zoomOut') && view !== '3d') { setZoomSignal({ dir: act === 'zoomOut' ? -1 : 1, n: Date.now() }); return go(); }
     if (act === 'focus' && view === '3d') { setCmd3d({ type: 'focus', n: Date.now() }); return go(); }
+    if (act === 'aim') { startAim(); return go(); }
     if (act === 'library') { setLibOpen((o) => !o); return go(); }
     if (act === 'bird') { // from any tab: jump to the 3D bird's-eye view of the whole room
       if (view !== '3d') { show3d(true); setTimeout(() => setCmd3d({ type: 'preset', name: 'bird', n: Date.now() }), 500); } else setCmd3d({ type: 'preset', name: 'bird', n: Date.now() });
@@ -1023,9 +1090,9 @@ export default function Editor({ initial, onClose }) {
 
   // placing items and drawing cables happen on the flat plan, so Lab switches to Plan for them
   // placing from the Library works in 3D too; only cables and tracing need the 2D plan
-  const PLACE_3D = ['item', 'util', 'sound', 'tv', 'ledwall', 'fixture', 'pixel'];
+  const PLACE_3D = ['item', 'util', 'sound', 'tv', 'ledwall', 'fixture', 'pixel', 'aim'];
   useEffect(() => { if (((placing && !PLACE_3D.includes(placing.type)) || cableDraft || traceDraft) && view === '3d') show3d(false); }, [placing, cableDraft, traceDraft]); // eslint-disable-line react-hooks/exhaustive-deps
-  const place3d = (x, y, z) => { if (!placing) return; if (placing.type === 'pixel') { setPixelDraft((d) => [...(d || []), { x: r1(x), y: r1(y), z: Math.round(z * 100) / 100 }]); return; } place(r1(x), r1(y), { x, y }); if (['ledwall', 'tv'].includes(placing.type)) setPlacing(null); };
+  const place3d = (x, y, z) => { if (!placing) return; if (placing.type === 'aim') { aimAt(placing.keys, x, y, z); return; } if (placing.type === 'pixel') { setPixelDraft((d) => [...(d || []), { x: r1(x), y: r1(y), z: Math.round(z * 100) / 100 }]); return; } place(r1(x), r1(y), { x, y }); if (['ledwall', 'tv'].includes(placing.type)) setPlacing(null); };
   // Doors: picking one in 3D flies the camera to it; open / close from the floating button or the right panel.
   const selDoor = sel && sel.kind === 'item' ? project.items.find((i) => i.id === sel.id && i.type === 'door') : null;
   useEffect(() => { if (selDoor && view === '3d') setCmd3d({ type: 'focusOn', t: { kind: 'item', id: selDoor.id }, n: Date.now() }); }, [selDoor && selDoor.id, view]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1069,16 +1136,18 @@ export default function Editor({ initial, onClose }) {
       const qx = a.x + (b.x - a.x) * k, qy = a.y + (b.y - a.y) * k;
       if (Math.hypot(qx - x, qy - y) < 0.6) { pos = t.name; px = qx; py = qy; break; }
     }
+    let frot = 0;
+    if (smartOn) { const q = smartLight(lib.type, x, y, { ...smartCtx(), reach: 0.9 }); pos = q.pos; px = q.x; py = q.y; frot = q.rot; sayPlaced(lib.model, pos === 'Floor' ? 'on the floor' : `hung on ${pos}`); }
     setLx((l) => {
       const g0 = l.groups.find((g) => g.lib === libId && g.fromLibrary);
       const placed = { ...l.placed };
       if (g0) {
-        placed[`${g0.id}:${g0.qty}`] = { x: r1(px), y: r1(py), rot: 0, pos };
+        placed[`${g0.id}:${g0.qty}`] = { x: r1(px), y: r1(py), rot: frot, pos };
         return { ...l, groups: l.groups.map((g) => (g.id === g0.id ? { ...g, qty: g.qty + 1 } : g)), placed };
       }
       const maxFid = l.groups.reduce((m, g) => Math.max(m, g.fid + g.qty - 1), 100);
       const g = { id: newId('g'), lib: libId, mode: 0, qty: 1, prefix: defaultPrefix(lib.type), fid: l.groups.length ? Math.ceil((maxFid + 1) / 100) * 100 + 1 : 101, u: 1, pos: '', fromLibrary: true };
-      placed[`${g.id}:0`] = { x: r1(px), y: r1(py), rot: 0, pos };
+      placed[`${g.id}:0`] = { x: r1(px), y: r1(py), rot: frot, pos };
       return { ...l, groups: [...l.groups, g], placed };
     });
     updateLibrary((libs) => libs.map((z) => (z.id === libId ? { ...z, lastUsed: Date.now() } : z)));
@@ -1228,7 +1297,7 @@ export default function Editor({ initial, onClose }) {
       if (t) spots = isLinear(t) ? Array.from({ length: n }, (_, i) => along(t, (t.len * (i + 0.5)) / n)) : spreadOn(t, n);
       else { const x0 = st ? st.x + 0.6 : 1, w = st ? st.w - 1.2 : project.venue.width - 2, y = st ? st.front + 0.6 : 2; spots = Array.from({ length: n }, (_, i) => ({ x: r1(x0 + (n === 1 ? w / 2 : (w * i) / (n - 1))), y: r1(y) })); }
       const placed = { ...l.placed };
-      spots.forEach((p, i) => { placed[`${g.id}:${i}`] = { x: r1(p.x), y: r1(p.y), rot: 0, pos: t ? t.name : 'Floor' }; });
+      spots.forEach((p, i) => { placed[`${g.id}:${i}`] = { x: r1(p.x), y: r1(p.y), rot: smartOn && lib.type === 'LED Bar' && t && isLinear(t) ? ((Math.round(Number(t.angle ?? (t.dir === 'v' ? 90 : 0))) % 360) + 360) % 360 : 0, pos: t ? t.name : 'Floor' }; });
       return { ...l, groups: [...l.groups, g], placed };
     });
     updateLibrary((libs) => libs.map((x) => (x.id === lib.id ? { ...x, lastUsed: Date.now() } : x)));
@@ -1255,6 +1324,7 @@ export default function Editor({ initial, onClose }) {
     { id: 'library', label: 'Fixture library', group: 'LX', keywords: 'fixtures lights library add', run: inDept('lx', () => setDialog('library')) },
     { id: 'patch', label: 'DMX patch', group: 'LX', keywords: 'dmx address universe patch', run: inDept('lx', () => setDialog('patch')), top: true },
     { id: 'clientvideo', label: 'Convert to video (fly-through, with music)', group: 'Files', keywords: 'video convert movie mp4 whatsapp client fly through record music sound song audio', run: () => setVid({ step: 'ask' }) },
+    { id: 'aimhere', label: 'Aim the selected lights at one spot', group: 'LX', keywords: 'aim focus point lights', disabled: !aimKeys().length, run: startAim },
     { id: 'aimballs', label: appSet.aimDots !== false ? 'Hide the aim balls' : 'Show the aim balls', group: 'LX', keywords: 'aim ball pointer dots hide show', run: () => setSettings({ aimDots: appSet.aimDots === false }) },
     { id: 'showlight', label: show.on ? 'Turn SHOW LIGHT off' : 'Turn SHOW LIGHT on', group: 'LX', keywords: 'show light beams on off', run: inDept('lx', slApi.toggle), top: true },
     ...TRUSS_KINDS.map(([id, label]) => ({ id: 'truss-' + id, label: 'Add truss: ' + label, group: 'LX', keywords: 'add truss', run: inDept('lx', () => lxApi.addTruss(id)) })),
@@ -1419,7 +1489,8 @@ export default function Editor({ initial, onClose }) {
               showLight={show.on && (dept === 'lx' || dept === 'all')} clock={clock} cmd={cmd3d} />
           )}
           {dept === 'all' && !venueOpen && !presenting && <OverviewDock sums={deptSummaries(project, { fixtures, soundLib, ledLib, pax: project.info.pax || 0 })} open={ovPop} setOpen={setOvPop} onGo={(id) => { setOvPop(null); if (id === 'venue') openVenue(); else switchDept(id); }} />}
-          {placing && view === '3d' && <div className="lab-placing glass" role="status">{placing.type === 'pixel' ? 'Drawing LED tape: click each corner · Enter to finish' : `Placing: ${libKey ? ((catalog.find((e) => e.key === libKey) || {}).label || 'item') : 'item'} · click where it goes`} · <kbd>Esc</kbd> to stop</div>}
+          {placing && view === '3d' && <div className="lab-placing glass" role="status">{placing.type === 'aim' ? `Aiming ${placing.keys.length} light${placing.keys.length > 1 ? 's' : ''}: click where they should point` : placing.type === 'pixel' ? 'Drawing LED tape: click each corner · Enter to finish' : `Placing: ${libKey ? ((catalog.find((e) => e.key === libKey) || {}).label || 'item') : 'item'} · click where it goes`} · <kbd>Esc</kbd> to stop</div>}
+          {smartMsg && !placing && !presenting && <div className="lab-placing lab-smart glass" role="status">✓ {smartMsg}</div>}
           {selDoor && view === '3d' && <div className="lab-door glass"><span>🚪 {selDoor.name || 'Door'}</span><button className="btn small primary" onClick={() => toggleDoor(selDoor.id)}>{selDoor.open ? 'Close door' : 'Open door'}</button></div>}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
           <PlotCanvas
@@ -1446,6 +1517,7 @@ export default function Editor({ initial, onClose }) {
                 tool: (name) => setCmd3d({ type: 'tool', name, n: Date.now() }),
                 rotate90: () => rotate90(menu.target),
                 duplicate: () => duplicateTarget(menu.target),
+                aim: () => startAim(),
                 group: () => makeGroup(multi),
                 ungroup: (gid) => ungroup(gid),
                 rename: (gid, name) => renameGroup(gid, name),
@@ -1467,7 +1539,7 @@ export default function Editor({ initial, onClose }) {
 
         {panels.right ? <aside className="right glass">
           <div className="panel-title side-head"><span>{multi.length > 1 ? 'Selection' : sel ? 'Properties' : 'Project'}</span><button className="panel-x" onClick={() => togglePanel('right')} aria-label="Hide right panel" title="Hide panel">❯</button></div>
-          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} flash={arrangeFlash} project={project} editApi={multiEditApi} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} ledVideo={ledVideo} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
+          {multi.length > 1 ? <MultiPanel multi={multi} onDelete={deleteMany} onClear={() => setMulti([])} onArrange={arrangeSelected} group={selectedGroup} onGroup={() => makeGroup(multi)} onUngroup={ungroup} onRename={renameGroup} onAim={startAim} flash={arrangeFlash} project={project} editApi={multiEditApi} /> : <PropsPanel project={project} change={change} sel={sel} onSelect={setSel} seating={seating} fixtures={fixtures} patch={patch} lxApi={lxApi} soundLib={soundLib} delays={delays} soundApi={soundApi} ledLib={ledLib} ledApi={ledApi} ledVideo={ledVideo} onSet={onSet} numOpts={numOpts} duplicate={duplicateTarget} tablesApi={tablesApi} />}
         </aside> : <button className="panel-tab right-tab" onClick={() => togglePanel('right')} aria-label="Show right panel" title="Show panel">❮</button>}
       </div>
 
@@ -1480,6 +1552,7 @@ export default function Editor({ initial, onClose }) {
         <span>Grid 1 m</span>
         {placing?.type === 'item' && <span className="hint">Placing: {itemType(placing.id).label} (Esc to stop)</span>}
         {placing?.type === 'tv' && <span className="hint">Placing: TV / monitor (Esc to stop)</span>}
+        {placing && placing.type === 'aim' && <span className="hint">Click where the lights should point (Esc to stop)</span>}
         {placing && ['fixture', 'ledwall'].includes(placing.type) && <span className="hint">Tap the plan to place it (Esc to stop)</span>}
         {placing?.type === 'sound' && <span className="hint">Placing: {placing.kind === 'speaker' ? soundLib.find((l) => l.id === placing.libId)?.model : SOUND_KINDS.find((k) => k.id === placing.kind)?.label} (Esc to stop)</span>}
         <div className="grow" />
@@ -1503,7 +1576,7 @@ export default function Editor({ initial, onClose }) {
 }
 
 const KIND_NAMES = { item: ['venue item', 'venue items'], truss: ['truss', 'trusses'], fixture: ['light', 'lights'], sitem: ['sound item', 'sound items'], cable: ['cable run', 'cable runs'], wall: ['LED wall', 'LED walls'], screen: ['screen', 'screens'] };
-function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUngroup, onRename, flash, project, editApi }) {
+function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUngroup, onRename, onAim, flash, project, editApi }) {
   const arrangeRef = useRef(null);
   useEffect(() => { if (flash && arrangeRef.current) arrangeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [flash]);
   const counts = {};
@@ -1522,6 +1595,7 @@ function MultiPanel({ multi, onDelete, onClear, onArrange, group, onGroup, onUng
           <button className="btn small" onClick={() => onUngroup(group.id)}>Ungroup (Ctrl+Shift+G)</button>
         </div>
       ) : ((counts.fixture || 0) + (counts.truss || 0) >= 2 && <button className="btn small grp-make" onClick={onGroup}>🔗 Group these (Ctrl+G)</button>)}
+      {(counts.fixture || 0) >= 2 && <button className="btn small primary" onClick={onAim}>✚ Aim them all at one spot (A)</button>}
       {(counts.fixture || 0) >= 2 && (
         <div className={'arrange' + (flash && Date.now() - flash < 2500 ? ' flash' : '')} ref={arrangeRef}>
           <h4>Arrange lights</h4>
@@ -1607,6 +1681,7 @@ function PlotMenu({ menu, group, selCount, isFixture, nums, actions, onClose }) 
         </div>
       ) : (
         <>
+          {isFixture && <button role="menuitem" onClick={run(actions.aim)}>✚ Aim at a spot…<kbd>A</kbd></button>}
           {menu.in3d && single && !group && (
             <div className="ctx-tools" role="group" aria-label="3D tools">
               {tools.filter((t) => t[2]).map(([id, label]) => <button key={id} role="menuitem" onClick={run(() => actions.tool(id))}>{label}</button>)}

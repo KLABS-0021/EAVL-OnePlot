@@ -12,6 +12,7 @@ import { videoPlayer } from '../store/media.js';
 import { beamOf, beamShapes, beamEnd, hangHeight, isLit, moveAim, emptyShow, movePlan, GOBO_SHAPES } from '../model/showlight.js';
 import { wallElev } from '../model/transform.js';
 import { itemType, itemHeight, itemOpt } from '../model/items.js';
+import { gear } from './gear.js';
 import { propModel, personGeo, soundDesk, standTable } from './props.js';
 import { utilType, cableColor } from '../model/util.js';
 
@@ -594,20 +595,17 @@ function fixtureModel(f) {
   const pivot = new THREE.Group(); // turns toward the aim point
   if (type.startsWith('Moving Head')) {
     const wash = type === 'Moving Head Wash';
-    const base = box(0.36, 0.14, 0.28, BODY_COLOR); base.position.y = -0.07; o.add(base);
+    o.add(gear('mhBase'));
     const yoke = new THREE.Group(); yoke.position.y = -0.14; o.add(yoke);
-    const top = box(0.36, 0.04, 0.12, BODY_COLOR); top.position.y = -0.02; yoke.add(top);
-    [-0.17, 0.17].forEach((x) => { const arm = box(0.045, 0.32, 0.12, BODY_COLOR); arm.position.set(x, -0.18, 0); yoke.add(arm); });
+    yoke.add(gear('mhYoke'));
     pivot.position.y = -0.3; yoke.add(pivot);
-    const hg = geo(wash ? 'mhw' : 'mhb', () => { const gg = new THREE.CylinderGeometry(wash ? 0.16 : 0.115, wash ? 0.14 : 0.095, wash ? 0.24 : 0.34, 20); gg.rotateX(Math.PI / 2); return gg; });
-    pivot.add(new THREE.Mesh(hg, mat(BODY_COLOR)));
-    const lens = new THREE.Mesh(lensGeo(wash ? 0.145 : 0.075), lensMat(wash ? 'bee' : 'glass')); lens.position.z = (wash ? 0.12 : 0.17) + 0.003; pivot.add(lens);
+    pivot.add(gear(wash ? 'headWash' : 'headBeam'));
+    const lens = new THREE.Mesh(lensGeo(wash ? 0.145 : 0.075), lensMat(wash ? 'bee' : 'glass')); lens.position.z = wash ? 0.119 : 0.168; pivot.add(lens);
     o.userData.yoke = yoke;
   } else {
-    const bracket = box(0.04, 0.22, 0.3, BODY_COLOR); bracket.position.y = -0.11; o.add(bracket);
+    o.add(gear('parYoke'));
     pivot.position.y = -0.22; o.add(pivot);
-    const cg = geo('par', () => { const gg = new THREE.CylinderGeometry(0.13, 0.11, 0.3, 18); gg.rotateX(Math.PI / 2); return gg; });
-    pivot.add(new THREE.Mesh(cg, mat(BODY_COLOR)));
+    pivot.add(gear('parCan'));
     const lens = new THREE.Mesh(lensGeo(0.115), lensMat(type === 'Profile' || type === 'Followspot' ? 'glass' : 'bee')); lens.position.z = 0.153; pivot.add(lens);
     void accent;
   }
@@ -707,12 +705,9 @@ export function buildLx(g, project, fixtures, s) {
     m.position.set(f.placed.x, y, f.placed.y);
     m.rotation.y = -((f.placed.rot || 0) * Math.PI) / 180;
     if (onFloor) m.rotation.x = Math.PI; // floor lights stand upright
-    // heads point where the light is focused; with no focus yet, hung lights look down and floor lights look up
-    const st = lx.show && lx.show.state && lx.show.state[f.key];
-    const az = st && st.az !== undefined && st.az !== null && st.az !== '' ? Number(st.az) : (onFloor && !(st && st.ax !== undefined) ? 50 : undefined);
-    const tgt = st && st.ax !== undefined && st.ay !== undefined
-      ? new THREE.Vector3(st.ax, az !== undefined ? floorAt(project, s, st.ax, st.ay) + az : floorAt(project, s, st.ax, st.ay) + 1, st.ay)
-      : new THREE.Vector3(f.placed.x, y + (onFloor ? 6 : -6), f.placed.y + 0.001);
+    // heads point where the light is focused (or, with no focus yet, where that light would point on a real show)
+    const bm = beamOf(f, (lx.show && lx.show.state) || {}, project.venue);
+    const tgt = new THREE.Vector3(bm.ax, floorAt(project, s, bm.ax, bm.ay) + (bm.az !== undefined ? bm.az : 1), bm.ay + 0.001);
     aimFixture(m, tgt);
     tag(m, 'fixture', f.key);
     g.add(compact(m));
@@ -946,14 +941,20 @@ export function buildSound(g, project, soundLib, s) {
     const t = it.kind === 'speaker' ? (lib && lib.type) || '' : it.kind;
     if (t === 'Line array') {
       const n = 8;
-      for (let i = 0; i < n; i++) { const el = edges(box(0.9, 0.26, 0.5, '#1A1B1F'), '#3A3D44'); el.position.y = -0.15 - i * 0.27; el.rotation.x = (i * 0.6 * Math.PI) / 180; o.add(el); }
-      const frame = box(1.0, 0.08, 0.6, '#2B2D33'); o.add(frame);
+      // boxes joined at the back plates, curving down to the front rows
+      let y = 0, z = 0, a = 0;
+      for (let i = 0; i < n; i++) {
+        a += ((0.6 + i * 0.55) * Math.PI) / 180;
+        const el = gear('laBox'); el.position.set(0, y, z); el.rotation.x = a; o.add(el);
+        y -= 0.262 * Math.cos(a); z -= 0.262 * Math.sin(a);
+      }
+      o.add(gear('laFrame'));
       o.position.y = Number(it.height) || 8;
     } else if (t === 'Subwoofer') {
-      const sub = edges(box(1.1, 0.55, 0.75, '#18191C'), '#3A3D44'); sub.position.y = 0.28; o.add(sub);
+      o.add(gear('sub'));
       o.position.y = fy;
-    } else if (t === 'Monitor') {
-      const w = edges(box(0.6, 0.35, 0.45, '#18191C'), '#3A3D44'); w.position.y = 0.18; w.rotation.x = -0.45; o.add(w);
+    } else if (t === 'Wedge monitor') {
+      o.add(gear('wedge'));
       o.position.y = fy;
     } else if (it.kind === 'mic') {
       const pole = cyl(0.012, 0.012, 1.45, '#2B2D33', 6); pole.position.y = 0.72; o.add(pole);
@@ -970,10 +971,12 @@ export function buildSound(g, project, soundLib, s) {
       o.position.y = fy;
     } else {
       // point source top / fill / delay: box on a stand (or flown / ground)
-      const cab = edges(box(0.45, 0.7, 0.4, '#18191C'), '#3A3D44');
+      const cab = gear('top'), small = t === 'Front fill';
+      if (small) cab.scale.setScalar(0.5);
       if (it.mount === 'flown') { cab.position.y = -0.4; o.position.y = Number(it.height) || 6; }
+      else if (it.mount === 'sub') { const pole = cyl(0.02, 0.02, 0.75, '#2B2D33', 8); pole.position.y = 0.55 + 0.37; o.add(pole); cab.position.y = 0.55 + 0.75 + 0.35; o.position.y = fy; }
       else if (it.mount === 'stand') { const pole = cyl(0.025, 0.025, 1.6, '#2B2D33', 6); pole.position.y = 0.8; o.add(pole); cab.position.y = 1.95; o.position.y = fy; }
-      else { cab.position.y = 0.35; o.position.y = fy; }
+      else { cab.position.y = small ? 0.175 : 0.35; o.position.y = fy; }
       o.add(cab);
     }
     o.position.x = it.x; o.position.z = it.y;

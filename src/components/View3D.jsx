@@ -142,7 +142,7 @@ export default function View3D(props) {
   const roomKey = JSON.stringify([project.venue, project.items, { ...v3, house: 0, downlights: 0 }]); // house lights have their own key
   const houseKey = JSON.stringify([roomPolygon(project.venue), v3.house, v3.downlights, v3.wallH]);
   const aims = (project.lx.show && project.lx.show.state) || {};
-  const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name, aims[f.key] ? [Math.round(aims[f.key].ax * 10), Math.round(aims[f.key].ay * 10)] : null]), project.lx.trusses]);
+  const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name, aims[f.key] ? [Math.round(aims[f.key].ax * 10), Math.round(aims[f.key].ay * 10), aims[f.key].az] : null]), project.lx.trusses]);
   // hand-edited tables that are selected are built as their own objects, so they can be moved / turned / resized
   const tableSel = [...(sel && sel.kind === 'table' ? [sel.id] : []), ...multi.filter((m) => m.kind === 'table').map((m) => m.id)].join(',');
   useEffect(() => { const c = ctx.current; if (c) { buildRoom(c.groups.room, project, s); dirty(); } }, [roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -873,6 +873,7 @@ export default function View3D(props) {
     if (c.placeDown) {
       const pd = c.placeDown; c.placeDown = null;
       if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < 5 && P.placing3d && P.onPlace3d) {
+        if (P.placing3d.type === 'aim') { const q = roomHit(setRay(e)); if (q) P.onPlace3d(q.x, q.y, q.z); return; } // aiming: floor, stage, walls or ceiling
         const pt = surfaceHit(e); // LED tape sticks to whatever you click; other things land where you point (on the stage too)
         if (pt) P.onPlace3d(pt.x, pt.z, Math.max(0, pt.y));
       }

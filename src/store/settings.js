@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   quality3d: null, // null = automatic (Smooth on phones / tablets, Best on computers)
   dims: true, // size lines on the stage and LED walls
   aimDots: true, // SHOW LIGHT: show the aim points you drag to point lights
+  smart: true, // smart items: things go where they belong and turn the right way by themselves
   keys: {}, // your own keyboard shortcuts (action id → list of key combinations)
 };
 

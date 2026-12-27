@@ -1,3 +1,4 @@
+import { smartAim } from './smart.js';
 // SHOW LIGHT: a simple 2D "demo" of where each light points.
 // Each light gets a colour, intensity, beam width, gobo and an aim point on the floor.
 // Saved looks keep all of that; movements animate the aim points (not saved, just for showing).
@@ -74,11 +75,12 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 export function beamOf(f, state, venue) {
   const s = (state && state[f.key]) || {};
   const p = f.placed || { x: 0, y: 0 };
-  const ax = s.ax !== undefined ? s.ax : p.x;
-  const floorLight = p.pos === 'Floor' && s.ax === undefined;
-  const ay = s.ay !== undefined ? s.ay : floorLight ? p.y : clamp(Math.max(p.y, 0) + 5, 0.5, Math.max(1, (venue ? venue.length : 20) - 0.5));
-  // aim height above the floor: undefined = on the floor; a light on the floor with no focus yet points up
-  const az = s.az !== undefined && s.az !== null && s.az !== '' ? Number(s.az) : floorLight ? 50 : undefined;
+  // not focused yet: it points where a light of that kind, hung there, would point on a real show
+  const auto = s.ax === undefined || s.ay === undefined ? smartAim({ ...f, placed: p }, venue) : null;
+  const ax = s.ax !== undefined ? s.ax : auto.ax;
+  const ay = s.ay !== undefined ? s.ay : auto.ay;
+  // aim height above the floor: undefined = on the floor
+  const az = s.az !== undefined && s.az !== null && s.az !== '' ? Number(s.az) : auto ? auto.az : undefined;
   return {
     color: s.color || '#FFFFFF',
     intensity: s.intensity !== undefined ? Number(s.intensity) : 100,

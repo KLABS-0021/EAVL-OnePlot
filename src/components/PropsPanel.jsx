@@ -163,7 +163,7 @@ function SoundItemProps({ project, id, soundLib, delays, soundApi, onSelect, pla
 
       {it.kind === 'speaker' && (
         <>
-          <label className="field">Mounting<select value={it.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="flown">Flown</option><option value="ground">Ground</option><option value="stand">Stand</option></select></label>
+          <label className="field">Mounting<select value={it.mount || 'ground'} onChange={(e) => set({ mount: e.target.value })}><option value="flown">Flown</option><option value="ground">Ground</option><option value="sub">On a sub (pole)</option><option value="stand">Stand</option></select></label>
           <div className="field"><span>Aim angle (0° = towards audience)</span>
             <div className="pair">
               <button className="btn small" onClick={() => set({ rot: ((it.rot || 0) + 15 + 540) % 360 - 180 })}>⟲ 15°</button>

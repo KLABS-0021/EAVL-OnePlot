@@ -1,6 +1,7 @@
 // Real-looking 3D props: podium, tables, chairs, flight cases, desks, mixers, cameras, people.
 // Every prop is built at the origin: centre of its footprint at (0, 0), bottom at y = 0,
 // front (the side that faces the audience) towards +z. Sizes are real metres.
+import { gear } from './gear.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -344,10 +345,7 @@ function lectern(finish) {
   const o = new THREE.Group();
   const body = { wood: pm('#4A3424', { r: 0.45 }), white: pm('#EDEBE6', { r: 0.4 }), black: pm('#1A1B1F', { r: 0.35 }), acrylic: pm('#CFE3F0', { r: 0.05, op: 0.35 }) }[finish] || pm('#4A3424', { r: 0.45 });
   const trim = finish === 'acrylic' ? pm('#9AA1AB', { r: 0.3, m: 0.8 }) : pm('#1A1B1F', { r: 0.4 });
-  // side profile: front (audience, +z) taller, top slopes down to the speaker's side
-  o.add(profile([[-0.22, 0.06], [0.22, 0.06], [0.25, 1.12], [-0.25, 1.04]], 0.6, body, 'lect' + finish));
-  o.add(at(B(0.7, 0.06, 0.56, trim), 0, 0.03, 0)); // plinth
-  const lip = B(0.68, 0.035, 0.58, body); lip.position.set(0, 1.09, 0); lip.rotation.x = 0.16; o.add(lip);
+  o.add(gear('lectern', { main: body, trim }));
   o.add(at(B(0.42, 0.42, 0.01, finish === 'white' ? pm('#C9CED6') : pm('#B8923A', { r: 0.3, m: 0.6 })), 0, 0.68, 0.24)); // logo plate
   // gooseneck mic: from the top edge, curving up and back towards the speaker
   const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.1, 1.08, -0.18), new THREE.Vector3(0.1, 1.22, -0.2), new THREE.Vector3(0.08, 1.33, -0.28), new THREE.Vector3(0.06, 1.35, -0.36)]);
