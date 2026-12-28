@@ -2,7 +2,7 @@
 // SketchUp's own .skp file is closed, so the model comes in as an export: DAE (Collada), OBJ, FBX, glTF / GLB.
 // The file is kept on this device (IndexedDB); the project remembers its key, name and how it is placed.
 import * as THREE from 'three';
-import { get, set, del } from 'idb-keyval';
+import { get, set } from '../store/db.js';
 
 export const MODEL_TYPES = '.dae,.obj,.fbx,.glb,.gltf';
 export const MODEL_UNITS = [['auto', 'Auto'], ['m', 'Metres'], ['cm', 'Centimetres'], ['mm', 'Millimetres'], ['in', 'Inches'], ['ft', 'Feet']];
@@ -15,7 +15,6 @@ export async function saveModelFile(file) {
   await set(key, file);
   return { key, name: file.name, ext, mb: Math.round((file.size / 1048576) * 10) / 10, units: 'auto', x: 0, y: 0, lift: 0, rot: 0, opacity: 0.6, show: true };
 }
-export const removeModelFile = (key) => (key ? del(key) : Promise.resolve());
 
 const cache = new Map(); // key → Promise<{ object, size, unitsGuess }>
 

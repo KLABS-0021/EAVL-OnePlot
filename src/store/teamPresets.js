@@ -4,7 +4,8 @@
 //   delete any.
 // - My presets: on this device only (used when the shared database isn't available, e.g. offline).
 import { useEffect, useState } from 'react';
-import { get, set } from 'idb-keyval';
+import { get, update } from './db.js';
+import { goodPreset } from './repair.js';
 
 const LOCAL = 'oneplot:mypresets';
 const COL = 'presets';
@@ -16,9 +17,10 @@ const cap = (name) => {
 const getDb = () => (dbP = dbP || cap('db').catch(() => null));
 const getUser = () => (userP = userP || cap('user').catch(() => null));
 
-export async function listLocal() { return (await get(LOCAL)) || []; }
-async function saveLocal(rec) { const l = await listLocal(); await set(LOCAL, [...l.filter((x) => x.id !== rec.id), rec]); }
-async function removeLocal(id) { await set(LOCAL, (await listLocal()).filter((x) => x.id !== id)); }
+const arr = (v) => (Array.isArray(v) ? v : []);
+export async function listLocal() { return arr(await get(LOCAL)).filter(goodPreset); } // damaged ones are skipped
+const saveLocal = (rec) => update(LOCAL, (v) => [...arr(v).filter((x) => x && x.id !== rec.id), rec]);
+const removeLocal = (id) => update(LOCAL, (v) => arr(v).filter((x) => x && x.id !== id));
 
 const newId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -34,7 +36,7 @@ export function useSavedPresets() {
 
   useEffect(() => {
     let off = false, unsub = null;
-    listLocal().then((l) => { if (!off) setMine(l); });
+    listLocal().then((l) => { if (!off) setMine(l); }, () => {});
     (async () => {
       const [db, user] = await Promise.all([getDb(), getUser()]);
       if (off) return;
@@ -49,7 +51,7 @@ export function useSavedPresets() {
         if (off) return;
         if (!snap.metadata.fromCache) { clearTimeout(timer); setError(''); }
         setLoading(false);
-        setTeam(snap.docs.map((d) => ({ ...d.data(), id: d.id, team: true })));
+        setTeam(snap.docs.map((d) => ({ ...d.data(), id: d.id, team: true })).filter(goodPreset));
       }, () => { clearTimeout(timer); if (!off) { setLoading(false); setError('The team list is not available.'); } });
     })();
     return () => { off = true; if (unsub) unsub(); };

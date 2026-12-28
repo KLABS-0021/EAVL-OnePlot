@@ -1,12 +1,13 @@
 // Music library: songs saved on this device (IndexedDB), usable in any project — like the fixture library.
 // The project only keeps which song, which 3 minutes of it, and the cues.
-import { get, set, del } from 'idb-keyval';
+import { get, set, del, update } from './db.js';
 import { analyse, MAX_SONG_SEC } from '../model/musicCues.js';
 
 const INDEX = 'oneplot:music:index';
 export const MAX_SONG_MB = 40;
 
-export async function listSongs() { return (await get(INDEX)) || []; }
+const arr = (v) => (Array.isArray(v) ? v.filter((s) => s && s.id && s.key) : []);
+export async function listSongs() { return arr(await get(INDEX)); }
 
 let ac = null;
 const audioCtx = () => (ac = ac || new (window.AudioContext || window.webkitAudioContext)());
@@ -27,18 +28,21 @@ export async function addSong(file) {
   await set(key, file);
   const dur = Math.round(audio.duration * 100) / 100;
   const song = { id, key, name: file.name.replace(/\.[^.]+$/, ''), mb: Math.round((file.size / 1048576) * 10) / 10, dur, start: 0, end: Math.min(dur, MAX_SONG_SEC) };
-  await set(INDEX, [...(await listSongs()), song]);
+  await update(INDEX, (v) => [...arr(v), song]);
   return song;
 }
 export async function updateSong(id, patch) {
-  const list = (await listSongs()).map((s) => (s.id === id ? { ...s, ...patch } : s));
-  await set(INDEX, list);
+  const list = await update(INDEX, (v) => arr(v).map((s) => (s.id === id ? { ...s, ...patch } : s)));
   return list.find((s) => s.id === id);
 }
-export async function removeSong(id) {
-  const list = await listSongs(), s = list.find((x) => x.id === id);
-  if (s) { await del(s.key); if (urls.has(s.key)) { URL.revokeObjectURL(urls.get(s.key)); urls.delete(s.key); } }
-  await set(INDEX, list.filter((x) => x.id !== id));
+/** Take a song off the list. The sound itself stays for a while, so Undo can bring it back (restoreSong). */
+export async function removeSong(id) { await update(INDEX, (v) => arr(v).filter((x) => x.id !== id)); }
+export async function restoreSong(song) { await update(INDEX, (v) => [...arr(v).filter((x) => x.id !== song.id), song]); }
+/** Delete the sound of a removed song for good. */
+export async function purgeSong(song) {
+  if ((await listSongs()).some((x) => x.id === song.id)) return;
+  await del(song.key);
+  if (urls.has(song.key)) { URL.revokeObjectURL(urls.get(song.key)); urls.delete(song.key); }
 }
 
 const urls = new Map();

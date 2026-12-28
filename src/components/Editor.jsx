@@ -1,7 +1,14 @@
 // The editor: header with department switch, left panel, plot, right panel, status bar.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useHistory } from '../store/useHistory.js';
-import { saveProject } from '../store/storage.js';
+import { keepDraft, loadProject, saveProject, storageOk } from '../store/storage.js';
+import { makeSaver } from '../store/autosave.js';
+import { repairProject } from '../store/repair.js';
+import { onTabs, onSaveProblem, TAB } from '../store/db.js';
+import SaveBanner from './SaveBanner.jsx';
+import { askConfirm, tell } from './Dialog.jsx';
+import { SafeBox } from './CrashScreen.jsx';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
 import { DEPARTMENTS, newId, normalizeProject, stageRect, rotPt, runwayX, faceRot, stageFocus, snapDoor } from '../model/project.js';
 import { useSettings, getSettings, setSettings } from '../store/settings.js';
@@ -51,7 +58,7 @@ import { LedPreviewDialog } from './LedViews.jsx';
 import MusicDialog from './MusicDialog.jsx';
 import { autoLook, cueAt, mmss } from '../model/musicCues.js';
 import { listSongs, songUrl } from '../store/music.js';
-import { saveVideo, videoUrl, removeVideo, MAX_VIDEO_MB } from '../store/media.js';
+import { saveVideo, videoUrl, MAX_VIDEO_MB } from '../store/media.js';
 import PlotCanvas from './PlotCanvas.jsx';
 import ExportDialog from './ExportDialog.jsx';
 import VenuePanel from './VenuePanel.jsx';
@@ -76,10 +83,10 @@ const DEPT_TIPS = {
   pixel: 'Pixel: LED tape on the stage edge, truss or podium, with effects (5)',
 };
 
-export default function Editor({ initial, onClose }) {
-  const { project, change, commit, undo, redo, canUndo, canRedo } = useHistory(normalizeProject(initial));
+export default function Editor({ initial, unsaved = false, note = '', onClose: leave, onOpenProject }) {
+  const { project, change, commit, undo, redo, reset, canUndo, canRedo } = useHistory(normalizeProject(initial));
   const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
-  if (typeof window !== 'undefined') window.__oneplot = { project, drop: (P, x, y) => dropPlacing(P, x, y), move: (t, x, y) => onMove(t, x, y), commit: (t) => onCommit(t), pick: (list) => { setSelOne(null); setMulti(list); }, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
+  if (typeof window !== 'undefined') window.__oneplot = { project, change, drop: (P, x, y) => dropPlacing(P, x, y), move: (t, x, y) => onMove(t, x, y), commit: (t) => onCommit(t), pick: (list) => { setSelOne(null); setMulti(list); }, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
   const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
   const { library: ledLib, update: updateLedLib } = useLibrary('oneplot:led-library');
   const [cableDraft, setCableDraft] = useState(null);
@@ -124,10 +131,14 @@ export default function Editor({ initial, onClose }) {
   const [ledVideo, setLedVideo] = useState(null);
   const [modelInfo, setModelInfo] = useState(null); // SketchUp / 3D model: size and whether it loaded // playable link to the client video saved on this device
   const [cursor, setCursor] = useState(null);
-  const [saved, setSaved] = useState('Saved');
+  const [save, setSave] = useState({ state: storageOk() ? 'saved' : 'memory' }); // saved | saving | error | memory | conflict
+  const [problem, setProblem] = useState(note); // something else that needs saying (a library that could not be saved, damaged parts left out)
   const [fitSignal, setFitSignal] = useState(0);
   const [dialog, setDialog] = useState(null); // 'library' | 'patch'
   const first = useRef(true);
+  const synced = useRef(project);
+  const projectRef = useRef(project); projectRef.current = project;
+  const [saver] = useState(() => makeSaver({ save: saveProject, rev: initial.rev || 0, project, onState: (s) => setSave(s.state === 'saved' && !storageOk() ? { state: 'memory' } : s) }));
   const lx = project.lx;
 
   const seating = useMemo(() => seatingFor(project), [project.venue, project.items, project.info.pax, project.tables, project.lx.trusses]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,11 +148,46 @@ export default function Editor({ initial, onClose }) {
   const delays = useMemo(() => delayTimes(snd.items, soundLib), [snd.items, soundLib]);
 
   useEffect(() => {
-    if (first.current) { first.current = false; return undefined; }
-    setSaved('Saving…');
-    const t = setTimeout(() => saveProject(project).then(() => setSaved('Saved')).catch(() => setSaved('Not saved')), 500);
-    return () => clearTimeout(t);
-  }, [project]);
+    if (first.current) { first.current = false; if (unsaved) saver.touch(project); return; }
+    if (project === synced.current) return; // just read from another tab: nothing new to save
+    saver.touch(project);
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Take over the version another tab saved.
+  async function takeNewer() {
+    let p = null;
+    try { p = repairProject(await loadProject(initial.id)).project; } catch { /* below */ }
+    if (!p) { setProblem('The other version could not be read. Your work here is not lost: save it as a file.'); return; }
+    synced.current = p; saver.adopt(p.rev || 0, p); reset(p); setSave({ state: 'saved' });
+  }
+  async function keepAsCopy() {
+    const copy = { ...projectRef.current, id: newId('p'), info: { ...projectRef.current.info, event: `${projectRef.current.info.event} (copy)` } };
+    delete copy.rev;
+    try { const p = await saveProject(copy); saver.stop(); onOpenProject(p); } catch { setProblem('The copy could not be saved. Save your work as a file instead.'); }
+  }
+  useEffect(() => {
+    saver.start();
+    const offTabs = onTabs((m) => {
+      if (m.type !== 'project' || m.id !== initial.id || m.tab === TAB) return;
+      if (m.rev < 0) saver.fail('deleted'); else if (saver.clean() && m.rev > saver.rev()) takeNewer(); // nothing unsaved here: follow the other tab
+    });
+    const offProblem = onSaveProblem(setProblem);
+    // Leaving the page: finish what is being typed, note the last edits at once, and start the save.
+    const typed = () => { const el = document.activeElement; if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { try { flushSync(() => el.blur()); } catch { /* ignore */ } } };
+    const bye = () => { typed(); if (projectRef.current !== saver.last()) saver.touch(projectRef.current); if (!saver.clean() && saver.state() !== 'conflict') { keepDraft(projectRef.current, saver.rev()); saver.flush(); } };
+    const hide = () => { if (document.visibilityState === 'hidden') saver.flush(); };
+    const warn = (e) => { if (saver.state() === 'error' || saver.state() === 'conflict') { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('pagehide', bye); document.addEventListener('visibilitychange', hide); window.addEventListener('beforeunload', warn);
+    return () => { offTabs(); offProblem(); window.removeEventListener('pagehide', bye); document.removeEventListener('visibilitychange', hide); window.removeEventListener('beforeunload', warn); saver.flush(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back to projects: only leave once the last edit is really saved.
+  async function onClose() {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    await new Promise((r) => { setTimeout(r, 30); });
+    if (projectRef.current !== saver.last()) saver.touch(projectRef.current);
+    if (await saver.flush() || await askConfirm('Your last changes are not saved. Leave and lose them?', 'Leave without saving')) { saver.stop(); leave(); }
+  }
 
   // Clear a selection that no longer exists (e.g. after Undo).
   useEffect(() => {
@@ -293,19 +339,19 @@ export default function Editor({ initial, onClose }) {
       const file = e.target.files && e.target.files[0];
       e.target.value = '';
       if (!file) return;
-      const old = project.led.video && project.led.video.key;
+      // the old video stays on the device for Undo; files nobody uses are tidied away from the start page
       if (file.type.startsWith('video/')) {
-        if (file.size > MAX_VIDEO_MB * 1048576) { window.alert(`That video is ${Math.round(file.size / 1048576)} MB. Please use one under ${MAX_VIDEO_MB} MB (a short loop or a smaller export).`); return; }
-        try { const v = await saveVideo(file); setLed((l) => ({ ...l, video: v, content: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { window.alert('Could not save that video on this device.'); }
+        if (file.size > MAX_VIDEO_MB * 1048576) { tell(`That video is ${Math.round(file.size / 1048576)} MB. Please use one under ${MAX_VIDEO_MB} MB (a short loop or a smaller export).`); return; }
+        try { const v = await saveVideo(file); setLed((l) => ({ ...l, video: v, content: null, showLed: true, testPattern: false })); } catch { tell('Could not save that video on this device.'); }
         return;
       }
-      try { const r = await shrinkPhoto(file, 2400); setLed((l) => ({ ...l, content: r.url, video: null, showLed: true, testPattern: false })); if (old) removeVideo(old); } catch { /* unreadable image */ }
+      try { const r = await shrinkPhoto(file, 2400); setLed((l) => ({ ...l, content: r.url, video: null, showLed: true, testPattern: false })); } catch { tell('That picture could not be read. Try a PNG or JPG.'); }
     },
-    clearContent: () => { const old = project.led.video && project.led.video.key; setLed((l) => ({ ...l, content: null, video: null })); if (old) removeVideo(old); },
+    clearContent: () => setLed((l) => ({ ...l, content: null, video: null })),
   };
 
   const videoKey = project.led.video && project.led.video.key;
-  useEffect(() => { let off = false; videoUrl(videoKey).then((u) => { if (!off) setLedVideo(u); }); return () => { off = true; }; }, [videoKey]);
+  useEffect(() => { let off = false; videoUrl(videoKey).then((u) => { if (!off) setLedVideo(u); }, () => { if (!off) setLedVideo(null); }); return () => { off = true; }; }, [videoKey]);
 
   // ---------- SHOW LIGHT ----------
   const show = { ...emptyShow(), ...(lx.show || {}) };
@@ -371,7 +417,7 @@ export default function Editor({ initial, onClose }) {
           const data = invert ? await makeLogoMask(src, true) : probe;
           setLx((l) => ({ ...l, show: { ...emptyShow(), ...(l.show || {}), logoGobo: { name: file.name, src, data, invert } } }));
           slApi.apply({ gobo: 'logo' });
-        } catch { window.alert('That picture could not be read. Try a PNG or JPG.'); }
+        } catch { tell('That picture could not be read. Try a PNG or JPG.'); }
       };
       r.readAsDataURL(file);
     },
@@ -455,7 +501,7 @@ export default function Editor({ initial, onClose }) {
     const m = project.sound.music; if (!m) return;
     const song = (await listSongs()).find((x) => x.id === m.songId);
     const url = await songUrl(song);
-    if (!url) { window.alert(`The song “${m.name}” isn't on this device. Add it again in SX → ♫ Music.`); return; }
+    if (!url) { tell(`The song “${m.name}” isn't on this device. Add it again in SX → ♫ Music.`); return; }
     const audio = new Audio(url);
     audio.currentTime = m.start || 0;
     const before = { state: show.state, move: show.move, on: show.on, current: show.current };
@@ -482,7 +528,7 @@ export default function Editor({ initial, onClose }) {
       if (t >= len || audio.ended) { stopMusicShow(); return; }
       run.raf = requestAnimationFrame(tick);
     };
-    try { await audio.play(); } catch { window.alert('Tap ♫ Music show again to start the sound.'); musicRun.current = null; return; }
+    try { await audio.play(); } catch { tell('Tap ♫ Music show again to start the sound.'); musicRun.current = null; return; }
     setMusicShow({ on: true, t: 0, len, label: '' });
     run.raf = requestAnimationFrame(tick);
   }
@@ -908,7 +954,7 @@ export default function Editor({ initial, onClose }) {
     return false;
   }
   function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }
-  function saveProjectFile() { saveFile(new Blob([projectToFile(project)], { type: 'application/json' }), `${safeName(project.info.event)}.oneplot.json`); }
+  function saveProjectFile() { saveFile(new Blob([projectToFile(project, { lx: library, sound: soundLib, led: ledLib })], { type: 'application/json' }), `${safeName(project.info.event)}.oneplot.json`); }
   function pasteClip() {
     let p = project; const made = [];
     clip.current.forEach((t) => { const r = duplicateOf(p, t); if (r.target !== t) { p = r.project; made.push(r.target); } });
@@ -1382,12 +1428,13 @@ export default function Editor({ initial, onClose }) {
           <div className="lab-actions glass">
             <button className="btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
             <button className="btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-            <span className={'lab-saved ' + (saved === 'Saved' ? 'ok' : 'muted')}>{saved === 'Saved' ? '✓ Saved' : saved}</span>
+            <span className={'lab-saved ' + (save.state === 'saved' ? 'ok' : save.state === 'saving' ? 'muted' : 'bad')} role="status">{save.state === 'saved' ? '✓ Saved' : save.state === 'saving' ? 'Saving…' : 'Not saved'}</span>
             <button className="btn primary" onClick={() => { setPlacing(null); setDialog('export'); }}>Export</button>
           </div>
         </div>
       </header>
 
+      <SaveBanner save={save} problem={problem} onDismiss={() => setProblem('')} onRetry={() => saver.flush()} onFile={saveProjectFile} onNewer={takeNewer} onCopy={keepAsCopy} onKeep={async () => { saver.touch(projectRef.current); await saver.flush({ force: true }); }} />
       <div className="toolbar glass" style={{ '--dept': d.color }}>
         <b className="lab-dept-name">{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>
         {dept === 'all' && !venueOpen && (musicShow.on
@@ -1566,7 +1613,7 @@ export default function Editor({ initial, onClose }) {
       {dialog === 'sndlib' && <LibraryDialog kind="sound" library={soundLib} update={updateSoundLib} onAddToShow={(l) => { setDialog(null); setDept('sound'); setTab('dept'); setSel(null); setPlacing({ type: 'sound', kind: 'speaker', libId: l.id }); updateSoundLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'ledlib' && <LibraryDialog kind="led" library={ledLib} update={updateLedLib} onAddToShow={(l) => { setDialog(null); setDept('led'); setTab('dept'); ledApi.addWall(l.id); updateLedLib((lib) => lib.map((x) => (x.id === l.id ? { ...x, lastUsed: Date.now() } : x))); }} onClose={() => setDialog(null)} />}
       {dialog === 'savepreset' && <SavePresetDialog defaultMount={guessMount(lx.trusses)} lights={lx.groups.reduce((a, g) => a + g.qty, 0)} onSave={(meta) => snapshotRig(lx, project.venue, meta)} onClose={() => setDialog(null)} />}
-      {dialog === 'presets' && <PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} />}
+      {dialog === 'presets' && <SafeBox what="The light presets" onClose={() => setDialog(null)}><PresetsDialog venue={project.venue} stageH={Number((project.view3d && project.view3d.stageH) ?? 1)} library={library} hasRig={lx.groups.length > 0} onApply={applyPreset} onClose={() => setDialog(null)} /></SafeBox>}
       {dialog === 'export' && <ExportDialog data={{ project, seating, fixtures, patch, soundLib, delays, ledLib }} dept={dept} change={change} commit={commit} onClose={() => setDialog(null)} />}
       {dialog === 'music' && <MusicDialog project={project} change={change} looks={show.looks || []} onClose={() => setDialog(null)} />}
       {dialog === 'ledpreview' && <LedPreviewDialog project={project} library={ledLib} video={ledVideo} onClose={() => setDialog(null)} />}

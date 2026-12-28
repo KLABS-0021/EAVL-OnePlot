@@ -787,3 +787,14 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .link-btn { border: 0; background: none; padding: 0 2px; color: var(--accent, #2E90FA); text-decoration: underline; cursor: pointer; font: inherit; }
 .lab .vid-sound { flex-wrap: wrap; }
 .lab-placing.lab-smart { top: 234px; }
+
+/* Not saved: always visible, on every screen size */
+.save-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 60; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: min(720px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 12px; background: #FFFAEB; border: 1px solid #FDB022; color: #7A2E0E; font-size: 13px; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+.save-banner .btn { background: #fff; color: #1B2430; border: 1px solid #D0D5DD; }
+.save-banner .btn.primary { background: #1B2430; color: #fff; border-color: #1B2430; }
+.lab-saved.bad { color: #FDA29B; font-weight: 700; }
+.crash { max-width: 520px; margin: 14vh auto 0; padding: 0 20px; }
+.crash h1 { font-size: 24px; margin: 0 0 8px; }
+.crash-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.crash details { color: #667085; font-size: 13px; }
+.crash code { display: block; margin-top: 6px; white-space: pre-wrap; }

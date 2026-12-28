@@ -1,7 +1,8 @@
 // Left panel in 3D: building settings (heights, colours, ceiling, people, haze).
 import { useState } from 'react';
 import Range from './Range.jsx';
-import { MODEL_TYPES, MODEL_UNITS, MAX_MODEL_MB, saveModelFile, removeModelFile } from '../three/refModel.js';
+import { MODEL_TYPES, MODEL_UNITS, MAX_MODEL_MB, saveModelFile } from '../three/refModel.js';
+import { tell } from './Dialog.jsx';
 import NumInput from './NumInput.jsx';
 import { settings3d } from '../three/build.js';
 import { TablesBox } from './VenuePanel.jsx';
@@ -58,19 +59,17 @@ function ModelBox({ project, change, info }) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > MAX_MODEL_MB * 1048576) { window.alert(`That model is ${Math.round(file.size / 1048576)} MB. Please export a lighter one (under ${MAX_MODEL_MB} MB): hide people, plants and furniture you don't need.`); return; }
+    if (file.size > MAX_MODEL_MB * 1048576) { tell(`That model is ${Math.round(file.size / 1048576)} MB. Please export a lighter one (under ${MAX_MODEL_MB} MB): hide people, plants and furniture you don't need.`); return; }
     const ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (!['dae', 'obj', 'fbx', 'glb', 'gltf'].includes(ext)) { window.alert('Please choose a DAE, OBJ, FBX or glTF / GLB file. In SketchUp: File → Export → 3D Model.'); return; }
+    if (!['dae', 'obj', 'fbx', 'glb', 'gltf'].includes(ext)) { tell('Please choose a DAE, OBJ, FBX or glTF / GLB file. In SketchUp: File → Export → 3D Model.'); return; }
     setBusy('Loading the model…');
     try {
-      const old = m && m.key;
       const rec = await saveModelFile(file);
       change((p) => ({ ...p, view3d: { ...(p.view3d || {}), model: rec } }));
-      if (old) removeModelFile(old);
-    } catch { window.alert('Could not save that model on this device.'); }
+    } catch { tell('Could not save that model on this device.'); }
     setBusy('');
   }
-  function remove() { const old = m && m.key; change((p) => ({ ...p, view3d: { ...(p.view3d || {}), model: null } })); if (old) removeModelFile(old); }
+  function remove() { change((p) => ({ ...p, view3d: { ...(p.view3d || {}), model: null } })); } // the file itself stays for Undo; it is tidied away later
   return (
     <div className="model-box">
       <h4>SketchUp model</h4>

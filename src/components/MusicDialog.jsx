@@ -5,8 +5,10 @@
 // 4. Change any cue: its look (a ready one or one of your saved looks), move it a bar earlier / later, add or delete.
 // Then in Overview press ♫ Music show: SHOW LIGHT plays with the song.
 import { useEffect, useRef, useState } from 'react';
-import { listSongs, addSong, updateSong, removeSong, songUrl, analyseSong, MAX_SONG_MB } from '../store/music.js';
+import { listSongs, addSong, updateSong, removeSong, restoreSong, purgeSong, songUrl, analyseSong, MAX_SONG_MB } from '../store/music.js';
 import { MAX_SONG_SEC, CUE_KINDS, mmss, cueAt } from '../model/musicCues.js';
+import { projectsWithSong } from '../store/storage.js';
+import { askConfirm } from './Dialog.jsx';
 import Backdrop from './Backdrop.jsx';
 
 export default function MusicDialog({ project, change, looks = [], onClose }) {
@@ -17,12 +19,30 @@ export default function MusicDialog({ project, change, looks = [], onClose }) {
   const [err, setErr] = useState('');
   const [t, setT] = useState(0); // preview time (s, from the window start)
   const [playing, setPlaying] = useState(false);
+  const [gone, setGone] = useState(null); // the song just deleted (can be brought back until this window closes)
+  const goneRef = useRef([]);
   const audio = useRef(null);
   const song = songs.find((s) => s.id === pickId) || null;
   const plan = music && music.songId === pickId ? music : null;
 
-  useEffect(() => { listSongs().then((l) => { setSongs(l); if (!pickId && l.length) setPickId(l[0].id); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (audio.current) audio.current.pause(); }, []);
+  useEffect(() => { listSongs().then((l) => { setSongs(l); if (!pickId && l.length) setPickId(l[0].id); }, () => setErr('The songs on this device could not be read. Close this window and try again.')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (audio.current) audio.current.pause(); goneRef.current.forEach((s) => purgeSong(s).catch(() => {})); }, []);
+
+  async function removeIt() {
+    stop();
+    const here = music && music.songId === song.id;
+    const other = (await projectsWithSong(song.id)).filter((p) => p.id !== project.id).map((p) => p.name);
+    const used = [here && 'this project', ...other.slice(0, 3).map((n) => `“${n}”`), other.length > 3 && `${other.length - 3} more`].filter(Boolean);
+    if (!(await askConfirm(`Delete “${song.name}” from this device?${used.length ? ` It is used in ${used.join(', ')}. The light cues stay, but there will be no sound.` : ''}`, 'Delete song'))) return;
+    try { await removeSong(song.id); } catch { setErr('The song could not be deleted. Try again.'); return; }
+    goneRef.current.push(song); setGone(song);
+    const l = await listSongs(); setSongs(l); setPickId(l[0] ? l[0].id : null);
+  }
+  async function bringBack() {
+    try { await restoreSong(gone); } catch { setErr('The song could not be brought back. Try again.'); return; }
+    goneRef.current = goneRef.current.filter((s) => s.id !== gone.id);
+    setSongs(await listSongs()); setPickId(gone.id); setGone(null);
+  }
 
   async function add(e) {
     const f = e.target.files && e.target.files[0]; e.target.value = '';
@@ -94,7 +114,8 @@ export default function MusicDialog({ project, change, looks = [], onClose }) {
               </button>
             ))}
             <label className="btn small upload">+ Add a song<input type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" onChange={add} /></label>
-            {song && <button className="linkbtn" onClick={async () => { stop(); await removeSong(song.id); const l = await listSongs(); setSongs(l); setPickId(l[0] ? l[0].id : null); }}>Delete “{song.name}” from this device</button>}
+            {song && <button className="linkbtn" onClick={removeIt}>Delete “{song.name}” from this device</button>}
+            {gone && <p className="small song-gone" role="status">Deleted “{gone.name}”. <button className="linkbtn" onClick={bringBack}>Undo</button></p>}
           </div>
           <div className="music-main">
             {!song && <p className="muted">Add a song to start.</p>}

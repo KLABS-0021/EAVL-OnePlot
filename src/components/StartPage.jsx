@@ -1,31 +1,38 @@
 // Start page: recent projects and the New project form.
 import { useEffect, useRef, useState } from 'react';
-import { listProjects, loadProject, saveProject, deleteProject, storageOk } from '../store/storage.js';
+import { listProjects, loadProject, saveProject, deleteProject, storageOk, tidyFiles } from '../store/storage.js';
 import { createProject } from '../model/project.js';
 import { askConfirm } from './Dialog.jsx';
 import Logo from './Logo.jsx';
 import NumInput from './NumInput.jsx';
-import { projectToFile, projectFromFile } from '../store/projectFile.js';
+import { projectToFile, projectFromFile, gearFromFile } from '../store/projectFile.js';
+import { addGear, readLibraries } from '../store/library.js';
+import { onTabs } from '../store/db.js';
 import { saveFile, safeName } from '../export/download.js';
 import Backdrop from './Backdrop.jsx';
 
-export default function StartPage({ onOpen }) {
+export default function StartPage({ onOpen, note = '' }) {
   const [projects, setProjects] = useState([]);
   const [showNew, setShowNew] = useState(false);
   const [q, setQ] = useState('');
-  const [fileErr, setFileErr] = useState('');
+  const [fileErr, setFileErr] = useState(note);
   const fileRef = useRef(null);
 
-  const refresh = () => listProjects().then(setProjects);
-  useEffect(() => { refresh(); }, []);
+  const refresh = () => listProjects().then(setProjects, () => setFileErr('Your projects could not be read just now. Reload the page to try again.'));
+  useEffect(() => { refresh(); tidyFiles(); return onTabs((m) => { if (m.type === 'project') refresh(); }); }, []);
 
   async function open(id) {
-    const p = await loadProject(id);
-    if (p) onOpen(p);
+    setFileErr('');
+    try {
+      const p = await loadProject(id);
+      if (p) onOpen(p); else setFileErr('That project is not on this device any more.');
+    } catch { setFileErr('That project could not be read just now. Please try again.'); }
   }
+  // A project that could not be saved still opens; the editor says so and keeps trying.
+  async function start(p) { let q = p, unsaved = false; try { q = await saveProject(p); } catch { unsaved = true; } onOpen(q, { unsaved }); }
   async function remove(p) {
     if (!(await askConfirm(`Delete "${p.event}"? This cannot be undone.`, 'Delete'))) return;
-    await deleteProject(p.id);
+    try { await deleteProject(p.id); } catch { setFileErr('That project could not be deleted. Please try again.'); }
     refresh();
   }
 
@@ -36,13 +43,18 @@ export default function StartPage({ onOpen }) {
     if (!f) return;
     setFileErr('');
     try {
-      const p = await saveProject(projectFromFile(await f.text()));
-      onOpen(p);
+      const text = await f.text(), p = projectFromFile(text);
+      await addGear(gearFromFile(text)); // the lights, speakers and panels it uses
+      await start(p);
     } catch (err) { setFileErr(err.message || 'Could not open that file.'); }
   }
   async function saveAsFile(meta) {
-    const p = await loadProject(meta.id);
-    if (p) await saveFile(new Blob([projectToFile(p)], { type: 'application/json' }), `${safeName(p.info.event)}.oneplot.json`);
+    setFileErr('');
+    try {
+      const p = await loadProject(meta.id);
+      if (!p) { setFileErr('That project is not on this device any more.'); return; }
+      await saveFile(new Blob([projectToFile(p, await readLibraries())], { type: 'application/json' }), `${safeName(p.info && p.info.event)}.oneplot.json`);
+    } catch { setFileErr('The file could not be made. Please try again.'); }
   }
 
   const shown = projects.filter((p) => !q || (p.event + ' ' + p.venue).toLowerCase().includes(q.toLowerCase()));
@@ -92,7 +104,7 @@ export default function StartPage({ onOpen }) {
           )}
         </section>
       </main>
-      {showNew && <NewProject onCancel={() => setShowNew(false)} onCreate={async (info) => { const p = await saveProject(createProject(info)); onOpen(p); }} />}
+      {showNew && <NewProject onCancel={() => setShowNew(false)} onCreate={(info) => start(createProject(info))} />}
     </div>
   );
 }

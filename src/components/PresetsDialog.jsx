@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PRESETS, STYLES, MOUNTS, mountOf, buildRig } from '../model/presets.js';
 import { placeSaved, savedCount } from '../model/savedPresets.js';
 import { useSavedPresets } from '../store/teamPresets.js';
+import { askConfirm } from './Dialog.jsx';
 import Backdrop from './Backdrop.jsx';
 
 export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onApply, onClose }) {
@@ -87,7 +88,7 @@ export default function PresetsDialog({ venue, stageH = 1, library, hasRig, onAp
               </tbody>
             </table>}
             {missing.length > 0 && <p className="error small">Missing from your fixture library: {missing.map((m) => m[0]).join(', ')}{sp ? ' (those lights are left out)' : ''}</p>}
-            {sp && saved.canDelete(sp) && <button className="linkbtn danger" onClick={async () => { if (window.confirm(`Delete the preset “${sp.name}”${sp.team ? ' for the whole team' : ''}?`)) { await saved.remove(sp); setSavedPick(null); } }}>Delete this preset</button>}
+            {sp && saved.canDelete(sp) && <button className="linkbtn danger" onClick={async () => { if (await askConfirm(`Delete the preset “${sp.name}”${sp.team ? ' for the whole team' : ''}?`, 'Delete')) { await saved.remove(sp); setSavedPick(null); } }}>Delete this preset</button>}
             {hasRig && (sp || mount !== 'saved') && (
               <div className="seg settings-seg" role="group" aria-label="Replace or add">
                 <button className={mode === 'replace' ? 'on' : ''} onClick={() => setMode('replace')}>Replace current rig</button>

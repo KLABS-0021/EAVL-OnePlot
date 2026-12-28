@@ -1,6 +1,6 @@
 // Client videos for the LED walls. A video is too big to keep inside the project, so it is saved
 // on this device (IndexedDB) under its own key; the project only remembers that key and the file name.
-import { get, set, del } from 'idb-keyval';
+import { get, set } from './db.js';
 
 const urls = new Map(); // key → object URL
 export const MAX_VIDEO_MB = 300;
@@ -18,11 +18,6 @@ export async function videoUrl(key) {
   const u = URL.createObjectURL(blob);
   urls.set(key, u);
   return u;
-}
-export async function removeVideo(key) {
-  if (!key) return;
-  if (urls.has(key)) { URL.revokeObjectURL(urls.get(key)); urls.delete(key); }
-  await del(key);
 }
 
 // One playing <video> per file, shared by the 3D view and the front views (muted, looping).
