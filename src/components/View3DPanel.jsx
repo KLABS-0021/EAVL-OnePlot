@@ -10,7 +10,7 @@ import { TablesBox } from './VenuePanel.jsx';
 const FLOORS = [['#7A3B46', 'Ballroom carpet'], ['#3A4A6B', 'Blue carpet'], ['#5E5A55', 'Grey carpet'], ['#B89B72', 'Wood'], ['#D9D6CF', 'Marble'], ['#1C1D20', 'Black']];
 const WALLS = [['#EEEBE4', 'Cream'], ['#FFFFFF', 'White'], ['#C9C3B8', 'Beige'], ['#3A3D44', 'Dark grey'], ['#16171A', 'Black drape']];
 
-export default function View3DPanel({ project, change, tablesApi, seating, modelInfo = null }) {
+export default function View3DPanel({ project, change, tablesApi, seating, modelInfo = null, moving = false, setMoving = () => {} }) {
   const s = settings3d(project);
   const set = (patch, record = true) => change((p) => ({ ...p, view3d: { ...settings3d(p), ...patch } }), record);
   const Swatches = ({ list, value, field }) => (
@@ -21,7 +21,7 @@ export default function View3DPanel({ project, change, tablesApi, seating, model
   );
   return (
     <div className="panel-body v3-panel">
-      <ModelBox project={project} change={change} info={modelInfo} />
+      <ModelBox project={project} change={change} info={modelInfo} moving={moving} setMoving={setMoving} />
       <p className="hint small">The 3D model is built from your 2D layout. Click an item, then use Move · Rotate · Height · Scale (top left of the 3D view) or type exact numbers on the right. Both views stay in sync.</p>
       <h4>Room</h4>
       <div className="row2">
@@ -51,10 +51,10 @@ export default function View3DPanel({ project, change, tablesApi, seating, model
 }
 
 // SketchUp model: import an export (DAE / OBJ / FBX / glTF), then line it up with the room.
-function ModelBox({ project, change, info }) {
+function ModelBox({ project, change, info, moving, setMoving }) {
   const m = project.view3d && project.view3d.model;
   const [busy, setBusy] = useState('');
-  const setM = (patch) => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), model: { ...p.view3d.model, ...patch } } }));
+  const setM = (patch, rec = true) => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), model: { ...p.view3d.model, ...patch } } }), rec);
   async function pick(e) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -85,8 +85,14 @@ function ModelBox({ project, change, info }) {
           <label className="field">Units in the file
             <select value={m.units || 'auto'} onChange={(e) => setM({ units: e.target.value })}>{MODEL_UNITS.map(([id, label]) => <option key={id} value={id}>{label}{id === 'auto' && info && info.units ? ` (${info.units})` : ''}</option>)}</select>
           </label>
+          <button className={'btn small' + (moving ? ' primary' : '')} aria-pressed={moving} onClick={() => setMoving(!moving)}>{moving ? '✓ Done placing' : 'Move it in the 3D view'}</button>
+          {moving && <p className="hint small">Drag the arrows. Use Rotate and Height at the top of the 3D view to turn or raise it.</p>}
+          <div className="row2">
+            <button className="btn small" onClick={() => setM({ tipX: ((Number(m.tipX) || 0) + 270) % 360 })} title="The model is lying down? Tip it a quarter turn">Stand it up</button>
+            <button className="btn small" onClick={() => setM({ tipZ: ((Number(m.tipZ) || 0) + 90) % 360 })} title="The model is on its side? Roll it a quarter turn">Roll to the side</button>
+          </div>
           <span className="muted small">See-through {Math.round((m.opacity ?? 0.6) * 100)}%</span>
-          <Range min="0.1" max="1" step="0.05" aria-label="Model opacity" value={m.opacity ?? 0.6} onChange={(e) => setM({ opacity: Number(e.target.value) })} />
+          <Range min="0.1" max="1" step="0.05" aria-label="Model opacity" value={m.opacity ?? 0.6} onChange={(e) => setM({ opacity: Number(e.target.value) }, false)} />
           <div className="row2">
             <label className="field">Move X (m)<NumInput aria-label="Model X" step="0.1" value={m.x || 0} onChange={(e) => setM({ x: Number(e.target.value) || 0 })} /></label>
             <label className="field">Move Y (m)<NumInput aria-label="Model Y" step="0.1" value={m.y || 0} onChange={(e) => setM({ y: Number(e.target.value) || 0 })} /></label>

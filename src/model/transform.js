@@ -63,6 +63,10 @@ export function setTruss(lx, id, patch) {
 export function numbersOf(project, t, { ledLib = [], soundLib = [], fixtures = [] } = {}) {
   if (!t) return null;
   const v = project.venue;
+  if (t.kind === 'model') {
+    const m = project.view3d && project.view3d.model; if (!m) return null;
+    return { x: Number(m.x) || 0, y: Number(m.y) || 0, elev: Number(m.lift) || 0, rot: Number(m.rot) || 0, rotStep: 5, labels: { elev: 'Raised' }, steps: {}, min: {}, title: '3D model' };
+  }
   if (t.kind === 'stage') {
     if (!v.stage || !v.stage.w) return null;
     if (t.id === 'runway') return { runX: Number(v.stage.runX) || 0, runW: v.stage.runW, runD: v.stage.runD, labels: { runX: 'Slide (0 = centre)', runW: 'Runway width', runD: 'Runway length' }, steps: { runX: 0.5, runW: 0.5, runD: 0.5 }, min: { runW: 0.5, runD: 0.5 } };
@@ -135,6 +139,10 @@ export function setNumber(project, t, field, value, { ledLib = [], soundLib = []
   const n = Number(value);
   if (!Number.isFinite(n)) return project;
   const mapItems = (fn) => ({ ...project, items: project.items.map((i) => (i.id === t.id ? fn(i) : i)) });
+  if (t.kind === 'model') {
+    const m = project.view3d && project.view3d.model, key = { x: 'x', y: 'y', elev: 'lift', rot: 'rot' }[field];
+    return m && key ? { ...project, view3d: { ...project.view3d, model: { ...m, [key]: field === 'rot' ? deg360(n) : r2(n) } } } : project;
+  }
   if (t.kind === 'stage') {
     const st = project.venue.stage;
     if (field === 'elev') return { ...project, view3d: { ...(project.view3d || {}), stageH: r2(clamp(n, 0, 3)) } };

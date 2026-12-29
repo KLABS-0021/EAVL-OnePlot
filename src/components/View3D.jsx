@@ -13,7 +13,8 @@ import { hangHeight } from '../model/showlight.js';
 import { roomPolygon, pointInPolygon, stageRect } from '../model/project.js';
 import { wallSpec } from '../model/led.js';
 import { numbersOf } from '../model/transform.js';
-import { trussMid } from '../model/truss.js';
+import { trussMid, onTruss } from '../model/truss.js';
+import { applyFade } from '../three/fade.js';
 import { useSettings, setSettings } from '../store/settings.js';
 import { currentKeys } from '../store/shortcuts.js';
 import { loadModel, placeModel } from '../three/refModel.js';
@@ -37,8 +38,11 @@ function ToolIcon({ id }) {
   return <svg {...p}><rect x="3" y="11" width="10" height="10" rx="1" /><path d="M13 11V3h8v8h-8M16 8l5-5M17 3h4v4" /></svg>;
 }
 
+const MODEL_T = { kind: 'model', id: 'model' };
+
 export default function View3D(props) {
-  const { active, project, fixtures, seating, soundLib, ledLib, sel, multi = [], showLight, clock, cmd, numOpts, ledVideo = null } = props;
+  const { active, project, fixtures, seating, soundLib, ledLib, sel: selIn, multi = [], modelMove = false, fade = {}, showLight, clock, cmd, numOpts, ledVideo = null } = props;
+  const sel = modelMove ? MODEL_T : selIn; // placing the SketchUp model: the tools work on the model
   const wrap = useRef(null);
   const ctx = useRef(null);
   const [walk, setWalk] = useState(false);
@@ -55,7 +59,8 @@ export default function View3D(props) {
   const [fps, setFps] = useState(0);
   const s = settings3d(project);
   const latest = useRef(props);
-  latest.current = props;
+  latest.current = modelMove ? { ...props, sel } : props;
+  const [modelTick, setModelTick] = useState(0); // the 3D model was read and placed
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const fpsRef = useRef(fpsOn);
@@ -128,7 +133,7 @@ export default function View3D(props) {
     if (!modelInfo) { c.groups.model.clear(); dirty(); if (props.onModelInfo) props.onModelInfo(null); return undefined; }
     loadModel(modelInfo).then((loaded) => {
       if (off || !ctx.current) return;
-      const r = placeModel(c.groups.model, loaded, modelInfo);
+      const r = placeModel(c.groups.model, loaded, modelInfo); setModelTick((n) => n + 1);
       if (props.onModelInfo) props.onModelInfo(loaded ? { ...(r || {}), ok: true } : { ok: false, missing: true });
       dirty();
     }).catch((err) => { if (!off && props.onModelInfo) props.onModelInfo({ ok: false, error: String(err && err.message || err) }); });
@@ -139,7 +144,7 @@ export default function View3D(props) {
 
   // ---------- rebuild parts only when their own data changes ----------
   const v3 = project.view3d || {};
-  const roomKey = JSON.stringify([project.venue, project.items, { ...v3, house: 0, downlights: 0 }]); // house lights have their own key
+  const roomKey = JSON.stringify([project.venue, project.items, { ...v3, house: 0, downlights: 0, fade: 0 }]); // house lights have their own key
   const houseKey = JSON.stringify([roomPolygon(project.venue), v3.house, v3.downlights, v3.wallH]);
   const aims = (project.lx.show && project.lx.show.state) || {};
   const lxKey = JSON.stringify([fixtures.map((f) => [f.key, f.placed, f.libId, f.type, f.name, aims[f.key] ? [Math.round(aims[f.key].ax * 10), Math.round(aims[f.key].ay * 10), aims[f.key].az] : null]), project.lx.trusses]);
@@ -151,7 +156,7 @@ export default function View3D(props) {
   useEffect(() => { const c = ctx.current; if (c) { buildSound(c.groups.sound, project, soundLib, s); dirty(); } }, [project.sound, soundLib, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { c.videoOn = buildLed(c.groups.led, project, ledLib, s, ledVideo); dirty(); } }, [project.led, ledLib, roomKey, ledVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = ctx.current; if (c) { buildUtil(c.groups.util, project, s); dirty(); } }, [project.util, project.sound.cables, roomKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const c = ctx.current; if (c) { c.groups.util.visible = !!props.showUtil; dirty(); } }, [props.showUtil]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const c = ctx.current; if (c) { c.groups.util.visible = !!props.showUtil && (fade.util ?? 1) > 0; dirty(); } }, [props.showUtil, fade.util]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // names above lights, speakers, trusses and LED walls
   useEffect(() => {
@@ -252,6 +257,8 @@ export default function View3D(props) {
     c.dirty = true;
   }, [showLight, roomKey, project.led, ledLib, seating, ledTick, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // see-through level of each department
+  useEffect(() => { const c = ctx.current; if (c) { c.fade = fade; dirty(); } }, [JSON.stringify(fade)]); // eslint-disable-line react-hooks/exhaustive-deps
   // selection boxes (they follow an item while you drag it)
   useEffect(() => {
     const c = ctx.current; if (!c) return;
@@ -272,15 +279,16 @@ export default function View3D(props) {
     const tc = c.tc;
     const root = single && !walk && active ? findRoot(single) : null;
     // Move = grab the item itself (no handles in the way); Rotate / Height / Scale use handles
-    if (!root || tool === 'move' || !toolOk(tool, nums)) { if (tc.object) tc.detach(); c.dirty = true; return; }
+    if (!root || (tool === 'move' && !modelMove) || !toolOk(tool, nums)) { if (tc.object) tc.detach(); c.dirty = true; return; }
     if (tc.object !== root) tc.attach(root);
     tc.showX = true; tc.showY = true; tc.showZ = true;
     tc.setTranslationSnap(null); tc.setRotationSnap(null); tc.setScaleSnap(null);
-    if (tool === 'height') { tc.setMode('translate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setTranslationSnap(0.05); }
+    if (tool === 'move') { tc.setMode('translate'); tc.setSpace('world'); tc.showY = false; tc.setTranslationSnap(0.1); }
+    else if (tool === 'height') { tc.setMode('translate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setTranslationSnap(0.05); }
     else if (tool === 'rotate') { tc.setMode('rotate'); tc.setSpace('world'); tc.showX = false; tc.showZ = false; tc.setRotationSnap(THREE.MathUtils.degToRad(nums.rotStep || 15)); }
     else { tc.setMode('scale'); tc.setSpace('local'); tc.showX = nums.w !== undefined; tc.showY = nums.tall !== undefined; tc.showZ = nums.d !== undefined; }
     c.dirty = true;
-  }, [single && single.kind, single && single.id, tool, walk, active, lxKey, project.sound, project.led, project.util, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [single && single.kind, single && single.id, tool, walk, active, modelTick, modelMove, lxKey, project.sound, project.led, project.util, roomKey, seating, tableSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function tcStart() {
     const c = ctx.current, P = latest.current, o = c.tc.object; if (!o) return;
@@ -329,7 +337,7 @@ export default function View3D(props) {
     const P = latest.current, { o, n, t } = S;
     if (S.mode === 'move') {
       const dx = o.position.x - S.pos.x, dz = o.position.z - S.pos.z;
-      if (Math.abs(dx) + Math.abs(dz) > 1e-6) { P.onMove(t, snap(n.x + dx), snap(n.y + dz)); P.onCommit(t); }
+      if (Math.abs(dx) + Math.abs(dz) > 1e-6) { if (t.kind === 'model') P.onSet(t, { x: snap(n.x + dx), y: snap(n.y + dz) }); else { P.onMove(t, snap(n.x + dx), snap(n.y + dz)); P.onCommit(t); } }
     } else if (S.mode === 'height') {
       const dy = o.position.y - S.pos.y;
       if (Math.abs(dy) > 1e-6) P.onSet(t, { elev: Math.round((n.elev + dy) * 100) / 100 });
@@ -481,7 +489,7 @@ export default function View3D(props) {
       if (c.focus && !c.fly) followFocus(c);
       if (c.walk) walkStep(c, dt); else if (!c.recording) c.controls.update();
       if (c.videoOn && now - (c.lastVid || 0) > 33) { c.lastVid = now; c.dirty = true; } // a playing video on the LED: ~30 frames a second
-      if (c.dirty) { c.renderer.render(c.scene, c.camera); c.dirty = false; c.frames += 1; }
+      if (c.dirty) { applyFade(c.groups, c.fade); c.renderer.render(c.scene, c.camera); c.dirty = false; c.frames += 1; }
       if (now - c.fpsT > 1000) { if (fpsRef.current) setFps(Math.round((c.frames * 1000) / (now - c.fpsT))); c.frames = 0; c.fpsT = now; }
       c.raf = requestAnimationFrame(tick);
     };
@@ -568,6 +576,16 @@ export default function View3D(props) {
     if (c.walk) setWalkMode(false);
     moveCamera(new THREE.Vector3(...vw.pos), new THREE.Vector3(...vw.target), instant);
   }
+  /** Slide the whole view sideways or up / down the room, the same way a Shift-drag does. */
+  function slide(key, big) {
+    const c = ctx.current; if (!c || c.recording) return;
+    const from = c.fly ? c.fly.p1 : c.camera.position, look = c.fly ? c.fly.t1 : c.controls.target;
+    const fwd = new THREE.Vector3().subVectors(look, from), step = Math.max(0.3, fwd.length() * (big ? 0.18 : 0.05));
+    fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
+    const mv = key === 'ArrowUp' ? fwd : key === 'ArrowDown' ? fwd.negate() : new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).multiplyScalar(key === 'ArrowRight' ? 1 : -1);
+    mv.multiplyScalar(step);
+    c.fly = null; c.camera.position.copy(from.clone().add(mv)); c.controls.target.copy(look.clone().add(mv)); c.controls.update(); c.dirty = true;
+  }
   function setWalkMode(on) {
     const c = ctx.current; if (!c) return;
     c.walk = on; c.controls.enabled = !on; setWalk(on);
@@ -612,6 +630,9 @@ export default function View3D(props) {
       if (e.key === 'Escape' && c.walk) setWalkMode(false);
       if (e.key === 'Escape' && c.focus) unfocus();
       if (c.walk && e.key.startsWith('Arrow')) e.preventDefault();
+      // nothing selected: the arrows slide the view (Shift = a bigger step)
+      const L = latest.current;
+      if (!c.walk && e.key.startsWith('Arrow') && !e.defaultPrevented && !L.sel && !((L.multi || []).length > 1) && !document.querySelector('.backdrop')) { e.preventDefault(); slide(e.key, e.shiftKey); }
       // M / R / H / S tools are run by the editor's shortcuts (so changed keys work here too)
     };
     const up = (e) => { const c = ctx.current; if (c) c.keys[k(e)] = false; };
@@ -682,9 +703,11 @@ export default function View3D(props) {
   function pick(e) {
     const c = ctx.current;
     const rayObj = setRay(e);
-    const list = [c.groups.pixel, c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
+    if (latest.current.modelMove) return { hit: null, t: null, ray: rayObj, any: null }; // placing the model: nothing else moves
+    let list = [c.groups.pixel, c.groups.beams, c.groups.lx, c.groups.sound, c.groups.led, c.groups.room];
     if (c.groups.util.visible) list.push(c.groups.util);
     if (latest.current.seating && latest.current.seating.manual) list.push(c.groups.seating);
+    list = list.filter((g) => g.visible); // a department faded to 0% can't be clicked
     const hits = ray.current.intersectObjects(list, true);
     const ce = latest.current.canEdit; // only this tab's own things can be picked and moved
     for (const h of hits) {
@@ -698,15 +721,16 @@ export default function View3D(props) {
   const planeHit = (rayObj, y) => { const pt = new THREE.Vector3(); return rayObj.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), pt) ? pt : null; };
   function findRoot(t) {
     const c = ctx.current; if (!c || !t) return null;
+    if (t.kind === 'model') return c.groups.model.children[0] || null;
     for (const k of ['lx', 'sound', 'led', 'room', 'seating', 'util']) for (const o of c.groups[k].children) { const p = o.userData.pick; if (p && p.kind === t.kind && p.id === t.id) return o; }
     return null;
   }
   // lights riding on a truss move with it
   function rootsFor(list) {
     const P = latest.current;
-    const names = list.filter((m) => m.kind === 'truss').map((m) => (P.project.lx.trusses.find((t) => t.id === m.id) || {}).name).filter(Boolean);
+    const trs = list.filter((m) => m.kind === 'truss').map((m) => P.project.lx.trusses.find((t) => t.id === m.id)).filter(Boolean);
     const inList = new Set(list.filter((m) => m.kind === 'fixture').map((m) => m.id));
-    const riders = P.fixtures.filter((f) => f.placed && names.includes(f.placed.pos) && !inList.has(f.key)).map((f) => ({ kind: 'fixture', id: f.key }));
+    const riders = P.fixtures.filter((f) => f.placed && trs.some((t) => onTruss(f.placed, t)) && !inList.has(f.key)).map((f) => ({ kind: 'fixture', id: f.key }));
     return [...list, ...riders].map(findRoot).filter(Boolean).map((o) => ({ o, start: o.position.clone() }));
   }
   function posOf(t) {
@@ -909,6 +933,7 @@ export default function View3D(props) {
     if (walk) return '';
     if (multi.length > 1) return `${multi.length} selected: drag one to move them all. Pick one item to rotate, raise or resize it.`;
     if (!single) return 'Click an item to edit it.';
+    if (modelMove) return toolOk(tool, nums) ? '' : 'The model keeps its real size. Change its units in Venue instead.';
     if (toolOk(tool, nums)) {
       return { move: 'Drag the item to move it. Arrow keys nudge 0.1 m (Shift = 1 m).', rotate: `Drag the ring to turn it (${nums.rotStep}° steps).`, height: 'Drag the green arrow up or down.', scale: nums.panels ? 'Drag a handle: the wall grows by whole panels.' : 'Drag a handle to resize.' }[tool];
     }

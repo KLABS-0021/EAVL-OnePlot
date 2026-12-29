@@ -1,4 +1,5 @@
 // The full PDF: A4 landscape. Plot pages with a title block, then the lists.
+import { revText } from '../model/info.js';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { DEPARTMENTS } from '../model/project.js';
@@ -192,7 +193,7 @@ function listHeader(doc, title, color, data, logo) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...color);
   doc.text(title.toUpperCase(), M + 4, 15);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY);
-  doc.text(fitLines(doc, [info.event, info.venue, info.date, `Rev ${info.revision || 'A'}`].filter(Boolean).join('  ·  '), PW - (M + 4) * 2 - 48, 1), M + 4, 21);
+  doc.text(fitLines(doc, [info.event, info.venue, info.date, revText(info.revision)].filter(Boolean).join('  ·  '), PW - (M + 4) * 2 - 48, 1), M + 4, 21);
   drawLogo(doc, logo, PW - M - 4 - 42, 8, 42, 15);
   doc.setFillColor(...color); doc.rect(M + 4, 24.5, PW - (M + 4) * 2, 0.8, 'F');
 }

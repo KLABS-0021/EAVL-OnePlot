@@ -1,4 +1,5 @@
 // Start page: recent projects and the New project form.
+import { DateField, RevField } from './InfoFields.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { listProjects, loadProject, saveProject, deleteProject, storageOk, tidyFiles } from '../store/storage.js';
 import { createProject } from '../model/project.js';
@@ -110,7 +111,7 @@ export default function StartPage({ onOpen, note = '' }) {
 }
 
 function NewProject({ onCancel, onCreate }) {
-  const [f, setF] = useState({ event: '', venue: '', date: '', pax: 300, designer: '', revision: 'A' });
+  const [f, setF] = useState({ event: '', venue: '', date: '', pax: 300, designer: '', revision: 'V1.0' });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -129,12 +130,12 @@ function NewProject({ onCancel, onCreate }) {
         <label>Event name<input autoFocus value={f.event} onChange={set('event')} placeholder="e.g. Gala Dinner" /></label>
         <label>Venue<input value={f.venue} onChange={set('venue')} placeholder="e.g. Grand Ballroom" /></label>
         <div className="row2">
-          <label>Event date<input type="date" value={f.date} onChange={set('date')} /></label>
+          <DateField label="Event date" value={f.date} onChange={(d) => setF((q) => ({ ...q, date: d }))} />
           <label>Pax<NumInput min="0" presets={[50, 100, 200, 300, 500, 800, 1000, 1500, 2000, 5000]} value={f.pax} onChange={set('pax')} /></label>
         </div>
         <div className="row2">
           <label>Designer / plotter<input value={f.designer} onChange={set('designer')} placeholder="Your name" /></label>
-          <label>Revision<input value={f.revision} onChange={set('revision')} /></label>
+          <RevField value={f.revision} onChange={(r) => setF((q) => ({ ...q, revision: r }))} />
         </div>
         <p className="muted">Room shape, stage and seating are set in the Venue panel of the plot.</p>
         {err && <p className="error">{err}</p>}

@@ -29,6 +29,8 @@ function PlotCanvas(props) {
   const { project, seating, fixtures, patch, sel, placing, editVenue, editLx, dimVenue, dimLx, onPlace, onSelect, onMove, onCommit, onCursor, fitSignal } = props;
   const { soundLib = [], delays = {}, editSound, dimSound, showCoverage, cableDraft } = props;
   const { ledLib = [], editLed, dimLed, exportView } = props;
+  // see-through level of each department (the PDF is always solid)
+  const fd = (dept, base = 1) => { const k = exportView ? 1 : Number((props.fade || {})[dept] ?? 1); return { opacity: base * k, style: k > 0 ? undefined : { display: 'none' } }; };
   const { multi = [], onMulti, onGroupStart, onGroupMove, onGroupEnd, onEditAddr, selectAll, showLight, onContext } = props;
   const showTime = useClock(props.clock, props.showTime ?? null);
   const plotGroups = (project.lx && project.lx.plotGroups) || [];
@@ -387,7 +389,7 @@ function PlotCanvas(props) {
         {appSet.grid.show && <rect x={-200} y={-200} width={400 + v.width} height={400 + v.length} fill="url(#g5)" />}
 
         {/* Venue */}
-        <g opacity={dimVenue ? 0.45 : 1}>
+        <g {...fd('venue', dimVenue ? 0.45 : 1)}>
           <polygon points={poly.map((p) => p.join(',')).join(' ')} fill="#FBFCFD" stroke="#1B2430" strokeWidth={0.15} />
           {!exportView && v.underlay && v.underlay.show !== false && <image href={v.underlay.src} x={v.underlay.x} y={v.underlay.y} width={v.underlay.w} height={v.underlay.h} opacity={v.underlay.opacity ?? 0.5} preserveAspectRatio="none" pointerEvents="none" />}
           <text x={v.width / 2} y={-0.6} fontSize={fs} textAnchor="middle" fill="#6B7685">{v.width} m</text>
@@ -501,7 +503,7 @@ function PlotCanvas(props) {
         {/* LX: trusses then fixtures */}
         {/* centre line (CL) through the middle of the stage, as on a standard light plot */}
         {st && <CentreLine st={st} L={v.length} fs={fs} dark={showLight} />}
-        <g opacity={dimLx ? 0.3 : 1}>
+        <g {...fd('lx', dimLx ? 0.3 : 1)}>
           {lx.trusses.map((t) => <TrussShape key={t.id} t={t} dark={showLight} on={isSel('truss', t.id)} fs={fs} editable={editLx} onDown={(e) => (editLx ? down(e, { kind: 'truss', id: t.id }) : null)} />)}
 
           {fixtures.filter((f) => f.placed).map((f) => {
@@ -527,7 +529,7 @@ function PlotCanvas(props) {
         </g>
 
         {/* LED / Video: walls and screens */}
-        <g opacity={dimLed ? (showLight ? 0.12 : 0.3) : 1}>
+        <g {...fd('led', dimLed ? (showLight ? 0.12 : 0.3) : 1)}>
           <defs>
             <linearGradient id="led-glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#A78BFA" stopOpacity="0.55" /><stop offset="1" stopColor="#A78BFA" stopOpacity="0" /></linearGradient>
           </defs>
@@ -571,7 +573,7 @@ function PlotCanvas(props) {
         </g>
 
         {/* Sound: cables, then speakers and gear */}
-        <g opacity={dimSound ? (showLight ? 0.12 : 0.3) : 1}>
+        <g {...fd('sound', dimSound ? (showLight ? 0.12 : 0.3) : 1)}>
           {snd.items.map((it) => {
             const on = isSel('sitem', it.id);
             const l = it.kind === 'speaker' ? soundLib.find((x) => x.id === it.libId) : null;
@@ -633,7 +635,7 @@ function PlotCanvas(props) {
           );
         })}
         {project.pixel && project.pixel.strips && project.pixel.strips.length > 0 && (!exportView || props.showPixel) && (
-          <PixelLayer strips={project.pixel.strips} ctx={props.pixelCtx || {}} animate={!!props.editPixel || (props.pixelCtx && props.pixelCtx.songT !== undefined)} dim={!props.editPixel} selId={props.pixSel} lineW={lineW}
+          <PixelLayer fade={fd('pixel').opacity} strips={project.pixel.strips} ctx={props.pixelCtx || {}} animate={!!props.editPixel || (props.pixelCtx && props.pixelCtx.songT !== undefined)} dim={!props.editPixel} selId={props.pixSel} lineW={lineW}
             onDown={props.editPixel ? (e, id) => { if (props.onPixSel) props.onPixSel(id); down(e, { kind: 'pstrip', id }); } : null}
             onPointDown={props.editPixel ? (e, id) => { e.stopPropagation(); down(e, { kind: 'ppoint', id }); } : null} />
         )}
@@ -651,7 +653,7 @@ function PlotCanvas(props) {
         {box && <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} fill="rgba(31,95,214,0.08)" stroke="#1F5FD6" strokeWidth={lineW} strokeDasharray={`${view.w / 150} ${view.w / 250}`} pointerEvents="none" />}
         {/* Utilities: cable runs, power, rigging, crew, safety (hidden in LX / SX / LED) */}
         {props.showUtil && (
-          <g>
+          <g {...fd('util')}>
           {snd.cables.map((c) => {
               const on = isSel('cable', c.id);
               const mid = c.points[Math.floor((c.points.length - 1) / 2)];
@@ -926,7 +928,7 @@ function TraceDraft({ d, cur, fs, lw }) {
 export default memo(PlotCanvas, (a, b) => a.frozen && b.frozen);
 
 // Pixel tab on the plan: each LED tape strip as a line of coloured dots, playing its effect.
-const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, lineW, onDown, onPointDown }) {
+const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, fade = 1, selId, lineW, onDown, onPointDown }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!animate) return undefined;
@@ -938,7 +940,7 @@ const PixelLayer = memo(function PixelLayer({ strips, ctx, animate, dim, selId, 
   const time = ctx.songT ?? t;
   const toCss = (c) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
   return (
-    <g opacity={dim ? 0.55 : 1}>
+    <g opacity={(dim ? 0.55 : 1) * fade} style={fade > 0 ? undefined : { display: 'none' }}>
       {strips.map((st) => {
         const sm = stripSamples(st, 160);
         const sel = st.id === selId;

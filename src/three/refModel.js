@@ -74,12 +74,18 @@ export function placeModel(holder, loaded, info) {
   inner.scale.setScalar(k);
   // move the model so its lowest point sits on the floor and its back-left corner is at (0, 0)
   inner.position.set(-loaded.box.min.x * k, -loaded.box.min.y * k, -loaded.box.min.z * k);
+  // some files come in lying down or on their side: turn them a quarter at a time, then stand them on the floor again
+  const tip = new THREE.Group(); tip.add(inner);
+  const q = (n) => ((Number(n) || 0) * Math.PI) / 180;
+  tip.rotation.set(q(info.tipX), 0, q(info.tipZ)); tip.updateMatrixWorld(true);
+  const tb = new THREE.Box3().setFromObject(tip), ts = tb.getSize(new THREE.Vector3());
+  if (info.tipX || info.tipZ) tip.position.set(-tb.min.x, -tb.min.y, -tb.min.z);
   const turn = new THREE.Group();
-  turn.add(inner);
+  turn.add(tip);
   turn.position.set(Number(info.x) || 0, Number(info.lift) || 0, Number(info.y) || 0);
   turn.rotation.y = -((Number(info.rot) || 0) * Math.PI) / 180;
   const op = Math.max(0.05, Math.min(1, Number(info.opacity ?? 0.6)));
   loaded.object.traverse((o) => { if (o.isMesh) { o.material.opacity = op; o.material.transparent = op < 1; o.material.depthWrite = op >= 1; } });
   holder.add(turn);
-  return { units, w: Math.round(loaded.size.x * k * 10) / 10, d: Math.round(loaded.size.z * k * 10) / 10, h: Math.round(loaded.size.y * k * 10) / 10 };
+  return { units, w: Math.round(ts.x * 10) / 10, d: Math.round(ts.z * 10) / 10, h: Math.round(ts.y * 10) / 10 };
 }

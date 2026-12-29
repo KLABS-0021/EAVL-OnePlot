@@ -59,7 +59,7 @@ export function createProject(info = {}) {
       date: info.date || '',
       pax: Number(info.pax) || 0,
       designer: info.designer || '',
-      revision: info.revision || 'A',
+      revision: info.revision || 'V1.0',
     },
     venue: {
       shape: 'rect', // 'rect' | 'L'

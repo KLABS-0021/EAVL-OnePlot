@@ -825,3 +825,78 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .truss-load .bar i { display: block; height: 100%; background: #12B76A; }
 .truss-load.over { color: #F97066; } .truss-load.over .bar i { background: #F04438; }
 .truss-load small { color: var(--muted); }
+
+/* ---------- iPad upright and phone: plan on top at full width, panels side by side underneath ---------- */
+.lab .topbar { flex-wrap: nowrap; }
+.lab.narrow { height: 100%; min-height: 0; overflow: hidden; }
+.lab.narrow .topbar { padding: 0; height: 54px; }
+.lab.narrow .lab-cmd { min-width: 0; margin: 0; max-width: none; }
+.lab.narrow .lab-cmd-row { padding: 0 10px; gap: 8px; }
+.lab.narrow .lab-cmd-row input { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.lab.narrow .seg.view-seg { width: auto; order: 0; overflow: visible; }
+.lab.narrow .view-seg button { flex: none; }
+.lab.narrow .dept-seg { order: 0; width: 72px; overflow: visible; }
+.lab.narrow .dept-seg button { height: 46px; flex: none; }
+.lab.narrow .toolbar { right: 12px; }
+.lab.narrow .body { flex-direction: row; }
+.lab.narrow .center { min-height: 0; }
+.lab.narrow .left, .lab.narrow .right { top: auto; bottom: 52px; height: var(--sheet); max-height: none; border: 1px solid rgba(255,255,255,.14); }
+.lab.narrow .left { left: 12px; right: 12px; width: auto; }
+.lab.narrow .right { left: 12px; right: 12px; width: auto; }
+.lab.narrow.two-sheets .left { right: calc(50% + 5px); }
+.lab.narrow.two-sheets .right { left: calc(50% + 5px); }
+.lab.narrow .status { left: 12px; right: 12px; }
+.lab.narrow .panel-tab { top: auto; bottom: calc(var(--safe-bottom) + 8px); height: 56px; width: 28px; }
+.lab.narrow .panel-tab.left-tab { left: 100px; } .lab.narrow .panel-tab.right-tab { right: 16px; }
+.lab.narrow .ov-dock-wrap { left: 96px; right: 12px; transform: none; }
+.lab.narrow .ov-dock { max-width: 100%; overflow-x: auto; justify-content: flex-start; }
+.lab.narrow .ov-dock button { padding: 0 9px; }
+.lab.narrow .v3-toolbox { top: 44px; }
+.lab.phone .topbar { flex-wrap: wrap; gap: 6px; height: auto; }
+.lab.phone .lab-brand { flex: 1; }
+.lab.phone .lab-right { order: 2; }
+.lab.phone .lab-cmd { order: 3; flex: 1 0 100%; }
+.lab.phone .lab-cmd-row { height: 44px; }
+.lab.phone .view-seg button { padding: 0 9px; } .lab.phone .view-seg button:nth-child(3) { display: none; }
+.lab.phone .lab-actions .btn { min-width: 34px; padding: 0 8px; }
+.lab.phone .lab-brand { max-width: 118px; }
+.lab.phone .toolbar { top: 122px; left: 12px; }
+.lab.phone .lab-overview { top: 164px; width: 60px; height: 40px; font-size: 11px; }
+.lab.phone .dept-seg { top: 210px; width: 60px; padding: 4px; border-radius: 16px; }
+.lab.phone .dept-seg button { height: 38px; font-size: 10px; gap: 2px; } .lab.phone .dock-key { display: none; }
+.lab.phone .pane2d, .lab.phone .v3-overlay { top: 176px; left: 80px; }
+.lab.phone .v3-tools button span { display: none; }
+.lab.phone .v3-tools kbd { display: none; }
+.lab.phone .ov-dock-wrap { left: 80px; } .lab.phone .ov-dock button span { display: none; }
+
+/* date, revision, opacity */
+.date-btn { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; }
+.date-btn span { overflow: hidden; text-overflow: ellipsis; } .date-btn i { font-style: normal; opacity: .6; }
+.lab .glass .date-btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.2); }
+.rev-row { display: flex; gap: 6px; } .rev-row input { flex: 1; min-width: 0; width: 100%; } .rev-row .btn { flex: none; min-width: 36px; }
+.dialog .field { display: flex; flex-direction: column; gap: 4px; }
+.cal { position: fixed; z-index: 400; width: 292px; padding: 12px; border-radius: 14px; background: #fff; color: #1B2430; border: 1px solid #E4E7EC; box-shadow: 0 16px 40px rgba(16,24,40,.28); font: 500 14px Inter, system-ui, sans-serif; }
+.cal button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.cal button:hover { background: #EEF2F7; } .cal button:focus-visible { outline: 2px solid #1F5FD6; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; } .cal-head button { width: 36px; height: 36px; font-size: 20px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; } .cal-grid span { text-align: center; font-size: 11px; color: #667085; padding: 4px 0; }
+.cal-grid button { height: 36px; } .cal-grid .out { color: #98A2B3; } .cal-grid .today { box-shadow: inset 0 0 0 1px #1F5FD6; } .cal-grid button.on { background: #1F5FD6; color: #fff; }
+.cal-foot { display: flex; justify-content: space-between; margin-top: 6px; } .cal-foot button { padding: 8px 12px; color: #1F5FD6; font-weight: 600; }
+.fade-row { display: grid; grid-template-columns: 84px 1fr 40px; align-items: center; gap: 8px; font-size: 13px; min-height: 30px; }
+.fade-row b { font: 600 12px ui-monospace, monospace; text-align: right; }
+
+.lab.narrow .lab-brand { flex: none; padding-right: 6px; } .lab.phone .lab-brand { flex: 1 0 auto; max-width: none; } .lab.narrow .lab-brand .btn.ghost { flex: none; }
+.lab.phone .app-menu-btn { font-size: 0; gap: 0; }
+.lab.phone .dept-seg { max-height: calc(100vh - 230px - var(--safe-bottom)); overflow-y: auto; scrollbar-width: none; }
+.lab.phone .dept-seg button { min-height: 38px; }
+.lab-brand .btn.ghost { flex: none; }
+.fade-row .sl-range { padding: 0; width: 100%; min-width: 0; margin: 0; }
+.patch-dlg .umap > * { max-width: 100%; }
+/* iPad on its side: short tool names so nothing sits on the panels */
+@media (max-width: 1200px) {
+  .lab .v3-tools button span { display: none; }
+  .lab .ov-dock button span { display: none; }
+}
+@media (max-width: 900px) and (min-width: 641px) { .lab .v3-tools button span, .lab .ov-dock button span { display: inline; } }
+.patch-dlg .grid512 { grid-template-columns: repeat(32, minmax(0, 1fr)); } .patch-dlg .grid512 span { width: auto; height: auto; aspect-ratio: 1; }
+.lab .glass h4 { color: #AEB6C3; }

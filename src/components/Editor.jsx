@@ -1,4 +1,7 @@
 // The editor: header with department switch, left panel, plot, right panel, status bar.
+import { revText } from '../model/info.js';
+import Range from './Range.jsx';
+import { useNarrow } from './useNarrow.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useHistory } from '../store/useHistory.js';
@@ -117,7 +120,8 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   // Switching 2D / 3D always shows the whole room.
   const show3d = (on) => { setView(on ? '3d' : '2d'); if (on) { setHas3d(true); setCmd3d({ type: 'fit', instant: true, open: true, n: Date.now() }); } else setFitSignal((n) => n + 1); setMenu(null); setAddrEdit(null); };
   const [panels, setPanels] = useState(() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('oneplot:panels') || '{}') }; } catch { return { left: true, right: true }; } });
-  const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const togglePanel = (side) => setPanels((p) => { const n = { ...p, [side]: !p[side] }; if (n[side] && window.innerWidth <= 640) n[side === 'left' ? 'right' : 'left'] = false; // a phone has room for one
+    try { localStorage.setItem('oneplot:panels', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [sel, setSelOne] = useState(null);
   const [multi, setMulti] = useState([]);
   const [playing, setPlaying] = useState(false);
@@ -132,6 +136,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   const setSel = (t) => { setMulti([]); setSelOne(t); };
   const [placing, setPlacing] = useState(null);
   const [ledVideo, setLedVideo] = useState(null);
+  const [modelMove, setModelMove] = useState(false); // placing the 3D model with the Move / Rotate / Height tools
   const [modelInfo, setModelInfo] = useState(null); // SketchUp / 3D model: size and whether it loaded // playable link to the client video saved on this device
   const [cursor, setCursor] = useState(null);
   const [save, setSave] = useState({ state: storageOk() ? 'saved' : 'memory' }); // saved | saving | error | memory | conflict
@@ -954,7 +959,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     if (act.startsWith('tool') && view === '3d') { setCmd3d({ type: 'tool', name: act.slice(4).toLowerCase(), n: Date.now() }); return go(); }
     return false;
   }
-  function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true })); setPlacing(null); setSel(null); }
+  function openVenue() { setDept('all'); setVenueOpen(true); setPanels((p) => ({ ...p, left: true, ...(window.innerWidth <= 640 ? { right: false } : {}) })); setPlacing(null); setSel(null); }
   function saveProjectFile() { saveFile(new Blob([projectToFile(project, { lx: library, sound: soundLib, led: ledLib })], { type: 'application/json' }), `${safeName(project.info.event)}.oneplot.json`); }
   function pasteClip() {
     let p = project; const made = [];
@@ -1084,7 +1089,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   // say it once when the stage no longer fits in the room
   const fits = useMemo(() => stageFits(project.venue), [project.venue]);
   const fitted = useRef(fits);
-  useEffect(() => { if (fitted.current && !fits) setSmartMsg('The stage goes through the walls. Fix it in Venue → Stage'); fitted.current = fits; }, [fits]);
+  useEffect(() => { if (fitted.current && !fits) setSmartMsg('⚠ The stage goes through the walls. Fix it in Venue → Stage'); fitted.current = fits; }, [fits]);
   const heavy = useMemo(() => lx.trusses.map((t) => ({ t, l: trussLoad(t, fixtures) })).filter((z) => z.l.over), [lx.trusses, fixtures]);
   // Look playlist: step through the saved looks every few seconds (a mini show for the client)
   useEffect(() => {
@@ -1153,7 +1158,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   const lookAtItem = (id) => { setSel({ kind: 'item', id }); if (view !== '3d') show3d(true); setTimeout(() => setCmd3d({ type: 'focusOn', t: { kind: 'item', id }, n: Date.now() }), view === '3d' ? 0 : 600); };
   useEffect(() => { if (sel && (sel.kind === 'pstrip' || sel.kind === 'ppoint')) setPixSel(String(sel.id).split(':')[0]); }, [sel]);
   // click anything: the right panel opens on its own so it can be changed at once
-  useEffect(() => { if ((sel || multi.length > 1) && !panels.right) setPanels((p) => ({ ...p, right: true })); }, [sel, multi.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if ((sel || multi.length > 1) && !panels.right) setPanels((p) => ({ ...p, right: true, ...(window.innerWidth <= 640 ? { left: false } : {}) })); }, [sel, multi.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each tab moves only its own things; Overview is look-only.
   const canEdit = (t) => {
     if (!t || presenting) return false;
@@ -1398,21 +1403,30 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Help', keywords: 'keys help shortcuts', run: () => setAppDialog('shortcuts') },
     { id: 'projects', label: 'Back to projects', group: 'Files', keywords: 'projects home close', run: onClose },
   ];
+  const fade = (project.view3d && project.view3d.fade) || {};
+  const size = useNarrow(); // '' | 'tab' (iPad upright) | 'phone': the panels sit under the plan
+  useEffect(() => { if (size === 'phone') setPanels((p) => (p.left && p.right ? { ...p, right: false } : p)); }, [size]);
   const looksOn = show.on && (show.looks || []).length > 0 && (presenting || (view === '3d' && (dept === 'lx' || dept === 'all')));
   const labVars = {
     '--safe-left': presenting ? '0px' : (panels.left ? '420px' : '96px'),
     '--safe-right': presenting ? '0px' : (panels.right ? '328px' : '16px'),
     '--safe-bottom': presenting ? (looksOn ? '104px' : '0px') : (looksOn ? '120px' : '56px'),
   };
+  if (size && !presenting) {
+    const open = libOpen || panels.left || panels.right;
+    labVars['--safe-left'] = '96px'; labVars['--safe-right'] = '12px';
+    labVars['--sheet'] = open ? (size === 'phone' ? '38vh' : '36vh') : '0px';
+    labVars['--safe-bottom'] = `calc(var(--sheet) + ${(open ? 12 : 0) + (looksOn ? 120 : 56)}px)`;
+  }
 
   return (
-    <div className={'editor lab' + (LOW_END ? ' lab-solid' : '') + (presenting ? ' presenting' : '') + (view === '3d' ? ' in3d' : ' inplan')} style={labVars}>
+    <div className={'editor lab' + (size ? ' narrow ' + size : '') + (size && (libOpen || panels.left) && panels.right ? ' two-sheets' : '') + (LOW_END ? ' lab-solid' : '') + (presenting ? ' presenting' : '') + (view === '3d' ? ' in3d' : ' inplan')} style={labVars}>
       {presenting && <button className="lab-exit glass" onClick={() => setPresenting(false)}>✕ Exit present <kbd>Esc</kbd></button>}
       <header className="topbar">
         <div className="lab-brand glass">
           <Logo dialog={appDialog} setDialog={setAppDialog} />
           <button className="btn ghost" onClick={onClose} aria-label="Back to projects">←</button>
-          <div className="title">{project.info.event}<span className="muted">{project.info.venue || 'Venue'} · Rev {project.info.revision}</span></div>
+          <div className="title">{project.info.event}<span className="muted">{project.info.venue || 'Venue'} {project.info.revision ? ` · ${revText(project.info.revision)}` : ''}</span></div>
         </div>
         <CommandBar ref={cmdRef} actions={commands} parse={parseTyped} onSheet={() => setAppDialog('commands')} />
         <button className={'lab-overview glass' + (!venueOpen && dept === 'all' ? ' on' : '')} aria-pressed={!venueOpen && dept === 'all'} onClick={() => switchDept('all')} title="See everything together. View only: nothing moves here (1)">Overview</button>
@@ -1528,14 +1542,14 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
           {deptTab && dept === 'pixel' && <PixelPanel pixel={pixel} pixApi={pixApi} selId={pixSel} onSelect={(id) => { setPixSel(id); setSel(null); }} quick={pixQuick} drawing={pixelDraft} startDraw={pixDraw.start} finishDraw={pixDraw.finish} cancelDraw={pixDraw.cancel} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} openItems={() => setLibOpen(true)} />}
           {venueOpen && <VenuePanel project={project} change={change} seating={seating} tablesApi={tablesApi} traceApi={traceApi} placing={placing?.type === 'item' ? placing.id : null} setPlacing={(t) => { setPlacing(t ? { type: 'item', id: t } : null); setSel(null); }} onSelect={(id) => setSel({ kind: 'item', id })} onLook={lookAtItem} openItems={() => setLibOpen(true)} />}
-          {view === '3d' && venueOpen && <View3DPanel project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
+          {view === '3d' && venueOpen && <View3DPanel moving={modelMove} setMoving={(on) => { setModelMove(on); if (on) { setSel(null); setMulti([]); setPlacing(null); setCmd3d({ type: 'tool', name: 'move', n: Date.now() }); } }} project={project} change={change} tablesApi={tablesApi} seating={seating} modelInfo={modelInfo} />}
           {!venueOpen && dept === 'util' && <UtilPanel project={project} onSelect={setSel} setPlacing={(pl) => { setSel(null); setPlacing(pl); }} openItems={() => setLibOpen(true)} />}
           {!venueOpen && dept === 'all' && <Overview project={project} fixtures={fixtures} onDept={switchDept} onVenue={openVenue} change={change} />}
         </aside> : <button className="panel-tab left-tab" onClick={() => togglePanel('left')} aria-label="Show left panel" title="Show panel">❯</button>}
 
         <main className="center">
           {has3d && (
-            <View3D active={view === '3d'} ledVideo={ledVideo} onModelInfo={setModelInfo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
+            <View3D active={view === '3d'} fade={fade} modelMove={modelMove && venueOpen && view === '3d' && !!(project.view3d && project.view3d.model) && !sel} ledVideo={ledVideo} onModelInfo={setModelInfo} project={project} fixtures={fixtures} seating={seating} soundLib={soundLib} ledLib={ledLib}
               sel={sel} multi={multi} onSelect={setSel} onMulti={(list) => { setSelOne(null); setMulti(list); }} onMove={onMove} onCommit={onCommit}
               onSet={onSet} numOpts={numOpts} onWalk={setWalk3d} groupFor={groupFor} onGroupStart={onGroupStart} onGroupMove={onGroupMove} onGroupEnd={onGroupEnd}
               onContext={(target, x, y) => openMenu(target, x, y, true)} canEdit={canEdit} pixelCtx={pixelCtx} onLibDrop={libDrop} dragType={DRAG_TYPE} placing3d={placing && PLACE_3D.includes(placing.type) ? placing : null} onPlace3d={place3d} pixelDraft={pixelDraft} pixSel={pixSel} editPixel={dept === 'pixel' && !venueOpen}
@@ -1545,10 +1559,10 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
           )}
           {dept === 'all' && !venueOpen && !presenting && <OverviewDock sums={deptSummaries(project, { fixtures, soundLib, ledLib, pax: project.info.pax || 0 })} open={ovPop} setOpen={setOvPop} onGo={(id) => { setOvPop(null); if (id === 'venue') openVenue(); else switchDept(id); }} />}
           {placing && view === '3d' && <div className="lab-placing glass" role="status">{placing.type === 'aim' ? `Aiming ${placing.keys.length} light${placing.keys.length > 1 ? 's' : ''}: click where they should point` : placing.type === 'pixel' ? 'Drawing LED tape: click each corner · Enter to finish' : `Placing: ${libKey ? ((catalog.find((e) => e.key === libKey) || {}).label || 'item') : 'item'} · click where it goes`} · <kbd>Esc</kbd> to stop</div>}
-          {smartMsg && !placing && !presenting && <div className="lab-placing lab-smart glass" role="status">✓ {smartMsg}</div>}
+          {smartMsg && !placing && !presenting && <div className="lab-placing lab-smart glass" role="status">{smartMsg.startsWith('⚠') ? smartMsg : `✓ ${smartMsg}`}</div>}
           {selDoor && view === '3d' && <div className="lab-door glass"><span>🚪 {selDoor.name || 'Door'}</span><button className="btn small primary" onClick={() => toggleDoor(selDoor.id)}>{selDoor.open ? 'Close door' : 'Open door'}</button></div>}
           <div className="pane2d" style={{ display: view === '3d' ? 'none' : 'block' }}>
-          <PlotCanvas
+          <PlotCanvas fade={fade}
             project={project} seating={seating} fixtures={fixtures} patch={patch} sel={sel} placing={placing}
             editVenue={venueOpen} editLx={dept === 'lx' && !venueOpen} dimVenue={dept !== 'all' && !venueOpen} dimLx={dept === 'sound' || dept === 'led'}
             editUtil={dept === 'util' && !venueOpen} showUtil={dept === 'util' || (dept === 'all' && project.util.show !== false)}
@@ -1761,6 +1775,8 @@ function PlotMenu({ menu, group, selCount, isFixture, nums, actions, onClose }) 
 // Left panel in the All view: a short overview instead of the venue settings.
 function Overview({ project, fixtures, onDept, onVenue, change }) {
   const v = project.venue;
+  const fade = (project.view3d && project.view3d.fade) || {};
+  const setFade = (id, k) => change((p) => ({ ...p, view3d: { ...(p.view3d || {}), fade: id ? { ...((p.view3d || {}).fade || {}), [id]: k } : {} } }), false);
   const rows = [
     ['lx', 'Lighting', `${fixtures.length} fixtures · ${project.lx.trusses.length} trusses`],
     ['sound', 'Sound', `${project.sound.items.length} items`],
@@ -1776,6 +1792,10 @@ function Overview({ project, fixtures, onDept, onVenue, change }) {
         </button>
       ))}
       <label className="check small"><input type="checkbox" checked={project.util.show !== false} onChange={(e) => change((p) => ({ ...p, util: { ...p.util, show: e.target.checked } }))} /> Show Utilities on the Overview plan</label>
+      <div className="section-title">OPACITY</div>
+      {OV_DEPTS.map(([id, label]) => { const k = Math.round(Number(fade[id] ?? 1) * 100); return (
+        <label key={id} className="fade-row"><span>{label}</span><Range min="0" max="100" step="5" aria-label={`${label} opacity`} value={k} onChange={(e) => setFade(id, Number(e.target.value) / 100)} /><b>{k ? `${k}%` : 'Off'}</b></label>); })}
+      {Object.values(fade).some((k) => k < 1) && <button className="linkbtn" onClick={() => setFade(null)}>Show everything at 100%</button>}
       <button className="btn small" onClick={onVenue}>Edit venue (room, stage, seating)</button>
     </div>
   );

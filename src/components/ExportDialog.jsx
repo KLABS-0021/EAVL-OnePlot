@@ -1,4 +1,5 @@
 // Export: one full PDF (all pages), LED pixel maps and a quick plot picture.
+import { revText } from '../model/info.js';
 import { useMemo, useRef, useState } from 'react';
 import { useSetting } from '../store/library.js';
 import { exportPlan } from '../export/lists.js';
@@ -22,7 +23,7 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
   const fileRef = useRef(null);
   const plan = useMemo(() => exportPlan({ ...data, fixtures: data.fixtures.filter((f) => f.placed && f.placed.pos !== 'Parking') }), [data]);
   const parked = data.fixtures.filter((f) => !f.placed || f.placed.pos === 'Parking').length;
-  const base = safeName(project.info.event) + (project.info.revision ? `_Rev${safeName(project.info.revision)}` : '');
+  const base = safeName(project.info.event) + (project.info.revision ? `_${safeName(revText(project.info.revision))}` : '');
 
   async function run(label, fn) {
     setBusy(label); setErr(''); setMsg('');

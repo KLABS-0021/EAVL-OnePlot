@@ -1,5 +1,6 @@
 // Right panel: details of the selected thing (building item, truss or fixture),
 // or the project info and venue summary when nothing is selected.
+import { DateField, RevField } from './InfoFields.jsx';
 import { onTruss } from '../model/truss.js';
 import { trussLoad } from '../model/tidy.js';
 import { loads, loadText } from '../model/loads.js';
@@ -85,7 +86,7 @@ function TrussProps({ project, id, fixtures, onSelect, lxApi, place }) {
       <div className="section-title">LOAD</div>
       <label className="field">Limit (kg, from the truss data sheet)<NumInput aria-label="Load limit" min="1" value={t.limit || ''} placeholder="not filled in" onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) lxApi.setTruss(t.id, { limit: n }); }} /></label>
       <div className={'truss-load' + (load.over ? ' over' : '')}>
-        <span>Lights: <b>{load.n && load.missing === load.n ? 'weight not filled in' : `${load.kg} kg`}</b>{load.limit ? ` of ${load.limit} kg` : ''}</span>
+        <span>Lights: <b>{load.n && load.missing === load.n ? 'weight not filled in' : `${load.kg} kg`}</b>{load.limit && load.missing < load.n ? ` of ${load.limit} kg` : ''}</span>
         {load.limit > 0 && <i className="bar"><i style={{ width: `${Math.min(100, (load.kg / load.limit) * 100)}%` }} /></i>}
         {load.over && <b>⚠ Too heavy by {Math.round((load.kg - load.limit) * 10) / 10} kg</b>}
         {load.missing > 0 && load.missing < load.n && <small>{load.missing} light{load.missing > 1 ? 's have' : ' has'} no weight filled in, so the real load is higher.</small>}
@@ -136,8 +137,8 @@ function ProjectProps({ project, change, seating, fixtures, soundLib, ledLib }) 
       <label className="field">Event<input value={info.event} onChange={setInfo('event')} /></label>
       <label className="field">Venue name<input value={info.venue} onChange={setInfo('venue')} /></label>
       <div className="row2">
-        <label className="field">Date<input type="date" value={info.date} onChange={setInfo('date')} /></label>
-        <label className="field">Revision<input value={info.revision} onChange={setInfo('revision')} /></label>
+        <DateField value={info.date} onChange={(d) => setInfo('date')({ target: { value: d } })} />
+        <RevField value={info.revision} onChange={(r) => setInfo('revision')({ target: { value: r } })} />
       </div>
       <label className="field">Designer / plotter<input value={info.designer} onChange={setInfo('designer')} /></label>
       <div className="section-title">SUMMARY</div>
