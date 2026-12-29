@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expandFixtures, computePatch, rangeLabel, pinAndSet } from './lx.js';
+import { expandFixtures, computePatch, rangeLabel, pinAndSet, repatchGroup } from './lx.js';
 
 const lib = [
   { id: 'beam', brand: 'Generic', model: 'Beam', type: 'Moving Head Beam', modes: [{ name: 'Std', ch: 16 }, { name: 'Ext', ch: 20 }] },
@@ -50,12 +50,24 @@ test('auto addresses skip around a typed address', () => {
   assert.equal(clash.size, 0);
 });
 
-test('a universe that is full reports the fixtures that do not fit', () => {
+test('a full universe carries on in the next one', () => {
   const big = { groups: [{ id: 'g', lib: 'beam', mode: 0, qty: 33, prefix: 'B', fid: 1, u: 1 }], placed: {} };
   const { res, clash } = computePatch(expandFixtures(big, lib), {});
   assert.equal(res['g:31'].end, 512);
-  assert.equal(res['g:32'].a, null);
-  assert.ok(clash.has('g:32'));
+  assert.deepEqual([res['g:32'].u, res['g:32'].a], [2, 1]);
+  assert.equal(clash.size, 0);
+});
+
+test('after one address is typed, a new universe or mode for the group still works', () => {
+  const two = { groups: [{ id: 'g', lib: 'beam', mode: 0, qty: 3, prefix: 'B', fid: 1, u: 1 }], placed: {} };
+  let addr = pinAndSet(expandFixtures(two, lib), {}, 'g:0', { u: 1, a: 100 });
+  two.groups[0].u = 3;
+  addr = repatchGroup(expandFixtures(two, lib), addr, 'g', 'u');
+  assert.ok(Object.values(computePatch(expandFixtures(two, lib), addr).res).every((r) => r.u === 3));
+  const wide = [{ key: 'g:0', gid: 'g', ch: 40, u: 1 }, { key: 'g:1', gid: 'g', ch: 40, u: 1 }, { key: 'h:0', gid: 'h', ch: 16, u: 1 }];
+  const kept = repatchGroup(wide, { 'g:0': { u: 1, a: 1, edited: true }, 'g:1': { u: 1, a: 17 }, 'h:0': { u: 1, a: 33 } }, 'g', 'mode');
+  const p = computePatch(wide, kept);
+  assert.equal(p.clash.size, 0); assert.equal(p.res['g:0'].a, 1);
 });
 
 test('typing an address keeps every other fixture where it is and shows the clash', () => {

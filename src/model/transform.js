@@ -6,7 +6,7 @@ import { wallSpec, tvWidth } from './led.js';
 import { newId, stageRect, rotPt } from './project.js';
 import { hangHeight } from './showlight.js';
 import { utilType } from './util.js';
-import { nearTruss, trussKind, trussAngle, isLinear } from './truss.js';
+import { onTruss, nearTruss, trussKind, trussAngle, isLinear } from './truss.js';
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -41,7 +41,7 @@ export function setTruss(lx, id, patch) {
   const dx = r1(next.x - t.x), dy = r1(next.y - t.y);
   const placed = {};
   Object.entries(lx.placed).forEach(([k, p]) => {
-    if (p.pos !== t.name) { placed[k] = p; return; }
+    if (!onTruss(p, t)) { placed[k] = p; return; }
     let q = { ...p, pos: next.name, x: r1(p.x + dx), y: r1(p.y + dy) };
     // turning the truss: its lights turn with it, around the start point
     const a0 = trussAngle(t), a1 = trussAngle(next);

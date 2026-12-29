@@ -8,6 +8,7 @@ import { LED_COLOR } from '../model/led.js';
 import { plotPng, toPng } from './plotImage.js';
 import { patchRows, lxEquipment, soundEquipment, wirelessRows, ledSheet, exportPlan, utilSheet, pixelSheet } from './lists.js';
 import { loads, kgText, kwText, filled } from '../model/loads.js';
+import { trussLoad } from '../model/tidy.js';
 import { anyLanguage, fitLines } from './pdfText.js';
 import { cableColor, utilType, CABLE_TYPES } from '../model/util.js';
 
@@ -251,12 +252,14 @@ export async function buildPdf(input, opts = {}) {
       rows.map((r) => [r.name, r.fid, r.model, r.mode, r.ch, r.addr, r.range, r.pos]),
       { didParseCell: (c) => { if (c.section === 'body' && clash.has(c.row.index)) { c.cell.styles.textColor = [217, 45, 32]; c.cell.styles.fontStyle = 'bold'; } } });
     if (patch.clash.size) note(doc, y, [`Warning: ${patch.clash.size} fixtures clash (shown in red). Check the addresses before the show.`], [217, 45, 32]);
+    const noCh = [...new Set(rows.filter((r) => r.noCh).map((r) => r.model))];
+    if (noCh.length) note(doc, y + (patch.clash.size ? 5 : 0), [`Channel count not filled in for: ${noCh.join(', ')}. Their addresses are not final.`], [181, 71, 8]);
     // Instrument schedule: the same lights listed by hanging position, for the crew hanging the rig
-    const trimOf = (pos) => { const t = (project.lx.trusses || []).find((z) => z.name === pos); return t && Number(t.trim) ? `${t.trim} m` : pos === 'Floor' ? 'Floor' : '-'; };
+    const trimOf = (pos, tid) => { const t = (project.lx.trusses || []).find((z) => (tid ? z.id === tid : z.name === pos)); return t && Number(t.trim) ? `${t.trim} m` : pos === 'Floor' ? 'Floor' : '-'; };
     const byPos = [...rows].sort((a, b) => String(a.pos).localeCompare(String(b.pos)) || a.fid - b.fid);
     listTable(doc, 'Instrument schedule (by position)', deptColor('lx'), data, opts,
       ['Position', 'Trim', 'Name', 'FID', 'Model', 'Mode', 'Universe / address'],
-      byPos.map((r) => [r.pos, trimOf(r.pos), r.name, r.fid, r.model, r.mode, r.addr]));
+      byPos.map((r) => [r.pos, trimOf(r.pos, r.tid), r.name, r.fid, r.model, r.mode, r.addr]));
   }
   if (plan.includes('lx-eq')) {
     const y = listTable(doc, 'Lighting equipment list', deptColor('lx'), data, opts,
@@ -264,6 +267,13 @@ export async function buildPdf(input, opts = {}) {
       [...lx.rows.map((r) => [r.item, r.type, r.qty, fmtKg(r.weight), fmtW(r.power), fmtKg(r.totWeight), fmtKw(r.totPower)]),
         [bold('Total', { colSpan: 2 }), bold(fixtures.length), '', '', bold(kgText(ld.lx)), bold(kwText(ld.lx))]]);
     if (lx.missing.length) note(doc, y, [`Weight / power not filled in for: ${lx.missing.join(', ')}.`]);
+  }
+  if ((project.lx.trusses || []).length) {
+    const tl = project.lx.trusses.map((t) => ({ t, l: trussLoad(t, fixtures) })), over = new Set(tl.map((z, i) => (z.l.over ? i : -1)));
+    const y = listTable(doc, 'Truss load', deptColor('lx'), data, opts, ['Truss', 'Size', 'Trim', 'Lights', 'Weight of lights', 'Limit', 'Status'],
+      tl.map(({ t, l }) => [t.name, t.kind === 'circle' ? `${t.len} m across` : t.kind === 'tower' ? 'Tower' : `${t.len} m`, `${t.trim ?? 6} m`, l.n, l.n && l.missing === l.n ? NO : `${l.kg} kg${l.missing ? ` + ${l.missing} not filled in` : ''}`, l.limit ? `${l.limit} kg` : NO, l.over ? 'TOO HEAVY' : !l.limit ? 'No limit filled in' : l.missing ? 'Some weights missing' : 'OK']),
+      { didParseCell: (c) => { if (c.section === 'body' && over.has(c.row.index)) { c.cell.styles.textColor = [217, 45, 32]; c.cell.styles.fontStyle = 'bold'; } } });
+    note(doc, y, ['Lights only: cables, clamps, speakers and LED are not in this weight. The rigger has the final say.']);
   }
   const snd = soundEquipment(project.sound, soundLib);
   if (plan.includes('snd-eq')) {

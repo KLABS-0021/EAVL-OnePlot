@@ -20,7 +20,7 @@ export function patchRows(fixtures, patch) {
         addr: r ? addrLabel(r) : '-',
         range: r ? `${String(r.a).padStart(3, '0')}-${String(r.end).padStart(3, '0')}` : '-',
         pos: f.pos || (f.placed ? f.placed.pos : '') || 'Not placed',
-        clash: patch.clash.has(f.key),
+        clash: patch.clash.has(f.key), noCh: !!f.noCh, tid: f.placed && f.placed.tid,
       };
     })
     .sort((x, y) => x.u - y.u || x.a - y.a || x.fid - y.fid);
@@ -135,6 +135,7 @@ export function exportPlan({ project, fixtures, soundLib, ledLib }) {
   if (pixOn) pages.push({ id: 'plot-pixel', label: 'Pixel tape plot' });
   if (utilOn) pages.push({ id: 'plot-util', label: 'Utilities plot (power, cables, rigging)' });
   if (fixtures.length) pages.push({ id: 'patch', label: 'DMX patch list' }, { id: 'lx-eq', label: 'Lighting equipment list' });
+  if (project.lx.trusses.length) pages.push({ id: 'truss-load', label: 'Truss load' });
   if (sndOn) pages.push({ id: 'snd-eq', label: 'Sound equipment list' });
   if (wirelessRows(project.sound).length) pages.push({ id: 'wireless', label: 'Wireless list' });
   if (ledOn) pages.push({ id: 'led-spec', label: 'LED wall spec sheet' });

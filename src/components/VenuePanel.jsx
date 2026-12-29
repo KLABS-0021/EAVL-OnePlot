@@ -1,4 +1,5 @@
 // Left panel → Venue tab: room, trace from plan, stage, seating and items.
+import { stageFits, fitStage } from '../model/tidy.js';
 import { useRef, useState } from 'react';
 import { STAGE_PRESETS, SEATING, ROOM_SHAPES, STAGE_SHAPES } from '../model/project.js';
 import { ITEM_TYPES, ITEM_GROUPS, itemType } from '../model/items.js';
@@ -32,6 +33,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
   const setStage = (key, min, max) => (e) => { let n = parseFloat(e.target.value); if (!Number.isFinite(n)) return; if (ft) n = fromFt(n); n = Math.min(max, Math.max(min, n)); setVenue({ stage: { ...v.stage, preset: 'custom', [key]: Math.round(n * 100) / 100 } }); };
   const setStageHeight = (e) => { let n = parseFloat(e.target.value); if (!Number.isFinite(n)) return; if (ft) n = fromFt(n); change((p) => ({ ...p, view3d: { ...(p.view3d || {}), stageH: Math.round(Math.min(4, Math.max(0, n)) * 100) / 100 } })); };
 
+  const tooBig = <>{!stageFits(v) && <div className="warn small">The stage goes through the walls of the room. <button className="linkbtn" onClick={() => change((p) => ({ ...p, venue: fitStage(p.venue) }))}>Make it fit</button></div>}</>;
   const counts = {};
   project.items.forEach((it) => { counts[it.type] = (counts[it.type] || 0) + 1; });
   const lay = layoutFor(v);
@@ -46,6 +48,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       </div>
       {sub === 'room' && <>
       <div className="section-title">ROOM</div>
+      {tooBig}
       <label className="field">Room shape
         <select value={v.shape} onChange={(e) => setVenue({ shape: e.target.value })}>
           {ROOM_SHAPES.map(([id, label]) => <option key={id} value={id} disabled={id === 'custom' && !(v.points && v.points.length >= 3)}>{label}</option>)}
@@ -86,6 +89,7 @@ export default function VenuePanel({ project, change, seating, placing, setPlaci
       </>}
 
       {sub === 'stage' && <>
+      {tooBig}
       <div className="section-title">STAGE</div>
       <div className="pair">
         <label className="field grow">Shape

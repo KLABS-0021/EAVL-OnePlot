@@ -15,7 +15,7 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
 
   return (
     <Backdrop onMouseDown={onClose}>
-      <div className="dialog wide" role="dialog" aria-label="DMX patch" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dialog wide patch-dlg" role="dialog" aria-label="DMX patch" onMouseDown={(e) => e.stopPropagation()}>
         <div className="dlg-head">
           <h2>DMX patch</h2>
           <span className={clash.size ? 'error' : 'ok'}>{clash.size ? `⚠ ${clash.size} fixtures clash` : '✓ No address clashes'}</span>
@@ -23,12 +23,12 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
           <button className="btn primary" onClick={autoAll}>Auto address all</button>
           <button className="btn" onClick={onClose}>Close</button>
         </div>
-        <p className="muted">Addresses fill automatically from 001 in each universe. Type a Universe or Start to change one (shown as "Edited"). Clashes are allowed but shown in red.</p>
+        <p className="muted">Addresses fill by themselves from 001, and carry on in the next universe when one is full. Type a universe or start to change a light (“Typed”); the others then keep the address they had (“Kept”).</p>
         {fixtures.length === 0 ? <div className="empty">No fixtures in this show yet. Add them in the LX panel.</div> : (
           <div className="patch">
             <div className="patch-table">
               <table className="tbl">
-                <thead><tr><th>FID</th><th>Name</th><th>Model · mode</th><th>Ch</th><th>Univ.</th><th>Start</th><th>Range</th><th>Position</th><th>Status</th></tr></thead>
+                <thead><tr><th className="c-fid">FID</th><th className="c-name">Light</th><th>Model</th><th className="c-ch">Ch</th><th className="c-in">Universe</th><th className="c-in">Start</th><th className="c-range">Range</th><th className="c-st">Status</th></tr></thead>
                 <tbody>
                   {fixtures.map((f) => {
                     const r = res[f.key];
@@ -36,14 +36,13 @@ export default function PatchDialog({ fixtures, patch, setAddr, autoAll, onClose
                     return (
                       <tr key={f.key} className={bad ? 'bad' : ''}>
                         <td className="mono">{f.fid}</td>
-                        <td><b>{f.name}</b></td>
-                        <td>{f.model} · {f.mode}</td>
-                        <td className="mono">{f.ch}</td>
+                        <td><b>{f.name}</b><small>{f.pos || 'Not placed'}</small></td>
+                        <td>{f.model}<small>{f.mode}</small></td>
+                        <td className="mono">{f.noCh ? '?' : f.ch}</td>
                         <td><NumInput className="cell" aria-label={`Universe for ${f.name}`} min="1" max="64" value={r.u} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 64) setAddr(f.key, { u: v, a: r.a || 1 }); }} /></td>
                         <td><NumInput className="cell" aria-label={`Start address for ${f.name}`} min="1" max="512" value={r.a || ''} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) setAddr(f.key, { u: r.u, a: v }); }} /></td>
                         <td className="mono"><b>{rangeLabel(r)}</b></td>
-                        <td>{f.pos || '—'}</td>
-                        <td className={bad ? 'error' : r.manual ? 'hint' : 'ok'}>{bad ? (r.a ? (r.end > 512 ? '⚠ Over 512' : '⚠ Clash') : '⚠ No room') : r.manual ? '✓ Edited' : '✓ Auto'}</td>
+                        <td className={bad ? 'error' : f.noCh ? 'need' : r.manual ? 'hint' : 'ok'}>{bad ? (r.a ? (r.end > 512 ? '⚠ Over 512' : '⚠ Clash') : '⚠ No room') : f.noCh ? '⚠ Channels?' : r.manual ? '✓ Typed' : r.kept ? '✓ Kept' : '✓ Auto'}</td>
                       </tr>
                     );
                   })}

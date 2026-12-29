@@ -32,6 +32,8 @@ export function emptyLx() {
  * Turn show groups into one record per physical fixture.
  * Names continue across groups that share a prefix: MH BEAM 01–08, then 09–12.
  */
+/** A mode whose real channel count nobody has filled in yet (Dotline, Pixel Line). */
+export const needsCh = (mode) => !mode || !(Number(mode.ch) > 0) || (Number(mode.ch) === 1 && /set ch/i.test(mode.name || ''));
 export function expandFixtures(lx, library) {
   const out = [];
   const count = {};
@@ -39,6 +41,7 @@ export function expandFixtures(lx, library) {
     const lib = library.find((l) => l.id === g.lib);
     if (!lib) return;
     const mode = lib.modes[g.mode] || lib.modes[0] || { name: '?', ch: 1 };
+    const own = Number(g.ch) || 0; // typed for this show, for lights whose mode has no channel count yet
     for (let i = 0; i < g.qty; i++) {
       count[g.prefix] = (count[g.prefix] || 0) + 1;
       const key = g.id + ':' + i;
@@ -48,7 +51,7 @@ export function expandFixtures(lx, library) {
         name: (g.prefix + ' ' + pad2(count[g.prefix])).trim(),
         fid: g.fid + i,
         model: (lib.brand + ' ' + lib.model).trim(),
-        mode: mode.name, ch: Math.max(1, Number(mode.ch) || 1),
+        mode: mode.name, ch: Math.max(1, needsCh(mode) && own ? own : Number(mode.ch) || 1), noCh: needsCh(mode) && !own,
         u: g.u, type: lib.type,
         pos: pl ? pl.pos : g.pos || '',
         placed: pl || null,
@@ -63,8 +66,9 @@ export function expandFixtures(lx, library) {
  * Work out every fixture's DMX address.
  * Fixtures with a saved address (lx.addr) keep it: ones you typed are marked "edited", the others were
  * frozen in place when you edited one, so nothing moves by itself. The rest are filled automatically
- * into the first free space in their universe, from 001. Overlaps are allowed but reported.
+ * into the first free space in their universe, from 001; when that universe is full they go on in the next one. Overlaps are allowed but reported.
  */
+export const MAX_U = 64;
 export function computePatch(fixtures, addr = {}) {
   const occ = {};
   const res = {};
@@ -78,17 +82,22 @@ export function computePatch(fixtures, addr = {}) {
     if (a + f.ch - 1 > 512) clash.add(f.key);
     res[f.key] = { u, a, end: a + f.ch - 1, manual };
   };
-  fixtures.forEach((f) => { const o = addr[f.key]; if (o) place(f, o.u, o.a, !!o.edited); });
+  fixtures.forEach((f) => { const o = addr[f.key]; if (o) { place(f, o.u, o.a, !!o.edited); res[f.key].kept = !o.edited; } });
   fixtures.forEach((f) => {
     if (res[f.key]) return;
-    const A = arr(f.u);
-    let a = 1, found = false;
-    while (a + f.ch - 1 <= 512) {
-      let ok = true;
-      for (let c = a; c < a + f.ch; c++) if (A[c]) { ok = false; a = c + 1; break; }
-      if (ok) { found = true; break; }
+    let u = Number(f.u) || 1, a = 1, found = false;
+    for (; f.ch <= 512 && u <= MAX_U; u++) {
+      const A = arr(u);
+      a = 1;
+      while (a + f.ch - 1 <= 512) {
+        let ok = true;
+        for (let c = a; c < a + f.ch; c++) if (A[c]) { ok = false; a = c + 1; break; }
+        if (ok) { found = true; break; }
+      }
+      if (found) break;
+      if (!A.some(Boolean)) delete occ[u];
     }
-    if (found) place(f, f.u, a, false);
+    if (found) place(f, u, a, false);
     else { res[f.key] = { u: f.u, a: null, end: null, manual: false }; clash.add(f.key); }
   });
   return { res, occ, clash };
@@ -110,6 +119,22 @@ export function pinAndSet(fixtures, addr, key, value) {
     else if (r && r.a) next[f.key] = { u: r.u, a: r.a };
   });
   next[key] = { ...value, edited: true };
+  return next;
+}
+
+/**
+ * A group got another universe or mode. New universe: the whole group is addressed again there.
+ * New mode (more or fewer channels): the ones you typed stay, the rest of the group and anything now in the way move.
+ * fixtures = the lights as they are after the change.
+ */
+export function repatchGroup(fixtures, addr, gid, what) {
+  if (!Object.keys(addr || {}).length) return addr;
+  const mine = new Set(fixtures.filter((f) => f.gid === gid).map((f) => f.key));
+  const next = Object.fromEntries(Object.entries(addr).filter(([k, o]) => !mine.has(k) || (what === 'mode' && o.edited)));
+  if (what !== 'mode') return next;
+  const span = (f) => { const o = next[f.key]; return o && [o.u, o.a, o.a + f.ch - 1]; };
+  const typed = fixtures.filter((f) => mine.has(f.key) && next[f.key]).map(span);
+  fixtures.forEach((f) => { const s = !mine.has(f.key) && span(f); if (s && !next[f.key].edited && typed.some((t) => t[0] === s[0] && t[1] <= s[2] && s[1] <= t[2])) delete next[f.key]; });
   return next;
 }
 

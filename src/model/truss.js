@@ -16,6 +16,9 @@ export const trussKind = (t) => t.kind || 'straight';
 export function trussAngle(t) { return t.angle !== undefined && t.angle !== null ? Number(t.angle) : t.dir === 'v' ? 90 : 0; }
 export const isLinear = (t) => ['straight', 'goalpost'].includes(trussKind(t));
 
+/** Is this light (its place on the plan) on this truss? By the truss's id; by name for lights saved before they had one. */
+export const onTruss = (p, t) => !!p && !!t && (p.tid ? p.tid === t.id : p.pos === t.name);
+
 /** Point a distance `s` along a straight truss. */
 export function along(t, s) { const a = rad(trussAngle(t)); return { x: r1(t.x + Math.cos(a) * s), y: r1(t.y + Math.sin(a) * s) }; }
 export function trussEnd(t) { return along(t, t.len); }

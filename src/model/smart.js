@@ -3,7 +3,7 @@
 // All pure functions: they look at the room, the stage and what is already there, and say where / how it should stand.
 import { roomPolygon, stageRect, rotPt, faceRot } from './project.js';
 import { itemType, toItemLocal, snapToTable } from './items.js';
-import { nearTruss, trussAngle, trussKind } from './truss.js';
+import { onTruss, nearTruss, trussAngle, trussKind } from './truss.js';
 import { tvMountFor } from './led.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -64,7 +64,7 @@ export function smartLight(type, x, y, { venue, trusses = [], placed = {}, reach
     let at = q;
     if (trussKind(t) === 'straight' || trussKind(t) === 'goalpost') { // never two lights in the same clamp
       const a = (trussAngle(t) * Math.PI) / 180, s0 = (q.x - t.x) * Math.cos(a) + (q.y - t.y) * Math.sin(a);
-      const need = type === BAR ? 1.1 : 0.5, others = Object.values(placed).filter((p) => p.pos === t.name);
+      const need = type === BAR ? 1.1 : 0.5, others = Object.values(placed).filter((p) => onTruss(p, t));
       const spot = (s) => ({ x: r1(t.x + Math.cos(a) * s), y: r1(t.y + Math.sin(a) * s) });
       for (let k = 0; k < 80; k++) {
         const s = s0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.25;

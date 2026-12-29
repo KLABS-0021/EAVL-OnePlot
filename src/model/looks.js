@@ -5,6 +5,7 @@
 //   Side light   = the second colour (colour B) for shape.
 //   Beams        = the show: off for speeches, tight beams for the show, moving only in the party look.
 //   Bars / walls = room colour.
+import { onTruss } from './truss.js';
 import { stageRect, rotPt } from './project.js';
 import { opticsOf } from './showlight.js';
 
@@ -39,7 +40,7 @@ export function roleOf(f, trusses = [], venue = null) {
   if (type === 'LED Bar') return 'bar';
   if (EFFECTS.has(type)) return 'effect';
   if (type === 'Followspot') return 'front';
-  const tr = trusses.find((t) => t.name === p.pos);
+  const tr = trusses.find((t) => onTruss(p, t));
   if (tr && tr.aud) return 'aud';
   const st = venue && stageRect(venue);
   if (!st) return 'back';

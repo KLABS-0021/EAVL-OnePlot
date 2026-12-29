@@ -2,7 +2,7 @@
 // Each preset is a recipe (which lights, how many, on which truss), not a fixed drawing.
 // Styles change how the lights are laid out; Shuffle tries another style, colours and movement.
 import { stageRect, runwayX, rotPt } from './project.js';
-import { defaultPrefix } from './lx.js';
+import { defaultPrefix, computePatch, expandFixtures } from './lx.js';
 import { spreadOn, along } from './truss.js';
 import { LOOK_PALETTES, roleOf, designLooks } from './looks.js';
 
@@ -88,6 +88,12 @@ const MOVE_LIST = ['sweep', 'fan', 'circle', 'ballyhoo'];
 
 // small seeded random, so Shuffle gives repeatable results
 function rng(seed) { let x = (seed * 9301 + 49297) % 233280 || 1; return () => { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+
+/** Mix models evenly along the whole line (8 beams + 4 washes → B B W B B W…), never the extra ones bunched at one end. */
+export function mixEven(list) {
+  const by = {}; list.forEach((s) => { (by[s.lib || (s.g && s.g.lib)] = by[s.lib || (s.g && s.g.lib)] || []).push(s); });
+  return Object.values(by).flatMap((l, m) => l.map((s, k) => ({ s, at: (k + 0.5) / l.length, m }))).sort((a, b) => a.at - b.at || a.m - b.m).map((z) => z.s);
+}
 
 /**
  * Build the rig for this venue. Returns { trusses, groups, placed, state, move, summary }.
@@ -190,6 +196,19 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     } else for (let i = 0; i < count; i++) floor.push({ g, i, where });
   });
 
+  // every truss stays inside the room: slide it in first, then shorten it
+  if (!st0.rot) Object.values(trusses).forEach((t) => {
+    const E = 0.3, inX = (v) => Math.max(E, Math.min(W - E, v)), inY = (v) => Math.max(E, Math.min(L - E, v));
+    if (t.kind === 'circle') { t.len = r1(Math.min(t.len, W - 2 * E, L - 2 * E)); const R = t.len / 2; t.x = r1(Math.max(R + E, Math.min(W - R - E, t.x))); t.y = r1(Math.max(R + E, Math.min(L - R - E, t.y))); return; }
+    if (t.kind === 'tower') { t.x = r1(inX(t.x)); t.y = r1(inY(t.y)); return; }
+    const a = ((Number(t.angle) || 0) * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a);
+    const fit = Math.min(Math.abs(dx) > 1e-6 ? (W - 2 * E) / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-6 ? (L - 2 * E) / Math.abs(dy) : 1e9);
+    if (t.len > fit) t.len = Math.floor(fit * 10) / 10;
+    const ex = t.x + dx * t.len, ey = t.y + dy * t.len;
+    t.x = Math.round((t.x + (inX(Math.min(t.x, ex)) - Math.min(t.x, ex)) + (inX(Math.max(t.x, ex)) - Math.max(t.x, ex))) * 100) / 100;
+    t.y = Math.round((t.y + (inY(Math.min(t.y, ey)) - Math.min(t.y, ey)) + (inY(Math.max(t.y, ey)) - Math.max(t.y, ey))) * 100) / 100;
+  });
+
   // place lights on each truss: even = types alternate, grouped = blocks of the same type
   const placed = {};
   Object.values(trusses).forEach((t) => {
@@ -198,14 +217,11 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
     if (style === 'grouped' || t.kind === 'tower') list = [...list].sort((a, b) => a.lib.localeCompare(b.lib));
     else {
       // interleave the models: A B A B…
-      const by = {}; list.forEach((s) => { (by[s.lib] = by[s.lib] || []).push(s); });
-      const keys = Object.keys(by), out = [];
-      for (let k = 0; out.length < list.length; k++) keys.forEach((key) => { if (by[key][k]) out.push(by[key][k]); });
-      list = out;
+      list = mixEven(list);
     }
     const spots = t.kind === 'straight' ? list.map((_, j) => along(t, list.length === 1 ? t.len / 2 : 0.4 + ((t.len - 0.8) * j) / (list.length - 1))) : spreadOn(t, list.length);
     list.forEach((s, j) => {
-      const p = { ...spots[j], rot: 0, pos: t.name };
+      const p = { ...spots[j], rot: 0, pos: t.name, tid: t.id };
       // upright truss: stack the lights up it (booms: shin, mid, head height above the stage; towers: down from the top)
       if (t.kind === 'tower') p.h = t.boom ? r1(stageH + 0.4 + 0.8 * (j % 3)) : r1(Math.max(0.8, t.trim - 0.2 - 0.55 * j));
       placed[`${s.g.id}:${s.i}`] = p;
@@ -214,7 +230,8 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
   // floor lights: along the stage front, or uplights around the walls
   const byWhere = {};
   floor.forEach((s) => { (byWhere[s.where] = byWhere[s.where] || []).push(s); });
-  Object.entries(byWhere).forEach(([where, list]) => {
+  Object.entries(byWhere).forEach(([where, list0]) => {
+    const list = style === 'grouped' ? list0 : mixEven(list0);
     if (where === 'FLOORPKG') {
       // upstage on the stage floor, across the stage
       const len = st.w - 1.5;
@@ -246,6 +263,8 @@ export function buildRig(preset, { venue, stageH = 1, library = [], style = 'eve
       list.forEach((s, j) => { const p = pts[j] || pts[pts.length - 1]; placed[`${s.g.id}:${s.i}`] = { x: p[0], y: p[1], rot: 0, pos: 'Floor' }; });
     }
   });
+
+  Object.values(placed).forEach((p) => { p.x = Math.max(0.2, Math.min(W - 0.2, p.x)); p.y = Math.max(0.2, Math.min(L - 0.2, p.y)); });
 
   // where each kind of light should point (front light, side light, back light — see the lighting design notes)
   const EFFECT = new Set([BEAM350, BEAM230]), BAR = new Set([DOT, PIX]);
@@ -327,7 +346,7 @@ export function rigSummary(groups, trusses, library) {
     kg: r1(list.reduce((a, l) => a + l.kg, 0)),
     kw: r1(list.reduce((a, l) => a + l.w, 0) / 1000),
     ch,
-    universes: Math.max(1, Math.ceil(ch / 512)),
+    universes: Math.max(1, new Set(Object.values(computePatch(expandFixtures({ groups }, library)).res).map((r) => r.u)).size),
     missingWeight: list.some((l) => !l.kg),
   };
 }

@@ -1,5 +1,7 @@
 // Right panel: details of the selected thing (building item, truss or fixture),
 // or the project info and venue summary when nothing is selected.
+import { onTruss } from '../model/truss.js';
+import { trussLoad } from '../model/tidy.js';
 import { loads, loadText } from '../model/loads.js';
 import { Fragment } from 'react';
 import { itemType, itemOpt, itemHeight, itemBox, movesWithStage } from '../model/items.js';
@@ -68,15 +70,25 @@ function FixtureProps({ fixture: f, patch, lxApi, onSelect, place }) {
 function TrussProps({ project, id, fixtures, onSelect, lxApi, place }) {
   const t = project.lx.trusses.find((x) => x.id === id);
   if (!t) return null;
-  const on = fixtures.filter((f) => f.placed && f.placed.pos === t.name);
+  const on = fixtures.filter((f) => f.placed && onTruss(f.placed, t));
+  const load = trussLoad(t, fixtures), twin = project.lx.trusses.some((x) => x.id !== t.id && x.name === t.name);
   return (
     <div className="panel-body">
       <div className="badge-row"><span className="badge">{{ tower: 'TOWER', circle: 'CIRCLE TRUSS', goalpost: 'GOALPOST' }[t.kind] || 'TRUSS'}</span></div>
       <label className="field">Name<input value={t.name} onChange={(e) => lxApi.setTruss(t.id, { name: e.target.value })} /></label>
+      {twin && <p className="hint small">Another truss has this name too. Give each its own, so the crew can tell them apart.</p>}
       {place}
       <div className="row2">
         {(!t.kind || t.kind === 'straight' || t.kind === 'goalpost') && <button className="btn" onClick={() => { const a = (((t.angle ?? (t.dir === 'v' ? 90 : 0)) + 90) % 360); lxApi.setTruss(t.id, { angle: a, dir: a % 180 === 90 ? 'v' : 'h' }); }}>Rotate 90°</button>}
         <button className="btn danger" onClick={() => { lxApi.removeTruss(t.id); onSelect(null); }}>Delete</button>
+      </div>
+      <div className="section-title">LOAD</div>
+      <label className="field">Limit (kg, from the truss data sheet)<NumInput aria-label="Load limit" min="1" value={t.limit || ''} placeholder="not filled in" onChange={(e) => { const n = parseFloat(e.target.value); if (n > 0) lxApi.setTruss(t.id, { limit: n }); }} /></label>
+      <div className={'truss-load' + (load.over ? ' over' : '')}>
+        <span>Lights: <b>{load.n && load.missing === load.n ? 'weight not filled in' : `${load.kg} kg`}</b>{load.limit ? ` of ${load.limit} kg` : ''}</span>
+        {load.limit > 0 && <i className="bar"><i style={{ width: `${Math.min(100, (load.kg / load.limit) * 100)}%` }} /></i>}
+        {load.over && <b>⚠ Too heavy by {Math.round((load.kg - load.limit) * 10) / 10} kg</b>}
+        {load.missing > 0 && load.missing < load.n && <small>{load.missing} light{load.missing > 1 ? 's have' : ' has'} no weight filled in, so the real load is higher.</small>}
       </div>
       <div className="section-title">ON THIS TRUSS ({on.length})</div>
       <div className="chips">{on.map((f) => <button key={f.key} className="chip mono" onClick={() => onSelect({ kind: 'fixture', id: f.key })}>{f.name}</button>)}</div>

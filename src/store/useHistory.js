@@ -6,13 +6,16 @@ import { useCallback, useRef, useState } from 'react';
 
 const LIMIT = 100;
 
-export function useHistory(initial) {
-  const [state, setState] = useState({ past: [], present: initial, future: [] });
+const same = (prev, next) => next;
+
+/** tidy(before, after): runs after every edit to keep the plan true (see model/tidy.js). */
+export function useHistory(initial, tidy = same) {
+  const [state, setState] = useState(() => ({ past: [], present: typeof initial === 'function' ? initial() : initial, future: [] }));
   const dragStart = useRef(null);
 
   const change = useCallback((fn, record = true) => {
     setState((s) => {
-      const next = typeof fn === 'function' ? fn(s.present) : fn;
+      const next = tidy(s.present, typeof fn === 'function' ? fn(s.present) : fn);
       if (next === s.present) return s;
       if (!record) {
         if (!dragStart.current) dragStart.current = s.present;
@@ -20,7 +23,7 @@ export function useHistory(initial) {
       }
       return { past: [...s.past, s.present].slice(-LIMIT), present: next, future: [] };
     });
-  }, []);
+  }, [tidy]);
 
   const commit = useCallback(() => {
     const before = dragStart.current;

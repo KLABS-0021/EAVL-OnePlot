@@ -798,3 +798,30 @@ html[data-theme='dark'] image { filter: invert(1) hue-rotate(180deg); }
 .crash-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
 .crash details { color: #667085; font-size: 13px; }
 .crash code { display: block; margin-top: 6px; white-space: pre-wrap; }
+
+/* DMX patch: everything in one view, no sideways scrolling */
+.dialog.patch-dlg { max-width: 1240px; width: 96vw; }
+.patch-dlg .patch-table { overflow-x: hidden; }
+.patch-dlg .tbl { table-layout: fixed; }
+.patch-dlg .tbl td, .patch-dlg .tbl th { padding: 5px 6px; overflow: hidden; text-overflow: ellipsis; }
+.patch-dlg .tbl small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.patch-dlg .c-fid { width: 46px; } .patch-dlg .c-name { width: 19%; } .patch-dlg .c-ch { width: 38px; } .patch-dlg .c-in { width: 66px; } .patch-dlg .c-range { width: 112px; } .patch-dlg .c-st { width: 92px; }
+.patch-dlg .cell { width: 100%; min-width: 0; }
+.patch-dlg .umap { flex: 0 0 300px; min-width: 0; }
+.patch-dlg .umap .pair { flex-wrap: wrap; }
+.patch-dlg .need { color: #B54708; }
+@media (max-width: 980px) {
+  .patch-dlg .patch { flex-direction: column; } .patch-dlg .patch-table { flex: none; overflow: hidden; } .patch-dlg .umap { flex: none; width: 100%; }
+}
+@media (max-width: 640px) {
+  .patch-dlg .c-fid, .patch-dlg .tbl td:first-child { display: none; } .patch-dlg .tbl th:nth-child(3), .patch-dlg .tbl td:nth-child(3), .patch-dlg .c-range, .patch-dlg .tbl td:nth-child(7) { display: none; }
+  .patch-dlg .c-name { width: 34%; } .patch-dlg .c-in { width: 58px; } .patch-dlg .c-st { width: 84px; }
+}
+.group-grid .need { color: #F79009; }
+.group-grid .need input { border-color: #F79009; }
+.row-warn { display: block; width: 100%; text-align: left; cursor: pointer; }
+.truss-load { display: grid; gap: 5px; font-size: 13px; }
+.truss-load .bar { display: block; height: 6px; border-radius: 3px; background: rgba(152,162,179,.3); overflow: hidden; }
+.truss-load .bar i { display: block; height: 100%; background: #12B76A; }
+.truss-load.over { color: #F97066; } .truss-load.over .bar i { background: #F04438; }
+.truss-load small { color: var(--muted); }

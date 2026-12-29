@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import PlotCanvas from '../components/PlotCanvas.jsx';
+import { lookState } from '../model/showlight.js';
 import { itemBox } from '../model/items.js';
 
 const PAD = 3; // metres of space around the room
@@ -42,7 +43,7 @@ export function plotSvg(dept, data, view, px) {
   const { p: base, fx } = forDept(dept, data);
   // A saved SHOW LIGHT look: draw its beams.
   const look = data.showLook;
-  const p = look ? { ...base, lx: { ...base.lx, show: { ...(base.lx.show || {}), on: true, state: look.state || {}, move: look.move } } } : base;
+  const p = look ? { ...base, lx: { ...base.lx, show: { ...(base.lx.show || {}), on: true, state: lookState(look, fx), move: look.move } } } : base;
   const el = createElement(PlotCanvas, {
     showLight: !!look, showTime: null,
     project: p, seating: data.seating, fixtures: fx, patch: data.patch, sel: null, placing: null,

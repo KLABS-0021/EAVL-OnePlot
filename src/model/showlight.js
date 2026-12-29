@@ -1,4 +1,5 @@
 import { smartAim } from './smart.js';
+import { onTruss } from './truss.js';
 // SHOW LIGHT: a simple 2D "demo" of where each light points.
 // Each light gets a colour, intensity, beam width, gobo and an aim point on the floor.
 // Saved looks keep all of that; movements animate the aim points (not saved, just for showing).
@@ -67,6 +68,14 @@ export const MOVES = [
 
 export function emptyShow() {
   return { on: false, state: {}, looks: [], move: { type: 'none', speed: 1, size: 3 }, current: null };
+}
+
+/** A saved look as a full state: lights that were added after it was saved stay off (they keep where they point). */
+export function lookState(look, fixtures = [], now = {}) {
+  const out = JSON.parse(JSON.stringify((look && look.state) || {}));
+  if (!look || !(look.auto || look.full)) return out; // an old look of your own: it never noted which lights it had
+  fixtures.forEach((f) => { if (!out[f.key]) out[f.key] = { ...((now && now[f.key]) || {}), intensity: 0 }; });
+  return out;
 }
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -150,7 +159,7 @@ export function opticsOf(lib) {
 export function hangHeight(f, trusses = []) {
   const p = f.placed || {};
   if (p.h !== undefined && p.h !== '') return Number(p.h);
-  const t = trusses.find((tr) => tr.name === p.pos);
+  const t = trusses.find((tr) => onTruss(p, tr));
   if (t) return Number(t.trim) || TRIM;
   if (p.pos === 'Floor') return 0.4;
   return TRIM;

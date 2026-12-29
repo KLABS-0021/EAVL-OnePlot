@@ -1,12 +1,13 @@
 // Left panel → LX tab: the fixtures used in this show (groups), and placing them on the plot.
 import { FixtureIcon } from './FixtureIcon.jsx';
-import { pad2 } from '../model/lx.js';
+import { pad2, needsCh } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 
-export default function LxPanel({ project, library, fixtures, groupsApi, openLibrary, openPatch, selTruss, clashCount }) {
+export default function LxPanel({ project, library, fixtures, groupsApi, openLibrary, openPatch, selTruss, clashCount, heavy = [], onTruss }) {
   const groups = project.lx.groups;
   const totalCh = fixtures.reduce((s, f) => s + f.ch, 0);
   const count = {};
+  const noCh = fixtures.filter((f) => f.noCh).length;
 
   return (
     <div className="panel-body">
@@ -19,6 +20,8 @@ export default function LxPanel({ project, library, fixtures, groupsApi, openLib
         <span><b>{totalCh}</b> ch</span>
         {clashCount > 0 && <span className="error">⚠ {clashCount} clash</span>}
       </div>
+      {heavy.map(({ t, l }) => <button key={t.id} className="warn small row-warn" onClick={() => onTruss(t.id)}>⚠ {t.name} is too heavy: {l.kg} kg on a {l.limit} kg limit</button>)}
+      {noCh > 0 && <p className="warn small">{noCh} light{noCh > 1 ? 's have' : ' has'} no channel count yet, so the DMX addresses are not final. Type it in the group below.</p>}
 
       <label className="field">Add to show
         <select value="" onChange={(e) => { const l = library.find((x) => x.id === e.target.value); if (l) groupsApi.add(l); }}>
@@ -48,7 +51,8 @@ export default function LxPanel({ project, library, fixtures, groupsApi, openLib
               <button className="btn small danger" aria-label="Remove group" onClick={() => groupsApi.remove(g.id)}>×</button>
             </div>
             <div className="group-grid">
-              <label>Mode<select value={g.mode} onChange={(e) => groupsApi.set(g.id, { mode: Number(e.target.value) })}>{lib.modes.map((m, i) => <option key={i} value={i}>{m.name} · {m.ch}ch</option>)}</select></label>
+              <label>Mode<select value={g.mode} onChange={(e) => groupsApi.set(g.id, { mode: Number(e.target.value) })}>{lib.modes.map((m, i) => <option key={i} value={i}>{needsCh(m) ? m.name.replace(/\s*\(set ch\)/i, '') : `${m.name} · ${m.ch}ch`}</option>)}</select></label>
+              {needsCh(lib.modes[g.mode] || lib.modes[0]) && <label className={Number(g.ch) ? '' : 'need'}>Channels each<NumInput aria-label={`Channels per ${lib.model}`} min="1" max="512" value={g.ch || ''} placeholder="?" onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 512) groupsApi.set(g.id, { ch: v }); }} /></label>}
               <label>Qty<NumInput min="1" max="300" presets={[1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32]} value={g.qty} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1 && v <= 300) groupsApi.set(g.id, { qty: v }); }} /></label>
               <label>Prefix<input value={g.prefix} onChange={(e) => groupsApi.set(g.id, { prefix: e.target.value.toUpperCase() })} /></label>
               <label>FID start<NumInput min="1" presets={[1, 101, 201, 301, 401, 501, 601, 701]} value={g.fid} onChange={(e) => { const v = parseInt(e.target.value, 10); if (v >= 1) groupsApi.set(g.id, { fid: v }); }} /></label>

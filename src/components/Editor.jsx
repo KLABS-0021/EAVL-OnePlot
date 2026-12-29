@@ -7,6 +7,7 @@ import { makeSaver } from '../store/autosave.js';
 import { repairProject } from '../store/repair.js';
 import { onTabs, onSaveProblem, TAB } from '../store/db.js';
 import SaveBanner from './SaveBanner.jsx';
+import { tidyProject, stageFits, trussLoad } from '../model/tidy.js';
 import { askConfirm, tell } from './Dialog.jsx';
 import { SafeBox } from './CrashScreen.jsx';
 import { useLibrary, shrinkPhoto } from '../store/library.js';
@@ -18,7 +19,7 @@ import { loadPlanFile, rotatePlan } from '../store/planImport.js';
 import { newUnderlay, applyScale, snapOrtho, finishTrace } from '../model/trace.js';
 import { anyMove } from '../model/showlight.js';
 import { LOOK_PALETTES, designLooks, lightsOf } from '../model/looks.js';
-import { makeTruss, spreadOn, isLinear, along, TRUSS_KINDS } from '../model/truss.js';
+import { makeTruss, spreadOn, onTruss, isLinear, along, TRUSS_KINDS } from '../model/truss.js';
 import { newUtilItem, cableLabel, UTIL_GROUPS, UTIL_TYPES, CABLE_TYPES } from '../model/util.js';
 import UtilPanel from './UtilPanel.jsx';
 import PresetsDialog from './PresetsDialog.jsx';
@@ -30,7 +31,7 @@ import { numbersOf, setNumber, duplicateOf, setTruss as setTrussModel, snapToTru
 import { tvMountFor } from '../model/led.js';
 import { smartLight, smartSpeaker, smartSound, smartWall, smartTv, smartItem, smartUtil, stageZone } from '../model/smart.js';
 import { itemType, itemHeight, movesWithStage, snapSteps, pushOut, trussClashes, itemDept, snapToTable, inItem } from '../model/items.js';
-import { expandFixtures, computePatch, defaultPrefix, pinAndSet, parkUnplaced, arrangeLine } from '../model/lx.js';
+import { expandFixtures, computePatch, defaultPrefix, pinAndSet, repatchGroup, parkUnplaced, arrangeLine } from '../model/lx.js';
 import NumInput from './NumInput.jsx';
 import ShowLightPanel from './ShowLightPanel.jsx';
 import CommandBar from './CommandBar.jsx';
@@ -46,7 +47,7 @@ import { floorAt, itemBase, settings3d } from '../three/build.js';
 import { parseCommand } from '../model/commands.js';
 import View3D from './View3D.jsx';
 import View3DPanel from './View3DPanel.jsx';
-import { beamOf, emptyShow, opticsOf } from '../model/showlight.js';
+import { beamOf, emptyShow, opticsOf, lookState } from '../model/showlight.js';
 import { saveFile, safeName } from '../export/download.js';
 import { buildLooksPdf, lookPngBlob } from '../export/pdf.js';
 import { useSetting } from '../store/library.js';
@@ -85,7 +86,7 @@ const DEPT_TIPS = {
 };
 
 export default function Editor({ initial, unsaved = false, note = '', onClose: leave, onOpenProject }) {
-  const { project, change, commit, undo, redo, reset, canUndo, canRedo } = useHistory(normalizeProject(initial));
+  const { project, change, commit, undo, redo, reset, canUndo, canRedo } = useHistory(() => tidyProject(null, normalizeProject(initial)), tidyProject);
   const { library, update: updateLibrary } = useLibrary('oneplot:lx-library');
   if (typeof window !== 'undefined') window.__oneplot = { project, change, drop: (P, x, y) => dropPlacing(P, x, y), move: (t, x, y) => onMove(t, x, y), commit: (t) => onCommit(t), pick: (list) => { setSelOne(null); setMulti(list); }, fixtures: () => expandFixtures(project.lx, library), preset: (id, o = {}) => applyPreset(PRESETS.find((x) => x.id === id), { style: 0, seed: 1, mode: 'replace', ...o }) }; // test hook
   const { library: soundLib, update: updateSoundLib } = useLibrary('oneplot:snd-library');
@@ -158,7 +159,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   // Take over the version another tab saved.
   async function takeNewer() {
     let p = null;
-    try { p = repairProject(await loadProject(initial.id)).project; } catch { /* below */ }
+    try { p = tidyProject(null, repairProject(await loadProject(initial.id)).project); } catch { /* below */ }
     if (!p) { setProblem('The other version could not be read. Your work here is not lost: save it as a file.'); return; }
     synced.current = p; saver.adopt(p.rev || 0, p); reset(p); setSave({ state: 'saved' });
   }
@@ -216,15 +217,11 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     unplace: (key) => setLx((l) => { const placed = { ...l.placed }; delete placed[key]; return { ...l, placed }; }),
     rotateFixture: (key) => setLx((l) => ({ ...l, placed: { ...l.placed, [key]: { ...l.placed[key], rot: ((l.placed[key].rot || 0) + 90) % 360 } } })),
     setTruss: (id, patch2) => setLx((l) => setTrussModel(l, id, patch2)),
-    removeTruss: (id) => setLx((l) => {
-      const t = l.trusses.find((x) => x.id === id);
-      const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, p.pos === t.name ? { ...p, pos: 'Floor' } : p]));
-      return { ...l, trusses: l.trusses.filter((x) => x.id !== id), placed };
-    }),
+    removeTruss: (id) => setLx((l) => ({ ...l, trusses: l.trusses.filter((x) => x.id !== id) })), // its lights go to the floor (model/tidy.js)
     spread: (id) => setLx((l) => {
       const t = l.trusses.find((x) => x.id === id);
       const a = ((t.angle ?? (t.dir === 'v' ? 90 : 0)) * Math.PI) / 180;
-      const keys = Object.keys(l.placed).filter((k) => l.placed[k].pos === t.name)
+      const keys = Object.keys(l.placed).filter((k) => onTruss(l.placed[k], t))
         .sort((p, q) => ((l.placed[p].x - t.x) * Math.cos(a) + (l.placed[p].y - t.y) * Math.sin(a)) - ((l.placed[q].x - t.x) * Math.cos(a) + (l.placed[q].y - t.y) * Math.sin(a)));
       const placed = { ...l.placed };
       const spots = isLinear(t) ? null : spreadOn(t, keys.length);
@@ -256,7 +253,9 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
       const g = groups.find((x) => x.id === id);
       const placed = Object.fromEntries(Object.entries(l.placed).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
       const addr = Object.fromEntries(Object.entries(l.addr).filter(([k]) => !(k.startsWith(id + ':') && Number(k.split(':')[1]) >= g.qty)));
-      const next = { ...l, groups, placed, addr };
+      let next = { ...l, groups, placed, addr };
+      const what = patch2.u !== undefined ? 'u' : patch2.mode !== undefined || patch2.ch !== undefined ? 'mode' : null;
+      if (what) next = { ...next, addr: repatchGroup(expandFixtures(next, library), addr, id, what) };
       return { ...next, placed: parkUnplaced(next, library, project.venue.width) };
     }),
     remove: (id) => setLx((l) => ({
@@ -272,11 +271,11 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
       setLx((l) => {
         const placed = { ...l.placed };
         if (truss) {
-          const already = Object.values(l.placed).filter((p) => p.pos === truss.name).length;
+          const already = Object.values(l.placed).filter((p) => onTruss(p, truss)).length;
           const total = already + todo.length;
           todo.forEach((f, i) => {
             const s = total === 1 ? truss.len / 2 : 0.4 + ((truss.len - 0.8) * (already + i)) / (total - 1);
-            placed[f.key] = { ...(isLinear(truss) ? along(truss, s) : spreadOn(truss, total)[already + i]), rot: 0, pos: truss.name };
+            placed[f.key] = { ...(isLinear(truss) ? along(truss, s) : spreadOn(truss, total)[already + i]), rot: 0, pos: truss.name, tid: truss.id };
           });
         } else {
           const st = stageRect(project.venue);
@@ -470,10 +469,10 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
       return { ...sh, move: { ...sh.move, ...patch2 }, state };
     }, record),
     saveLook: (name) => setShow((sh) => {
-      const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: JSON.parse(JSON.stringify(sh.state)), move: { ...sh.move } };
+      const l = { id: newId('look'), name: (name || '').trim() || `Look ${sh.looks.length + 1}`, state: { ...Object.fromEntries(fixtures.map((f) => [f.key, {}])), ...JSON.parse(JSON.stringify(sh.state)) }, move: { ...sh.move }, full: true };
       return { ...sh, looks: [...sh.looks, l], current: l.id };
     }),
-    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; setPlaying(anyMove({ move: l.move, state: l.state })); return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: id }; }),
+    recallLook: (id) => setShow((sh) => { const l = sh.looks.find((z) => z.id === id); if (!l) return sh; setPlaying(anyMove({ move: l.move, state: l.state })); return { ...sh, state: lookState(l, fixtures, sh.state), move: { ...sh.move, ...l.move }, current: id }; }),
     // Designed looks (Walk-in, Speech, Show, Party) for whatever rig is on the plot; replaces earlier designed looks, keeps yours.
     designLooks: (palId) => setShow((sh) => {
       const pal = LOOK_PALETTES.find((q) => q.id === palId) || LOOK_PALETTES[0];
@@ -523,7 +522,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
       if (k !== run.last) {
         run.last = k;
         const look = lookFor(m.cues[k]);
-        setShow((sh) => ({ ...sh, on: true, state: JSON.parse(JSON.stringify(look.state)), move: { ...sh.move, ...(look.move || {}) }, current: null }), false);
+        setShow((sh) => ({ ...sh, on: true, state: lookState(look, fixtures, sh.state), move: { ...sh.move, ...(look.move || {}) }, current: null }), false);
         setPlaying(true);
         setMusicShow({ on: true, t, len, label: `${look.name} · ${m.bpm} BPM` });
       } else setMusicShow((ms) => (Math.abs(ms.t - t) > 0.25 ? { ...ms, t } : ms));
@@ -666,7 +665,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     else if (target.kind === 'truss') setLx((l) => {
       const t = l.trusses.find((z) => z.id === target.id);
       const dx = r1(x - t.x), dy = r1(y - t.y);
-      const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, p.pos === t.name ? { ...p, x: r1(p.x + dx), y: r1(p.y + dy) } : p]));
+      const placed = Object.fromEntries(Object.entries(l.placed).map(([k, p]) => [k, onTruss(p, t) ? { ...p, x: r1(p.x + dx), y: r1(p.y + dy) } : p]));
       return { ...l, trusses: l.trusses.map((z) => (z.id === target.id ? { ...z, x, y } : z)), placed };
     }, false);
   }
@@ -774,7 +773,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     const ids = (k) => new Set(list.filter((m) => m.kind === k).map((m) => m.id));
     const tr = lx.trusses.filter((t) => ids('truss').has(t.id));
     const fxSel = ids('fixture');
-    const followers = Object.entries(lx.placed).filter(([k, p]) => !fxSel.has(k) && tr.some((t) => t.name === p.pos)).map(([k]) => k);
+    const followers = Object.entries(lx.placed).filter(([k, p]) => !fxSel.has(k) && tr.some((t) => onTruss(p, t))).map(([k]) => k);
     groupStart.current = {
       items: project.items.filter((i) => ids('item').has(i.id)).map((i) => [i.id, i.x, i.y]),
       trusses: tr.map((t) => [t.id, t.x, t.y]),
@@ -1081,6 +1080,12 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const fixturesRef = useRef(fixtures); fixturesRef.current = fixtures;
+  // say it once when the stage no longer fits in the room
+  const fits = useMemo(() => stageFits(project.venue), [project.venue]);
+  const fitted = useRef(fits);
+  useEffect(() => { if (fitted.current && !fits) setSmartMsg('The stage goes through the walls. Fix it in Venue → Stage'); fitted.current = fits; }, [fits]);
+  const heavy = useMemo(() => lx.trusses.map((t) => ({ t, l: trussLoad(t, fixtures) })).filter((z) => z.l.over), [lx.trusses, fixtures]);
   // Look playlist: step through the saved looks every few seconds (a mini show for the client)
   useEffect(() => {
     if (!lookPlay.on || !(show.looks && show.looks.length)) return undefined;
@@ -1089,7 +1094,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
       const n = sh.looks.length; if (!n) return sh;
       const cur = sh.looks.findIndex((l) => l.id === sh.current);
       const l = sh.looks[(cur + 1) % n];
-      return { ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...(l.move || {}) }, current: l.id };
+      return { ...sh, state: lookState(l, fixturesRef.current, sh.state), move: { ...sh.move, ...(l.move || {}) }, current: l.id };
     }, false), Math.max(2, Number(lookPlay.sec) || 6) * 1000);
     return () => clearInterval(id);
   }, [lookPlay.on, lookPlay.sec, show.looks && show.looks.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1256,8 +1261,8 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     setTimeout(() => setCmd3d({
       type: 'record', secs, n: Date.now(), audio,
       onTick: (u) => {
-        if (songCues && fixtures.length) { const k = cueAt(songCues.cues, u * secs); if (k !== lastCue && k >= 0) { lastCue = k; const l = lookFor(songCues.cues[k]); setShow((sh) => ({ ...sh, on: true, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...(l.move || {}) }, current: null }), false); setPlaying(true); } }
-        if (looks.length) { const i = Math.min(looks.length - 1, Math.floor(u * looks.length)); if (i !== lastLook) { lastLook = i; const l = looks[i]; setShow((sh) => ({ ...sh, state: JSON.parse(JSON.stringify(l.state)), move: { ...sh.move, ...l.move }, current: l.id }), false); } }
+        if (songCues && fixtures.length) { const k = cueAt(songCues.cues, u * secs); if (k !== lastCue && k >= 0) { lastCue = k; const l = lookFor(songCues.cues[k]); setShow((sh) => ({ ...sh, on: true, state: lookState(l, fixtures, sh.state), move: { ...sh.move, ...(l.move || {}) }, current: null }), false); setPlaying(true); } }
+        if (looks.length) { const i = Math.min(looks.length - 1, Math.floor(u * looks.length)); if (i !== lastLook) { lastLook = i; const l = looks[i]; setShow((sh) => ({ ...sh, state: lookState(l, fixtures, sh.state), move: { ...sh.move, ...l.move }, current: l.id }), false); } }
         const pct = Math.round(u * 100); if (pct !== lastPct) { lastPct = pct; setVid((v) => (v && v.step === 'rec' ? { ...v, u } : v)); }
       },
       onDone: async (blob, ext, err) => {
@@ -1518,7 +1523,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
             <button className="panel-x" onClick={() => togglePanel('left')} aria-label="Hide left panel" title="Hide panel">❮</button>
           </div>
           {deptTab && dept === 'lx' && show.on && <ShowLightPanel show={show} move={slMove} lookPlay={lookPlay} setLookPlay={setLookPlay} target={{ count: slTargets.keys.length, label: slTargets.label }} current={slCurrent} api={slApi} playing={playing} setPlaying={setPlaying} />}
-          {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} clashCount={patch.clash.size} />}
+          {deptTab && dept === 'lx' && !show.on && <LxPanel project={project} library={library} fixtures={fixtures} groupsApi={groupsApi} openLibrary={() => setDialog('library')} openPatch={() => setDialog('patch')} selTruss={selTruss} heavy={heavy} onTruss={(id) => setSel({ kind: 'truss', id })} clashCount={patch.clash.size} />}
           {deptTab && dept === 'sound' && <SoundPanel project={project} library={soundLib} delays={delays} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); setCableDraft(null); }} openLibrary={() => setDialog('sndlib')} onSelect={setSel} cableDraft={cableDraft} startCable={startCable} openItems={() => setLibOpen(true)} />}
           {deptTab && dept === 'pixel' && <PixelPanel pixel={pixel} pixApi={pixApi} selId={pixSel} onSelect={(id) => { setPixSel(id); setSel(null); }} quick={pixQuick} drawing={pixelDraft} startDraw={pixDraw.start} finishDraw={pixDraw.finish} cancelDraw={pixDraw.cancel} />}
           {deptTab && dept === 'led' && <LedPanel project={project} library={ledLib} ledApi={ledApi} videoHere={!!ledVideo} openLibrary={() => setDialog('ledlib')} openPreview={() => setDialog('ledpreview')} onSelect={setSel} placing={placing} setPlacing={(pl) => { setPlacing(pl); setSel(null); }} openItems={() => setLibOpen(true)} />}
