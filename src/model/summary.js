@@ -1,4 +1,5 @@
 // Overview summaries: what each department has on the plan, counted automatically.
+import { loads, loadText } from './loads.js';
 import { itemType } from './items.js';
 import { utilSummary, utilType } from './util.js';
 import { wallSpec } from './led.js';
@@ -18,15 +19,14 @@ export function deptSummaries(project, { fixtures = [], soundLib = [], ledLib = 
   const lit = fixtures.filter((f) => f.placed && f.placed.pos !== 'Parking');
   const trusses = project.lx.trusses || [];
   const trussLen = trusses.reduce((a, t) => a + ((t.kind || 'straight') === 'circle' ? Math.PI * (Number(t.len) || 0) : Number(t.len) || 0), 0);
-  const lxWeight = fixtures.reduce((a, f) => a + (f.weight || 0), 0);
-  const lxPower = fixtures.reduce((a, f) => a + (f.power || 0), 0);
+  const ld = loads(project, { fixtures, soundLib, ledLib });
   const desks = project.items.filter((i) => i.type === 'ltdesk');
   const lx = { count: fixtures.length, unit: fixtures.length === 1 ? 'light' : 'lights', rows: [
     ...tally(fixtures, (f) => f.model).map(([k, n]) => [k, `× ${n}`]),
     ...(fixtures.length && lit.length < fixtures.length ? [['Not placed yet', fixtures.length - lit.length]] : []),
     ['Trusses', trusses.length ? `${trusses.length} · ${m1(trussLen)} m` : 'none'],
     ...(desks.length ? [['Lighting desks', desks.length]] : []),
-    ...(lxWeight || lxPower ? [['Weight / power', `${Math.round(lxWeight)} kg · ${m1(lxPower / 1000)} kW`]] : []),
+    ...(ld.lx.n ? [['Weight / power', loadText(ld.lx)]] : []),
   ] };
   // sound
   const si = project.sound.items || [];

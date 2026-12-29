@@ -61,6 +61,7 @@ import { listSongs, songUrl } from '../store/music.js';
 import { saveVideo, videoUrl, MAX_VIDEO_MB } from '../store/media.js';
 import PlotCanvas from './PlotCanvas.jsx';
 import ExportDialog from './ExportDialog.jsx';
+import PdfPreview from './PdfPreview.jsx';
 import VenuePanel from './VenuePanel.jsx';
 import PropsPanel, { MultiEdit } from './PropsPanel.jsx';
 import LxPanel from './LxPanel.jsx';
@@ -123,6 +124,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
   const [arrangeFlash, setArrangeFlash] = useState(0);
   const clock = useMemo(createClock, []); // SHOW LIGHT animation time (null = still)
   const [slBusy, setSlBusy] = useState('');
+  const [looksPdf, setLooksPdf] = useState(null); // { blob, titles }: checked in the preview before it is saved
   const [logo] = useSetting('oneplot:logo', null);
   const [addrEdit, setAddrEdit] = useState(null); // { key, x, y } pop-up on the plot
   const groupStart = useRef(null);
@@ -489,7 +491,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
     },
     looksPdf: async () => {
       setSlBusy('Making the looks PDF…');
-      try { await saveFile(await buildLooksPdf(lookData(), show.looks, { logo }), `${safeName(project.info.event)}_SHOW_LIGHT_looks.pdf`); } finally { setSlBusy(''); }
+      try { setLooksPdf(await buildLooksPdf(lookData(), show.looks, { logo })); } finally { setSlBusy(''); }
     },
   };
   const showLightOn = dept === 'lx' && show.on;
@@ -1434,6 +1436,7 @@ export default function Editor({ initial, unsaved = false, note = '', onClose: l
         </div>
       </header>
 
+      {looksPdf && <PdfPreview blob={looksPdf.blob} titles={looksPdf.titles} fileName={`${safeName(project.info.event)}_SHOW_LIGHT_looks.pdf`} onSave={async () => { await saveFile(looksPdf.blob, `${safeName(project.info.event)}_SHOW_LIGHT_looks.pdf`); setLooksPdf(null); }} onClose={() => setLooksPdf(null)} />}
       <SaveBanner save={save} problem={problem} onDismiss={() => setProblem('')} onRetry={() => saver.flush()} onFile={saveProjectFile} onNewer={takeNewer} onCopy={keepAsCopy} onKeep={async () => { saver.touch(projectRef.current); await saver.flush({ force: true }); }} />
       <div className="toolbar glass" style={{ '--dept': d.color }}>
         <b className="lab-dept-name">{venueOpen ? 'VENUE' : d.label.toUpperCase()}</b>

@@ -1,4 +1,5 @@
 // Left panel → LED / Video tab: walls, screens, SHOW LED content and totals.
+import { loads, kgText, kwText } from '../model/loads.js';
 import { Fragment } from 'react';
 import { wallSpec } from '../model/led.js';
 import { LedIcon } from './LedIcon.jsx';
@@ -7,10 +8,9 @@ export default function LedPanel({ project, library, ledApi, openLibrary, openPr
   const { walls, screens } = project.led;
   const specs = walls.map((w) => ({ w, s: wallSpec(w, library) }));
   const totals = {};
-  let weight = 0, power = 0;
+  const ld = loads(project, { ledLib: library }).led;
   specs.forEach(({ s }) => {
     s.panels.forEach((p) => { totals[p.lib.id] = { lib: p.lib, count: (totals[p.lib.id]?.count || 0) + p.count }; });
-    weight += s.weight; power += s.power;
   });
 
   return (
@@ -53,8 +53,8 @@ export default function LedPanel({ project, library, ledApi, openLibrary, openPr
           <div className="section-title">TOTALS</div>
           <dl className="summary">
             {Object.values(totals).map((t) => <Fragment key={t.lib.id}><dt>{t.lib.model || `${t.lib.panelW}×${t.lib.panelH}`}</dt><dd>{t.count} panels</dd></Fragment>)}
-            <dt>Weight</dt><dd>{Math.round(weight)} kg</dd>
-            <dt>Power (max)</dt><dd>{(power / 1000).toFixed(1)} kW</dd>
+            <dt>Weight</dt><dd>{kgText(ld)}</dd>
+            <dt>Power (max)</dt><dd>{kwText(ld)}</dd>
           </dl>
         </>
       )}

@@ -1,4 +1,5 @@
 // Left panel → Sound tab: add speakers and other sound gear, see counts, delays and wireless.
+import { loads, loadText } from '../model/loads.js';
 import { Fragment } from 'react';
 import { SOUND_KINDS, MIC_TYPES } from '../model/sound.js';
 import { SpeakerIcon, KindIcon } from './SoundIcon.jsx';
@@ -13,9 +14,7 @@ export default function SoundPanel({ project, library, delays, placing, setPlaci
   mics.forEach((m) => { micCount[m.micType || 'Wired'] = (micCount[m.micType || 'Wired'] || 0) + 1; });
   const others = SOUND_KINDS.filter((k) => k.id !== 'mic').map((k) => ({ ...k, n: items.filter((i) => i.kind === k.id).length })).filter((k) => k.n);
   const delayItems = speakers.filter((s) => delays[s.id] !== undefined);
-  const weight = speakers.reduce((t, s) => t + (Number(library.find((l) => l.id === s.libId)?.weight) || 0), 0);
-  const power = speakers.reduce((t, s) => t + (Number(library.find((l) => l.id === s.libId)?.power) || 0), 0)
-    + items.filter((i) => i.kind === 'amp').reduce((t, a) => t + (Number(a.power) || 0), 0);
+  const ld = loads(project, { soundLib: library }).sound;
   const placingLabel = placing?.type === 'sound' ? (placing.kind === 'speaker' ? library.find((l) => l.id === placing.libId)?.model : SOUND_KINDS.find((k) => k.id === placing.kind)?.label) : null;
 
   return (
@@ -36,7 +35,7 @@ export default function SoundPanel({ project, library, delays, placing, setPlaci
           </button>
         );
       })}
-      {(weight > 0 || power > 0) && <p className="muted small">Speakers + amps: {Math.round(weight)} kg · {(power / 1000).toFixed(1)} kW</p>}
+      {ld.n > 0 && <p className="muted small">Speakers + amp racks: {loadText(ld)}</p>}
 
       {delayItems.length > 0 && (
         <>

@@ -632,7 +632,7 @@ function PlotCanvas(props) {
             </g>
           );
         })}
-        {project.pixel && project.pixel.strips && project.pixel.strips.length > 0 && !exportView && (
+        {project.pixel && project.pixel.strips && project.pixel.strips.length > 0 && (!exportView || props.showPixel) && (
           <PixelLayer strips={project.pixel.strips} ctx={props.pixelCtx || {}} animate={!!props.editPixel || (props.pixelCtx && props.pixelCtx.songT !== undefined)} dim={!props.editPixel} selId={props.pixSel} lineW={lineW}
             onDown={props.editPixel ? (e, id) => { if (props.onPixSel) props.onPixSel(id); down(e, { kind: 'pstrip', id }); } : null}
             onPointDown={props.editPixel ? (e, id) => { e.stopPropagation(); down(e, { kind: 'ppoint', id }); } : null} />

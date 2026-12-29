@@ -24,4 +24,4 @@ export async function saveFile(blob, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const safeName = (s) => (s || 'Untitled').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Untitled';
+export const safeName = (s) => (s || 'Untitled').replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim().replace(/\s+/g, '_') || 'Untitled';

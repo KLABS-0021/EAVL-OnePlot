@@ -13,20 +13,25 @@ function forDept(dept, data) {
   const p = {
     ...project,
     lx: keep('lx') ? project.lx : { ...project.lx, trusses: [] },
-    sound: keep('sound') ? project.sound : { ...project.sound, items: [], cables: [] },
+    // the sound plot has the audio cables, the utilities plot has every cable
+    sound: dept === 'all' ? (project.util && project.util.show === false ? { ...project.sound, cables: [] } : project.sound)
+      : dept === 'sound' ? { ...project.sound, cables: (project.sound.cables || []).filter((c) => (c.type || 'audio') === 'audio') }
+        : { ...project.sound, items: [], cables: dept === 'util' ? project.sound.cables : [] },
     led: keep('led') ? project.led : { ...project.led, walls: [], screens: [] },
+    util: dept === 'util' || (dept === 'all' && project.util && project.util.show !== false) ? project.util : { ...project.util, items: [] },
   };
   return { p, fx: keep('lx') ? fixtures : [] };
 }
 
 // The area to show (metres), fitted to a box with the given width/height ratio.
 // Items outside the room (a foyer next door) are included too.
-export function fitView(venue, ratio, items = []) {
+export function fitView(venue, ratio, items = [], points = []) {
   let x0 = 0, y0 = 0, x1 = venue.width, y1 = venue.length;
   items.forEach((it) => {
     const bx = itemBox(it), tw = bx.w, th = bx.h;
     x0 = Math.min(x0, it.x - tw / 2); x1 = Math.max(x1, it.x + tw / 2); y0 = Math.min(y0, it.y - th / 2); y1 = Math.max(y1, it.y + th / 2);
   });
+  points.forEach((q) => { x0 = Math.min(x0, q.x - 0.5); x1 = Math.max(x1, q.x + 0.5); y0 = Math.min(y0, q.y - 0.5); y1 = Math.max(y1, q.y + 0.5); });
   const W = x1 - x0 + PAD * 2, L = y1 - y0 + PAD * 2;
   const w = Math.max(W, L / ratio);
   const h = w * ratio;
@@ -42,6 +47,7 @@ export function plotSvg(dept, data, view, px) {
     showLight: !!look, showTime: null,
     project: p, seating: data.seating, fixtures: fx, patch: data.patch, sel: null, placing: null,
     soundLib: data.soundLib, delays: data.delays, ledLib: data.ledLib, cableDraft: null,
+    showUtil: true, showPixel: dept === 'pixel' || dept === 'all',
     showCoverage: dept === 'sound' && p.sound.showCoverage,
     exportView: { ...view, px },
     onPlace() {}, onSelect() {}, onMove() {}, onCommit() {}, onCursor() {},
@@ -70,7 +76,10 @@ export function svgToPng(svgText, w, h) {
 
 // A plot picture for one department, ratio = height / width.
 export async function plotPng(dept, data, ratio, px) {
-  const view = fitView(data.project.venue, ratio, data.project.items || []);
+  // things outside the room (a generator, a cable run to the foyer) are kept in the picture
+  const { p } = forDept(dept, data);
+  const outside = [...(p.util.items || []), ...(p.sound.cables || []).flatMap((c) => c.points || []), ...(dept === 'pixel' || dept === 'all' ? ((p.pixel && p.pixel.strips) || []).flatMap((s) => s.points) : [])];
+  const view = fitView(data.project.venue, ratio, data.project.items || [], outside);
   const h = Math.round(px * ratio);
   return { url: await svgToPng(plotSvg(dept, data, view, px), px, h), view, w: px, h };
 }

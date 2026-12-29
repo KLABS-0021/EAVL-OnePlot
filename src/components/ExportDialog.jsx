@@ -10,7 +10,7 @@ import { saveFile, safeName } from '../export/download.js';
 import PdfPreview from './PdfPreview.jsx';
 import Backdrop from './Backdrop.jsx';
 
-const DEPT_NAMES = { all: 'Combined', lx: 'Lighting', sound: 'Sound', led: 'LED' };
+const DEPT_NAMES = { all: 'Combined', lx: 'Lighting', sound: 'Sound', led: 'LED', pixel: 'Pixel', util: 'Utilities' };
 
 export default function ExportDialog({ data, dept, change, commit, onClose }) {
   const { project, ledLib } = data;
@@ -41,11 +41,6 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
 
   const pdfName = `${base}_OnePlot.pdf`;
   const make = () => buildPdf(data, { logo, onProgress: (t) => setBusy(`Drawing ${t.toLowerCase()}…`) });
-  const pdf = () => run('Making the PDF…', async () => {
-    const { blob } = await make();
-    await saveFile(blob, pdfName);
-    setMsg(`PDF ready (${Math.round(blob.size / 1024)} KB).`);
-  });
   const previewPdf = () => run('Making the preview…', async () => { setPreview(await make()); });
   const savePreview = () => run('Saving…', async () => {
     await saveFile(preview.blob, pdfName);
@@ -98,7 +93,6 @@ export default function ExportDialog({ data, dept, change, commit, onClose }) {
           <p className="muted small">Departments with nothing in them are left out. Long lists run onto extra pages.{parked ? ` ${parked} parked light${parked === 1 ? ' is' : 's are'} not rigged yet, so ${parked === 1 ? 'it is' : 'they are'} left out.` : ''}</p>
           <div className="ex-row">
             <button className="btn primary" onClick={previewPdf} disabled={!!busy}>Preview PDF</button>
-            <button className="btn" onClick={pdf} disabled={!!busy}>Download without preview</button>
           </div>
         </section>
 

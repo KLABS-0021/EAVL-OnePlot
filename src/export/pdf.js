@@ -6,7 +6,10 @@ import { TYPE_COLOR } from '../model/lx.js';
 import { SOUND_COLOR } from '../model/sound.js';
 import { LED_COLOR } from '../model/led.js';
 import { plotPng, toPng } from './plotImage.js';
-import { patchRows, lxEquipment, soundEquipment, wirelessRows, ledSheet, exportPlan } from './lists.js';
+import { patchRows, lxEquipment, soundEquipment, wirelessRows, ledSheet, exportPlan, utilSheet, pixelSheet } from './lists.js';
+import { loads, kgText, kwText, filled } from '../model/loads.js';
+import { anyLanguage, fitLines } from './pdfText.js';
+import { cableColor, utilType, CABLE_TYPES } from '../model/util.js';
 
 const PW = 297, PH = 210, M = 8;
 const PLOT = { x: M, y: M, w: 212, h: PH - M * 2 };
@@ -15,8 +18,12 @@ const INK = [27, 36, 48], GREY = [107, 118, 133], LINE = [210, 215, 222];
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const deptColor = (id) => rgb((DEPARTMENTS.find((d) => d.id === id) || { color: '#1B2430' }).color || '#1B2430');
 const ALL_COLOR = [27, 36, 48];
-const fmtKg = (n) => (n ? `${n} kg` : '-');
-const fmtKw = (w) => (w ? `${(w / 1000).toFixed(1)} kW` : '-');
+// "-" = has no weight of its own to fill in (a mic); "not filled in" = nobody has typed it yet
+const NO = 'not filled in';
+const fmtKg = (n) => (filled(n) ? `${n} kg` : NO);
+const fmtKw = (w) => (filled(w) ? `${(w / 1000).toFixed(1)} kW` : NO);
+const fmtW = (w) => (filled(w) ? `${w} W` : NO);
+const bold = (content, extra = {}) => ({ content: String(content), ...extra, styles: { fontStyle: 'bold' } });
 const setTitle = (doc, t) => { (doc.__titles || (doc.__titles = []))[doc.getNumberOfPages() - 1] = t; };
 // Lights still parked above the room (or never placed) are not rigged: leave them out of exports.
 const rigged = (fx) => fx.filter((f) => f.placed && f.placed.pos !== 'Parking');
@@ -67,14 +74,15 @@ async function plotPage(doc, dept, title, data, opts) {
   fields.forEach(([k, v]) => {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY); doc.text(k.toUpperCase(), SIDE.x, y);
     doc.setFont('helvetica', k === 'Event' ? 'bold' : 'normal'); doc.setFontSize(8.5); doc.setTextColor(...INK);
-    doc.text(doc.splitTextToSize(String(v), SIDE.w - 17)[0], SIDE.x + 17, y);
-    y += 5;
+    const lines = fitLines(doc, v, SIDE.w - 17, k === 'Event' ? 3 : 2);
+    doc.text(lines, SIDE.x + 17, y);
+    y += 5 + (lines.length - 1) * 3.5;
   });
   y += 1; doc.line(SIDE.x, y, SIDE.x + SIDE.w, y); y += 5;
 
   // Legend
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GREY); doc.text('LEGEND', SIDE.x, y); y += 4.5;
-  const legend = legendRows(dept, data).slice(0, 14);
+  const legend = legendRows(dept, data);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
   const legendEnd = PH - M - 48;
   let hidden = 0;
@@ -87,7 +95,7 @@ async function plotPage(doc, dept, title, data, opts) {
       doc.setFillColor(...rgb(r.color)); doc.rect(SIDE.x, y - 3, 1.2, box, 'F');
       doc.addImage(r.img.url, 'PNG', SIDE.x + 2.2 + (box - iw) / 2, y - 3 + (box - ih) / 2, iw, ih);
       doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...INK);
-      doc.text(doc.splitTextToSize(r.text, SIDE.w - 14)[0], SIDE.x + 13, y + 0.6);
+      doc.text(fitLines(doc, r.text, SIDE.w - 14, 1), SIDE.x + 13, y + 0.6);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...GREY);
       doc.text(r.sub || '', SIDE.x + 13, y + 4);
       doc.setFontSize(7.5);
@@ -96,8 +104,9 @@ async function plotPage(doc, dept, title, data, opts) {
     }
     doc.setFillColor(...rgb(r.color)); doc.rect(SIDE.x, y - 2.4, 3, 3, 'F');
     doc.setTextColor(...INK);
-    doc.text(doc.splitTextToSize(r.text, SIDE.w - 5)[0], SIDE.x + 5, y);
-    y += 4.3;
+    const lines = fitLines(doc, r.text, SIDE.w - 5, 2);
+    doc.text(lines, SIDE.x + 5, y);
+    y += 4.3 + (lines.length - 1) * 3.1;
   });
   if (hidden) { doc.setTextColor(...GREY); doc.text(`+ ${hidden} more (see equipment list)`, SIDE.x, y); y += 4.3; }
   if (!legend.length) { doc.setTextColor(...GREY); doc.text('Nothing placed yet.', SIDE.x, y); y += 4.3; }
@@ -145,6 +154,8 @@ function legendRows(dept, data) {
     const spk = project.sound.items.filter((i) => i.kind === 'speaker').length, mics = project.sound.items.filter((i) => i.kind === 'mic').length;
     if (project.sound.items.length) rows.push({ color: SOUND_COLOR, text: `Sound: ${spk} speakers, ${mics} mics` });
     if (project.led.walls.length || project.led.screens.length) rows.push({ color: LED_COLOR, text: `LED: ${project.led.walls.length} walls, ${project.led.screens.length} screens` });
+    if (project.pixel && project.pixel.strips.length) { const px = pixelSheet(project); rows.push({ color: '#E5348A', text: `Pixel tape: ${px.rows.length} strips, ${px.len} m` }); }
+    if (project.util && project.util.show !== false) { const u = utilSheet(project); if (u.rows.length) rows.push({ color: '#B54708', text: `Utilities: ${u.rows.length} items` }); if (u.cables.length) rows.push({ color: '#DC6803', text: `Cable runs: ${u.cables.length} (${u.cableTotal} m)` }); }
     if (data.seating && data.seating.placedSeats) rows.push({ color: '#A9B2BF', text: `Seating: ${data.seating.placedSeats} seats` });
     return rows;
   }
@@ -156,9 +167,17 @@ function legendRows(dept, data) {
   if (dept === 'sound') {
     const eq = soundEquipment(project.sound, soundLib);
     eq.rows.forEach((r) => rows.push({ color: SOUND_COLOR, text: `${r.item === 'Mic' ? r.type : r.item} x ${r.qty}` }));
-    if (eq.cables.length) rows.push({ color: '#DC6803', text: `Cable runs: ${eq.cables.length} (${eq.cableTotal} m)` });
+    if (eq.cables.length) rows.push({ color: '#DC6803', text: `Audio cable runs: ${eq.cables.length} (${eq.cableTotal} m)` });
     return rows;
   }
+  if (dept === 'util') {
+    const u = utilSheet(project), n = {};
+    (project.util.items || []).forEach((i) => { n[i.type] = (n[i.type] || 0) + 1; });
+    Object.entries(n).forEach(([t, c]) => rows.push({ color: utilType(t).color, text: `${utilType(t).label} x ${c}` }));
+    u.byType.forEach((t) => rows.push({ color: cableColor((CABLE_TYPES.find((c) => c[1] === t.type) || [])[0]), text: `${t.type} cable: ${t.n} run${t.n > 1 ? 's' : ''}, ${t.len} m` }));
+    return rows;
+  }
+  if (dept === 'pixel') { pixelSheet(project).rows.forEach((s) => rows.push({ color: '#E5348A', text: `${s.name}: ${s.len} m, ${s.px} px` })); return rows; }
   const s = ledSheet(project.led, ledLib);
   s.walls.forEach((w) => rows.push({ color: LED_COLOR, text: `${w.name}: ${w.size}, ${w.px} px` }));
   s.tvs.forEach((t) => rows.push({ color: '#1B2430', text: `${t.item} x ${t.qty}` }));
@@ -172,7 +191,7 @@ function listHeader(doc, title, color, data, logo) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...color);
   doc.text(title.toUpperCase(), M + 4, 15);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY);
-  doc.text([info.event, info.venue, info.date, `Rev ${info.revision || 'A'}`].filter(Boolean).join('  ·  '), M + 4, 21);
+  doc.text(fitLines(doc, [info.event, info.venue, info.date, `Rev ${info.revision || 'A'}`].filter(Boolean).join('  ·  '), PW - (M + 4) * 2 - 48, 1), M + 4, 21);
   drawLogo(doc, logo, PW - M - 4 - 42, 8, 42, 15);
   doc.setFillColor(...color); doc.rect(M + 4, 24.5, PW - (M + 4) * 2, 0.8, 'F');
 }
@@ -209,10 +228,10 @@ export async function buildPdf(input, opts = {}) {
     if (f.lib.photo) { try { lxImgs[f.libId] = await toPng(f.lib.photo, 240); } catch { /* no picture */ } }
   }
   data = { ...data, lxImgs };
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = anyLanguage(new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }));
   doc.setProperties({ title: `${project.info.event} - OnePlot`, creator: 'OnePlot' });
 
-  const plots = [['plot-all', 'all', 'Combined plot'], ['plot-lx', 'lx', 'Lighting plot'], ['plot-sound', 'sound', 'Sound plot'], ['plot-led', 'led', 'LED / video plot']];
+  const plots = [['plot-all', 'all', 'Combined plot'], ['plot-lx', 'lx', 'Lighting plot'], ['plot-sound', 'sound', 'Sound plot'], ['plot-led', 'led', 'LED / video plot'], ['plot-pixel', 'pixel', 'Pixel tape plot'], ['plot-util', 'util', 'Utilities plot']];
   let first = true;
   for (const [id, dept, title] of plots) {
     if (!plan.includes(id)) continue;
@@ -223,6 +242,7 @@ export async function buildPdf(input, opts = {}) {
   }
 
   const lx = lxEquipment(fixtures);
+  const ld = loads(project, { fixtures, soundLib, ledLib });
   if (plan.includes('patch')) {
     const rows = patchRows(fixtures, patch);
     const clash = new Set(rows.map((r, i) => (r.clash ? i : -1)));
@@ -241,19 +261,22 @@ export async function buildPdf(input, opts = {}) {
   if (plan.includes('lx-eq')) {
     const y = listTable(doc, 'Lighting equipment list', deptColor('lx'), data, opts,
       ['Item', 'Type', 'Qty', 'Unit weight', 'Unit power', 'Total weight', 'Total power'],
-      [...lx.rows.map((r) => [r.item, r.type, r.qty, fmtKg(r.weight), r.power ? `${r.power} W` : '-', fmtKg(r.totWeight), fmtKw(r.totPower)]),
-        [{ content: 'Total', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: String(fixtures.length), styles: { fontStyle: 'bold' } }, '', '', { content: fmtKg(lx.weight), styles: { fontStyle: 'bold' } }, { content: fmtKw(lx.power), styles: { fontStyle: 'bold' } }]]);
+      [...lx.rows.map((r) => [r.item, r.type, r.qty, fmtKg(r.weight), fmtW(r.power), fmtKg(r.totWeight), fmtKw(r.totPower)]),
+        [bold('Total', { colSpan: 2 }), bold(fixtures.length), '', '', bold(kgText(ld.lx)), bold(kwText(ld.lx))]]);
     if (lx.missing.length) note(doc, y, [`Weight / power not filled in for: ${lx.missing.join(', ')}.`]);
   }
   const snd = soundEquipment(project.sound, soundLib);
   if (plan.includes('snd-eq')) {
     let y = listTable(doc, 'Sound equipment list', deptColor('sound'), data, opts,
       ['Item', 'Type', 'Qty', 'Unit weight', 'Unit power', 'Total weight', 'Total power'],
-      [...snd.rows.map((r) => [r.item, r.type, r.qty, fmtKg(Number(r.weight)), Number(r.power) ? `${r.power} W` : '-', fmtKg(r.totWeight), fmtKw(r.totPower)]),
-        [{ content: 'Total', colSpan: 5, styles: { fontStyle: 'bold' } }, { content: fmtKg(snd.weight), styles: { fontStyle: 'bold' } }, { content: fmtKw(snd.power), styles: { fontStyle: 'bold' } }]]);
+      [...snd.rows.map((r) => (r.item === 'Mic' || r.type === 'Stage box' || r.type === 'FOH console'
+        ? [r.item, r.type, r.qty, '-', '-', '-', '-']
+        : [r.item, r.type, r.qty, fmtKg(r.weight), fmtW(r.power), fmtKg(r.totWeight), fmtKw(r.totPower)])),
+        [bold('Total (speakers + amp racks)', { colSpan: 5 }), bold(kgText(ld.sound)), bold(kwText(ld.sound))]]);
+    if (snd.unknown) { note(doc, y, [`${snd.unknown} speaker${snd.unknown > 1 ? 's are' : ' is'} on the plot but not in this device's speaker library. Add the model to name ${snd.unknown > 1 ? 'them' : 'it'}.`], [217, 45, 32]); y += 8; }
     if (snd.cables.length) {
       autoTable(doc, {
-        head: [['Cable run', 'Length']], body: [...snd.cables.map((c) => [c.name, `${c.len} m`]), [{ content: 'Total', styles: { fontStyle: 'bold' } }, { content: `${snd.cableTotal} m`, styles: { fontStyle: 'bold' } }]],
+        head: [['Audio cable run', 'Type', 'Length']], body: [...snd.cables.map((c) => [c.name, c.type, `${c.len} m`]), [{ content: 'Total', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: `${snd.cableTotal} m`, styles: { fontStyle: 'bold' } }]],
         startY: y + 8, margin: { left: M + 4, top: 29, bottom: 14 }, tableWidth: 90,
         styles: { fontSize: 8.5, cellPadding: 1.6, textColor: INK, lineColor: LINE, lineWidth: 0.1 }, headStyles: { fillColor: [220, 104, 3], textColor: 255 },
       });
@@ -279,7 +302,7 @@ export async function buildPdf(input, opts = {}) {
     if (led.panels.length) {
       autoTable(doc, {
         head: [['Panel', 'Qty', 'Unit weight', 'Unit power', 'Total weight', 'Total power']],
-        body: [...led.panels.map((r) => [r.item, r.qty, fmtKg(r.weight), r.power ? `${r.power} W` : '-', fmtKg(r.totWeight), fmtKw(r.totPower)])],
+        body: [...led.panels.map((r) => [r.item, r.qty, fmtKg(r.weight), fmtW(r.power), fmtKg(r.totWeight), fmtKw(r.totPower)])],
         startY: y + 8, margin: { left: M + 4, top: 29, bottom: 14 }, tableWidth: 170,
         styles: { fontSize: 8.5, cellPadding: 1.6, textColor: INK, lineColor: LINE, lineWidth: 0.1 }, headStyles: { fillColor: deptColor('led'), textColor: 255 },
       });
@@ -298,14 +321,28 @@ export async function buildPdf(input, opts = {}) {
     if (warn.length) note(doc, y, warn.slice(0, 5));
   }
 
+  if (plan.includes('pixel-eq')) {
+    const px = pixelSheet(project);
+    listTable(doc, 'Pixel tape list', deptColor('pixel'), data, opts, ['Strip', 'Length', 'Pixels per metre', 'Pixels', 'Height', 'Effect'],
+      [...px.rows.map((r) => [r.name, `${r.len} m`, r.ppm, r.px, r.height, r.effect]), [bold('Total'), bold(`${px.len} m`), '', bold(px.px), '', '']]);
+  }
+  if (plan.includes('util-eq')) {
+    const u = utilSheet(project), color = deptColor('util');
+    const cableHead = ['Cable run', 'Type', 'Length'], cableBody = [...u.cables.map((c) => [c.name, c.type, `${c.len} m`]), ...u.byType.map((t) => [bold(`Total ${t.type.toLowerCase()}`, { colSpan: 2 }), bold(`${t.len} m`)]), [bold('Total', { colSpan: 2 }), bold(`${u.cableTotal} m`)]];
+    if (u.rows.length) {
+      const y = listTable(doc, 'Utilities & cable list', color, data, opts, ['Group', 'Name', 'Type', 'Details', 'Where'], u.rows.map((r) => [r.group, r.name, r.type, r.spec, r.at]));
+      if (u.cables.length) autoTable(doc, { head: [cableHead], body: cableBody, startY: y + 8, margin: { left: M + 4, top: 29, bottom: 14 }, tableWidth: 130, styles: { fontSize: 8.5, cellPadding: 1.6, textColor: INK, lineColor: LINE, lineWidth: 0.1 }, headStyles: { fillColor: color, textColor: 255 } });
+    } else listTable(doc, 'Cable list', color, data, opts, cableHead, cableBody, { tableWidth: 130 });
+  }
+
   // Weight & power summary
   const rows = [];
-  if (fixtures.length) rows.push(['Lighting', fmtKg(lx.weight), fmtKw(lx.power), lx.missing.length ? 'Some fixtures have no weight / power' : '']);
-  if (project.sound.items.length) rows.push(['Sound', fmtKg(snd.weight), fmtKw(snd.power), '']);
-  if (project.led.walls.length) rows.push(['LED', fmtKg(led.weight), fmtKw(led.power), led.missing.length ? `Not filled in: ${led.missing.join(', ')}` : '']);
-  const tw = Math.round((lx.weight + snd.weight + led.weight) * 10) / 10, tp = lx.power + snd.power + led.power;
-  rows.push([{ content: 'Total', styles: { fontStyle: 'bold' } }, { content: fmtKg(tw), styles: { fontStyle: 'bold' } }, { content: fmtKw(tp), styles: { fontStyle: 'bold' } }, '']);
-  const y = listTable(doc, 'Weight & power summary', ALL_COLOR, data, opts, ['Department', 'Weight', 'Power (max)', 'Note'], rows, { tableWidth: 200 });
+  const miss = (l) => (l.length ? `Not filled in: ${[...new Set(l)].join(', ')}` : '');
+  if (fixtures.length) rows.push(['Lighting', kgText(ld.lx), kwText(ld.lx), miss(lx.missing)]);
+  if (project.sound.items.length) rows.push(['Sound (speakers + amp racks)', kgText(ld.sound), kwText(ld.sound), miss(snd.missing)]);
+  if (project.led.walls.length) rows.push(['LED', kgText(ld.led), kwText(ld.led), miss(led.missing)]);
+  rows.push([bold('Total'), bold(kgText(ld.total)), bold(kwText(ld.total)), '']);
+  const y = listTable(doc, 'Weight & power summary', ALL_COLOR, data, opts, ['Department', 'Weight', 'Power (max)', 'Note'], rows);
   note(doc, y, ['Power is the maximum draw from the libraries. Totals only include items that have weight / power filled in.']);
 
   // Page numbers
@@ -336,7 +373,7 @@ export function dataUrlToBlob(url) {
 // SHOW LIGHT looks: one A4 page per look (plot with beams + title block).
 export async function buildLooksPdf(input, looks, opts = {}) {
   const data = { ...input, fixtures: rigged(input.fixtures) };
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = anyLanguage(new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }));
   doc.setProperties({ title: `${data.project.info.event} - SHOW LIGHT looks`, creator: 'OnePlot' });
   const lxImgs = {};
   for (const f of data.fixtures) {
@@ -344,10 +381,11 @@ export async function buildLooksPdf(input, looks, opts = {}) {
     lxImgs[f.libId] = null;
     if (f.lib.photo) { try { lxImgs[f.libId] = await toPng(f.lib.photo, 240); } catch { /* no picture */ } }
   }
+  const names = looks.map((l, i) => (/^look \d+$/i.test(l.name.trim()) ? l.name : `Look ${i + 1}: ${l.name}`));
   for (let i = 0; i < looks.length; i++) {
     if (i) doc.addPage();
     const l = looks[i];
-    await plotPage(doc, 'lx', /^look \d+$/i.test(l.name.trim()) ? l.name : `Look ${i + 1}: ${l.name}`, { ...data, lxImgs, showLook: l }, opts);
+    await plotPage(doc, 'lx', names[i], { ...data, lxImgs, showLook: l }, opts);
   }
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {
@@ -355,7 +393,7 @@ export async function buildLooksPdf(input, looks, opts = {}) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
     doc.text(`OnePlot  ·  SHOW LIGHT  ·  Page ${i} of ${n}`, PW - M, PH - M - 2, { align: 'right' });
   }
-  return doc.output('blob');
+  return { blob: doc.output('blob'), titles: names };
 }
 
 export async function lookPngBlob(data, look) {

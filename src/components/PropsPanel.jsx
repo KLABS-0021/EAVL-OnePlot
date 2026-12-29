@@ -1,5 +1,6 @@
 // Right panel: details of the selected thing (building item, truss or fixture),
 // or the project info and venue summary when nothing is selected.
+import { loads, loadText } from '../model/loads.js';
 import { Fragment } from 'react';
 import { itemType, itemOpt, itemHeight, itemBox, movesWithStage } from '../model/items.js';
 import { roomArea, SEATING, stageRect, faceRot, stageFocus } from '../model/project.js';
@@ -112,10 +113,8 @@ function ItemProps({ project, change, id, onSelect, place }) {
 }
 
 function ProjectProps({ project, change, seating, fixtures, soundLib, ledLib }) {
-  const ledSpecs = project.led.walls.map((w) => wallSpec(w, ledLib));
+  const ld = loads(project, { fixtures, soundLib, ledLib });
   const spk = project.sound.items.filter((i) => i.kind === 'speaker');
-  const sw = spk.reduce((t, x) => t + (Number(soundLib.find((l) => l.id === x.libId)?.weight) || 0), 0);
-  const sp = spk.reduce((t, x) => t + (Number(soundLib.find((l) => l.id === x.libId)?.power) || 0), 0) + project.sound.items.filter((i) => i.kind === 'amp').reduce((t, a) => t + (Number(a.power) || 0), 0);
   const info = project.info;
   const setInfo = (k) => (e) => change((p) => ({ ...p, info: { ...p.info, [k]: e.target.value } }));
   const v = project.venue;
@@ -137,11 +136,11 @@ function ProjectProps({ project, change, seating, fixtures, soundLib, ledLib }) 
         <dt>Seating</dt><dd>{SEATING.find((s) => s.id === v.seating)?.label}</dd>
         <dt>Pax</dt><dd>{info.pax}{seating.capacity ? ` (fits ~${seating.capacity})` : ''}</dd>
         <dt>LX fixtures</dt><dd>{fixtures.length} ({fixtures.filter((f) => f.placed).length} on plot)</dd>
-        <dt>LX weight / power</dt><dd>{Math.round(fixtures.reduce((s, f) => s + f.weight, 0))} kg · {(fixtures.reduce((s, f) => s + f.power, 0) / 1000).toFixed(1)} kW</dd>
+        <dt>LX weight / power</dt><dd>{loadText(ld.lx)}</dd>
         <dt>Sound items</dt><dd>{project.sound.items.length} ({spk.length} speakers)</dd>
-        <dt>Sound weight / power</dt><dd>{Math.round(sw)} kg · {(sp / 1000).toFixed(1)} kW</dd>
+        <dt>Sound weight / power</dt><dd>{loadText(ld.sound)}</dd>
         <dt>LED walls / screens</dt><dd>{project.led.walls.length} / {project.led.screens.length}</dd>
-        <dt>LED weight / power</dt><dd>{Math.round(ledSpecs.reduce((t, x) => t + x.weight, 0))} kg · {(ledSpecs.reduce((t, x) => t + x.power, 0) / 1000).toFixed(1)} kW</dd>
+        <dt>LED weight / power</dt><dd>{loadText(ld.led)}</dd>
       </dl>
       <p className="muted small">Click anything on the plan to edit it here.</p>
     </div>
